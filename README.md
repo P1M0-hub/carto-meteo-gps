@@ -6,11 +6,11 @@ Application Flutter (Android, Windows, macOS, Linux) :
 - **Météo par point** : touchez la carte n'importe où. Conditions actuelles, 24 prochaines heures, 4 jours, isotherme 0 °C. Source : Open-Meteo (modèles MeteoSwiss et Météo-France choisis automatiquement).
 - **Traces GPS** : bouton « Enregistrer ». Sur Android l'enregistrement continue écran éteint (notification permanente). Pause/reprise, distance, durée, dénivelé positif. Traces sauvegardées en GPX, consultables et partageables via le bouton « Mes traces ».
 
-## Télécharger l'app sans rien installer
+## Télécharger une version de test
 
-À chaque envoi de code, GitHub construit l'app automatiquement (onglet **Actions** du dépôt). Ouvre la dernière exécution réussie et télécharge en bas de page :
-- `carto-meteo-gps-android` : contient le fichier APK à copier sur le téléphone puis ouvrir (autoriser l'installation depuis une source inconnue) ;
-- `carto-meteo-gps-windows` : dossier à décompresser, lancer `carto_meteo_gps.exe`.
+À chaque envoi de code, GitHub construit l'app (10 min environ) et la publie dans **Releases** : https://github.com/P1M0-hub/carto-meteo-gps/releases
+- **Android** : sur le téléphone, ouvrir cette page, télécharger `carto-meteo-gps.apk`, l'ouvrir, autoriser « installer des applis inconnues » pour le navigateur, puis Installer. Une nouvelle version s'installe par-dessus l'ancienne.
+- **Windows** : télécharger `carto-meteo-gps-windows.zip`, décompresser, lancer `carto_meteo_gps.exe`.
 
 ## Installer et lancer (pour développer)
 

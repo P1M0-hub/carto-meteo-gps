@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -37,7 +40,29 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath carto-meteo-gps-windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: carto-meteo-gps-windows
-          path: build/windows/x64/runner/Release/
+          path: carto-meteo-gps-windows.zip
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: mv app-release.apk carto-meteo-gps.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-${{ github.run_number }}
+          name: Version test ${{ github.run_number }}
+          prerelease: true
+          body: |
+            Version de test construite automatiquement.
+            - Android : télécharger carto-meteo-gps.apk sur le téléphone puis l'ouvrir.
+            - Windows : décompresser carto-meteo-gps-windows.zip puis lancer carto_meteo_gps.exe.
+          files: |
+            carto-meteo-gps.apk
+            carto-meteo-gps-windows.zip
