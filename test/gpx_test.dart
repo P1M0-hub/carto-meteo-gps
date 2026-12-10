@@ -29,4 +29,28 @@ void main() {
     expect(describeWeatherCode(0).$2, 'Ciel clair');
     expect(windDirectionName(225), 'SO');
   });
+
+  test('Modèle sans précipitations (ex. AROME HD) : valeurs absentes', () {
+    final now = DateTime(2026, 12, 10, 10);
+    final times = [
+      for (var i = 0; i < 30; i++)
+        now.add(Duration(hours: i)).toIso8601String().substring(0, 16)
+    ];
+    final j = <String, dynamic>{
+      'elevation': 1200,
+      'hourly': {
+        'time': times,
+        'temperature_2m': [for (var i = 0; i < 30; i++) i < 24 ? 1.0 * i : null],
+        'precipitation': [for (var i = 0; i < 30; i++) null],
+        'wind_speed_10m': [for (var i = 0; i < 30; i++) 10],
+      },
+    };
+    final w = parsePointWeather(j, weatherModels[2], now: now);
+    expect(w.model.id, 'meteofrance_arome_france_hd');
+    expect(w.hours.length, 24); // heures sans température retirées
+    expect(w.now!.precipitation.isNaN, isTrue);
+    expect(w.now!.cloudCover.isNaN, isTrue);
+    expect(w.daily.first.tMax, 13);
+    expect(w.daily.first.precipitation.isNaN, isTrue);
+  });
 }

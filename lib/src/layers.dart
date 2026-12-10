@@ -45,7 +45,8 @@ final List<BaseLayer> allBaseLayers = [
     id: 'opentopomap',
     name: 'OpenTopoMap',
     urlTemplate: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
-    attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
+    attribution:
+        '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
     maxNativeZoom: 17,
   ),
   BaseLayer(
@@ -65,5 +66,19 @@ final List<BaseLayer> allBaseLayers = [
 ];
 
 /// Surcouche transparente : chemins de randonnée suisses.
-final String swissHikingOverlay =
-    _swisstopo('ch.swisstopo.swisstlm3d-wanderwege', 'png');
+final String swissHikingOverlay = _swisstopo(
+  'ch.swisstopo.swisstlm3d-wanderwege',
+  'png',
+);
+
+/// Surcouches des pentes (transparentes), gratuites :
+/// - IGN : pentes > 30° en zone de montagne (France), zoom max 16.
+/// - swisstopo : pentes > 30° (Suisse), zoom max 17.
+final String ignSlopesOverlay = _ign(
+  'GEOGRAPHICALGRIDSYSTEMS.SLOPES.MOUNTAIN',
+  'image/png',
+);
+final String swissSlopesOverlay = _swisstopo(
+  'ch.swisstopo.hangneigung-ueber_30',
+  'png',
+);
