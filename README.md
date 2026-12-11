@@ -12,8 +12,11 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif pour le détail (haut/bas, matin/après-midi). Bulletin du lendemain dès sa publication.
 - **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image. Nécessite une clé gratuite Windy, à saisir dans Options.
-- **Hauteur de neige en maille fine** (~1 km) : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Chargée seulement quand la zone visible est assez petite ; sinon l'app demande de zoomer.
-- **Ensoleillement journalier** : durée d'ensoleillement / durée du jour, en %, sur 7 jours.
+- **Hauteur de neige** : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Maille la plus fine quand on zoome ; sur une grande zone les points s'espacent (2, 4… 32 fois), au-delà l'app demande de zoomer.
+- **Neige fraîche** : chute de neige par jour (cm), 2 jours passés et 5 à venir.
+- **Ensoleillement journalier** : durée d'ensoleillement / durée du jour, sur 7 jours.
+
+Les couches colorées sont lissées (fondu entre les cases). Le curseur du temps, dans le bandeau, a une échelle de tirets par heure et par jour. Fond de carte par défaut : OpenTopoMap.
 
 **Mode Vent** : flèches de vent par défaut, plus température, précipitations, nébulosité.
 

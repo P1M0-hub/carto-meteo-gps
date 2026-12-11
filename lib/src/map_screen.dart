@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
@@ -45,7 +46,9 @@ class _MapScreenState extends State<MapScreen> {
   /// Nombre d'activations de chaque flux, pour classer le volet.
   Map<String, int> _usage = {};
   final _recorder = TrackRecorder();
-  BaseLayer _layer = allBaseLayers.first;
+  BaseLayer _layer = _defaultLayer;
+  static final _defaultLayer =
+      allBaseLayers.firstWhere((l) => l.id == 'opentopomap');
   bool _hiking = false;
   bool _slopes = false;
   double _slopeOpacity = 0.5;
@@ -53,6 +56,7 @@ class _MapScreenState extends State<MapScreen> {
   // Couche colorée (météo, neige fine, ensoleillement).
   WeatherField? _wField;
   WeatherGrid? _grid;
+  ui.Image? _gridImg;
   int _gridHour = 0;
   bool _gridLoading = false;
   String? _gridError;
@@ -88,6 +92,11 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
+    // OpenTopoMap devient le fond par défaut (une fois, pour tout le monde).
+    if (p.getBool('defaultOpenTopo') != true) {
+      await p.setString('layer', _defaultLayer.id);
+      await p.setBool('defaultOpenTopo', true);
+    }
     final id = p.getString('layer');
     _mode = SpotMode.values.firstWhere(
       (m) => m.name == p.getString('mode'),
@@ -97,7 +106,7 @@ class _MapScreenState extends State<MapScreen> {
     setState(() {
       _layer = allBaseLayers.firstWhere(
         (l) => l.id == id,
-        orElse: () => allBaseLayers.first,
+        orElse: () => _defaultLayer,
       );
       _hiking = p.getBool('hiking') ?? false;
       _slopes = p.getBool('slopes_$_m') ?? _neige;
@@ -242,10 +251,12 @@ class _MapScreenState extends State<MapScreen> {
           southWest: b.southWest,
           northEast: b.northEast,
         ),
-        WeatherField.sunshine => await fetchSunshineGrid(
-          southWest: b.southWest,
-          northEast: b.northEast,
-        ),
+        WeatherField.sunshine || WeatherField.freshSnow =>
+          await fetchDailyGrid(
+            southWest: b.southWest,
+            northEast: b.northEast,
+            field: f,
+          ),
         _ => await fetchWeatherGrid(
           southWest: b.southWest,
           northEast: b.northEast,
@@ -253,8 +264,16 @@ class _MapScreenState extends State<MapScreen> {
         ),
       };
       if (!mounted || _wField != f) return;
-      var idx = keepTime == null ? 0 : g.times.indexOf(keepTime);
+      var idx = keepTime == null ? -1 : g.times.indexOf(keepTime);
+      if (idx < 0) {
+        // Grille par jour : on part d'aujourd'hui.
+        final now = DateTime.now();
+        idx = g.times.indexWhere(
+          (t) => t.year == now.year && t.month == now.month && t.day == now.day,
+        );
+      }
       if (idx < 0) idx = 0;
+      _updateImage(g, idx);
       setState(() {
         _grid = g;
         _gridHour = idx;
@@ -278,10 +297,29 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
+  /// Image lissée de la grille pour l'heure choisie.
+  Future<void> _updateImage(WeatherGrid g, int hour) async {
+    final img = await gridImage(
+      g,
+      hour,
+      alpha: g.field == WeatherField.snowDepth ? 0.6 : 0.5,
+    );
+    // Ignore une image devenue obsolète (autre grille ou autre heure).
+    if (!mounted || !identical(_grid, g) || _gridHour != hour) return;
+    setState(() => _gridImg = img);
+  }
+
+  void _setHour(int h) {
+    if (h == _gridHour) return;
+    setState(() => _gridHour = h);
+    if (_grid != null) _updateImage(_grid!, h);
+  }
+
   void _setField(WeatherField? f) {
     setState(() {
       _wField = f;
       _grid = null;
+      _gridImg = null;
       _gridError = null;
       _gridHint = null;
     });
@@ -547,6 +585,7 @@ class _MapScreenState extends State<MapScreen> {
       ? const [
           'avalanche',
           'snowDepth',
+          'freshSnow',
           'sunshine',
           'webcams',
           'precipitation',
@@ -580,6 +619,7 @@ class _MapScreenState extends State<MapScreen> {
     'webcams' => ('Webcams', Icons.videocam_outlined),
     'slopes' => ('Pentes > 30°', Icons.terrain),
     'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
+    'freshSnow' => ('Neige fraîche', Icons.cloudy_snowing),
     'sunshine' => ('Ensoleillement', Icons.wb_sunny_outlined),
     'precipitation' => ('Précipitations', Icons.water_drop_outlined),
     'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
@@ -1108,11 +1148,13 @@ class _MapScreenState extends State<MapScreen> {
   Widget _gridRow() {
     final g = _grid;
     final f = _wField!;
-    final daily = f == WeatherField.sunshine;
+    final daily =
+        f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
     final model = switch (f) {
-      WeatherField.snowDepth => 'ICON-CH1 1 km / ICON-D2 2 km',
-      WeatherField.sunshine => 'Open-Meteo (meilleur modèle)',
+      WeatherField.snowDepth => g?.model.name ?? 'ICON-CH1 / ICON-D2',
+      WeatherField.sunshine ||
+      WeatherField.freshSnow => 'Open-Meteo (meilleur modèle)',
       _ => selectedModel.value.name,
     };
     final when = g != null && g.times.isNotEmpty
@@ -1154,9 +1196,12 @@ class _MapScreenState extends State<MapScreen> {
                 max: (g.times.length - 1).toDouble(),
                 divisions: g.times.length - 1,
                 label: fmt.format(g.times[_gridHour]),
-                onChanged: (v) => setState(() => _gridHour = v.round()),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                onChanged: (v) => _setHour(v.round()),
               ),
             ),
+          if (g != null && g.times.length > 1)
+            TimeTicks(times: g.times, daily: daily, current: _gridHour),
         ],
       ),
       child: WeatherLegend(field: f),
@@ -1276,7 +1321,12 @@ class _MapScreenState extends State<MapScreen> {
                   _grid!,
                   _gridHour,
                   // En maille fine, les valeurs ne s'écrivent qu'en zoomant.
-                  labels: _grid!.field != WeatherField.snowDepth || zoom >= 14,
+                  image: _gridImg,
+                  // Couches lissées : valeurs écrites seulement pour la
+                  // température, et la neige en zoomant beaucoup.
+                  labels:
+                      _grid!.field == WeatherField.temperature ||
+                      (_grid!.field == WeatherField.snowDepth && zoom >= 14),
                   alpha: _grid!.field == WeatherField.snowDepth ? 0.55 : 0.45,
                 ),
               // Pentes au-dessus des couleurs, en transparence réglable.

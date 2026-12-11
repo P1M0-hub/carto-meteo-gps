@@ -285,6 +285,10 @@ Future<List<Webcam>> fetchWebcams({
 const snowLatStep = 0.01; // ≈ 1,1 km
 const snowLonStep = 0.014; // ≈ 1,1 km à 46° N
 const snowMaxPoints = 300;
+
+/// Pour couvrir une grande zone, les points s'espacent (×1, ×2, ×4…) : la
+/// maille la plus fine possible pour au plus [snowMaxPoints] points.
+const snowSteps = [1, 2, 4, 8, 16, 32];
 const _snowModels = ['meteoswiss_icon_ch1', 'icon_d2', 'best_match'];
 
 const fineSnowModel = WeatherModel(
@@ -303,14 +307,19 @@ List<DateTime>? _snowTimes;
 DateTime? _snowFetchedAt;
 
 /// Nombre de points nécessaires pour couvrir la zone.
-int snowPointsFor(LatLng sw, LatLng ne) {
-  final rows = (ne.latitude / snowLatStep).floor() -
-      (sw.latitude / snowLatStep).floor() +
-      1;
-  final cols = (ne.longitude / snowLonStep).floor() -
-      (sw.longitude / snowLonStep).floor() +
-      1;
+int snowPointsFor(LatLng sw, LatLng ne, {int k = 1}) {
+  final la = snowLatStep * k, lo = snowLonStep * k;
+  final rows = (ne.latitude / la).floor() - (sw.latitude / la).floor() + 1;
+  final cols = (ne.longitude / lo).floor() - (sw.longitude / lo).floor() + 1;
   return rows * cols;
+}
+
+/// Espacement retenu pour la zone, ou null si elle est trop grande.
+int? snowStepFor(LatLng sw, LatLng ne) {
+  for (final k in snowSteps) {
+    if (snowPointsFor(sw, ne, k: k) <= snowMaxPoints) return k;
+  }
+  return null;
 }
 
 class TooManyPoints implements Exception {
@@ -325,9 +334,9 @@ Future<WeatherGrid> fetchFineSnowGrid({
   required LatLng southWest,
   required LatLng northEast,
 }) async {
-  if (snowPointsFor(southWest, northEast) > snowMaxPoints) {
-    throw TooManyPoints();
-  }
+  final k = snowStepFor(southWest, northEast);
+  if (k == null) throw TooManyPoints();
+  final la = snowLatStep * k, lo = snowLonStep * k;
   // Données rafraîchies toutes les heures.
   if (_snowFetchedAt == null ||
       DateTime.now().difference(_snowFetchedAt!) > const Duration(hours: 1)) {
@@ -335,17 +344,17 @@ Future<WeatherGrid> fetchFineSnowGrid({
     _snowTimes = null;
     _snowFetchedAt = null;
   }
-  final i0 = (southWest.latitude / snowLatStep).floor();
-  final i1 = (northEast.latitude / snowLatStep).floor();
-  final j0 = (southWest.longitude / snowLonStep).floor();
-  final j1 = (northEast.longitude / snowLonStep).floor();
+  final i0 = (southWest.latitude / la).floor();
+  final i1 = (northEast.latitude / la).floor();
+  final j0 = (southWest.longitude / lo).floor();
+  final j1 = (northEast.longitude / lo).floor();
   final keys = <String>[];
   final centers = <String, LatLng>{};
   for (var i = i0; i <= i1; i++) {
     for (var j = j0; j <= j1; j++) {
-      final k = '$i,$j';
-      keys.add(k);
-      centers[k] = LatLng((i + 0.5) * snowLatStep, (j + 0.5) * snowLonStep);
+      final key = '$k:$i,$j';
+      keys.add(key);
+      centers[key] = LatLng((i + 0.5) * la, (j + 0.5) * lo);
     }
   }
   final missing = keys.where((k) => !_snowCache.containsKey(k)).toList();
@@ -382,14 +391,18 @@ Future<WeatherGrid> fetchFineSnowGrid({
   }
   return WeatherGrid(
     field: WeatherField.snowDepth,
-    model: fineSnowModel,
+    model: WeatherModel(
+      'fine',
+      k == 1 ? 'ICON-CH1 1 km / ICON-D2 2 km' : 'ICON-CH1 / ICON-D2',
+      k == 1 ? 'maille la plus fine' : 'un point tous les ~${(1.1 * k).round()} km',
+    ),
     times: [for (final t in keep.take(last)) allTimes[t]],
     cells: [
       for (final c in cells)
         GridCell(c.center, c.values.sublist(0, last), const []),
     ],
-    dLat: snowLatStep,
-    dLon: snowLonStep,
+    dLat: la,
+    dLon: lo,
   );
 }
 
@@ -448,9 +461,22 @@ const sunshineModel = WeatherModel(
 Future<WeatherGrid> fetchSunshineGrid({
   required LatLng southWest,
   required LatLng northEast,
-  int cols = 10,
-  int rows = 8,
+}) => fetchDailyGrid(
+  southWest: southWest,
+  northEast: northEast,
+  field: WeatherField.sunshine,
+);
+
+/// Grille journalière : ensoleillement (%) ou neige fraîche (cm/jour, avec
+/// les 2 jours passés).
+Future<WeatherGrid> fetchDailyGrid({
+  required LatLng southWest,
+  required LatLng northEast,
+  required WeatherField field,
+  int cols = 12,
+  int rows = 10,
 }) async {
+  final sun = field == WeatherField.sunshine;
   final dLat = (northEast.latitude - southWest.latitude) / rows;
   final dLon = (northEast.longitude - southWest.longitude) / cols;
   final centers = <LatLng>[
@@ -464,9 +490,10 @@ Future<WeatherGrid> fetchSunshineGrid({
   final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
     'latitude': centers.map((p) => p.latitude.toStringAsFixed(3)).join(','),
     'longitude': centers.map((p) => p.longitude.toStringAsFixed(3)).join(','),
-    'daily': 'sunshine_duration,daylight_duration',
+    'daily': sun ? 'sunshine_duration,daylight_duration' : 'snowfall_sum',
     'timezone': 'Europe/Paris',
-    'forecast_days': '7',
+    'forecast_days': sun ? '7' : '5',
+    if (!sun) 'past_days': '2',
   });
   final j = await _getJson(uri, source: 'Open-Meteo');
   final list = j is List ? j : [j];
@@ -476,25 +503,37 @@ Future<WeatherGrid> fetchSunshineGrid({
     final d = ((list[n] as Map)['daily'] as Map?) ?? const {};
     final t = (d['time'] as List?)?.cast<String>() ?? const [];
     times ??= [for (final s in t) DateTime.parse(s)];
-    final sun = (d['sunshine_duration'] as List?) ?? const [];
-    final day = (d['daylight_duration'] as List?) ?? const [];
-    cells.add(
-      GridCell(centers[n], [
-        for (var k = 0; k < t.length; k++)
-          if (k < sun.length && k < day.length && sun[k] is num &&
-              day[k] is num && (day[k] as num) > 0)
-            math.min(100.0, (sun[k] as num) / (day[k] as num) * 100)
-          else
-            double.nan,
-      ], const []),
-    );
+    if (sun) {
+      final sd = (d['sunshine_duration'] as List?) ?? const [];
+      final day = (d['daylight_duration'] as List?) ?? const [];
+      cells.add(
+        GridCell(centers[n], [
+          for (var k = 0; k < t.length; k++)
+            if (k < sd.length && k < day.length && sd[k] is num &&
+                day[k] is num && (day[k] as num) > 0)
+              math.min(100.0, (sd[k] as num) / (day[k] as num) * 100)
+            else
+              double.nan,
+        ], const []),
+      );
+    } else {
+      final sf = (d['snowfall_sum'] as List?) ?? const [];
+      cells.add(
+        GridCell(centers[n], [
+          for (var k = 0; k < t.length; k++)
+            k < sf.length && sf[k] is num
+                ? (sf[k] as num).toDouble()
+                : double.nan,
+        ], const []),
+      );
+    }
   }
   var last = (times ?? const []).length;
   while (last > 0 && cells.every((c) => c.values[last - 1].isNaN)) {
     last--;
   }
   return WeatherGrid(
-    field: WeatherField.sunshine,
+    field: field,
     model: sunshineModel,
     times: (times ?? const <DateTime>[]).sublist(0, last),
     cells: [

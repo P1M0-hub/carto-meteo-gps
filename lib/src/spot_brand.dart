@@ -10,6 +10,9 @@ import 'package:material_ui/material_ui.dart';
 const spotYellow = Color(0xFFFFD400);
 const spotFont = 'SpotDisplay';
 
+/// Diamètre du point noir central, en fraction du point jaune.
+const spotCoreRatio = 0.32;
+
 /// Proportions de la maquette (écran de référence de 1080 px de large).
 const _margin = 16 / 1080; // marge de chaque côté
 const _bottom = 180 / 1080; // ligne de base au-dessus du bas de l'écran
@@ -185,6 +188,7 @@ class _SpotDotState extends State<SpotDot> with SingleTickerProviderStateMixin {
           child: Container(
             width: d.width,
             height: d.height,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: Color.lerp(spotYellow, Colors.white, 0.35 * glow),
               shape: BoxShape.circle,
@@ -201,6 +205,15 @@ class _SpotDotState extends State<SpotDot> with SingleTickerProviderStateMixin {
                     spreadRadius: r * 1.1 * t,
                   ),
               ],
+            ),
+            // Point noir au centre : le logo de Spot.
+            child: Container(
+              width: d.width * spotCoreRatio,
+              height: d.width * spotCoreRatio,
+              decoration: const BoxDecoration(
+                color: Colors.black,
+                shape: BoxShape.circle,
+              ),
             ),
           ),
         );
@@ -257,9 +270,18 @@ class SpotSmall extends StatelessWidget {
               child: Container(
                 width: size * _dotRadius * 2,
                 height: size * _dotRadius * 2,
+                alignment: Alignment.center,
                 decoration: const BoxDecoration(
                   color: spotYellow,
                   shape: BoxShape.circle,
+                ),
+                child: Container(
+                  width: size * _dotRadius * 2 * spotCoreRatio,
+                  height: size * _dotRadius * 2 * spotCoreRatio,
+                  decoration: const BoxDecoration(
+                    color: Colors.black,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
             ),

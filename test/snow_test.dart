@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:carto_meteo_gps/src/snow.dart';
+import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -31,10 +32,18 @@ void main() {
 
   test('neige : trop de points demande de zoomer', () {
     // Zone de ~ 0,1° x 0,1° : environ 11 x 8 points.
-    expect(snowPointsFor(const LatLng(46, 7), const LatLng(46.1, 7.1)),
-        lessThan(snowMaxPoints));
-    expect(snowPointsFor(const LatLng(45, 6), const LatLng(47, 8)),
-        greaterThan(snowMaxPoints));
+    expect(
+      snowPointsFor(const LatLng(46, 7), const LatLng(46.1, 7.1)),
+      lessThan(snowMaxPoints),
+    );
+    expect(
+      snowPointsFor(const LatLng(45, 6), const LatLng(47, 8)),
+      greaterThan(snowMaxPoints),
+    );
+    // Grande zone : les points s'espacent au lieu de demander de zoomer.
+    expect(snowStepFor(const LatLng(45, 6), const LatLng(47, 8)), 16);
+    expect(snowStepFor(const LatLng(46, 7), const LatLng(46.1, 7.1)), 1);
+    expect(snowStepFor(const LatLng(35, -10), const LatLng(60, 30)), isNull);
   });
 
   test('webcam Windy', () {
@@ -44,7 +53,10 @@ void main() {
       'lastUpdatedOn': '2026-12-11T10:00:00.000Z',
       'location': {'latitude': 46.1, 'longitude': 7.2},
       'images': {
-        'current': {'preview': 'https://x/p.jpg', 'thumbnail': 'https://x/t.jpg'},
+        'current': {
+          'preview': 'https://x/p.jpg',
+          'thumbnail': 'https://x/t.jpg',
+        },
       },
     })!;
     expect(w.id, '123');
@@ -60,8 +72,10 @@ void main() {
     // Chamonix est dans le massif du Mont-Blanc (FR-03).
     expect(d.regionAt(const LatLng(45.92, 6.87))?.id, 'FR-03');
     final day = d.days.first;
-    print('${day.date} FR-03=${day.level('FR-03')} '
-        'CH-4116=${day.level('CH-4116')} jours=${d.days.length}');
+    print(
+      '${day.date} FR-03=${day.level('FR-03')} '
+      'CH-4116=${day.level('CH-4116')} jours=${d.days.length}',
+    );
   }, skip: Platform.environment.containsKey('CI') ? 'réseau' : null);
 
   // Vérifie le format réel d'Open-Meteo (multi-points, multi-modèles).
@@ -73,8 +87,10 @@ void main() {
         northEast: const LatLng(46.12, 7.26),
       );
       final ok = g.cells.where((c) => c.values.any((v) => !v.isNaN));
-      print('neige : ${g.cells.length} cases, ${g.times.length} h, '
-          '${ok.length} avec valeurs, ex. ${g.cells.first.values.take(3)}');
+      print(
+        'neige : ${g.cells.length} cases, ${g.times.length} h, '
+        '${ok.length} avec valeurs, ex. ${g.cells.first.values.take(3)}',
+      );
       expect(g.times, isNotEmpty);
       expect(ok, isNotEmpty);
       final s = await fetchSunshineGrid(
@@ -83,8 +99,16 @@ void main() {
       );
       print('soleil : ${s.times.length} j, ex. ${s.cells.first.values}');
       expect(s.times, isNotEmpty);
+      final f = await fetchDailyGrid(
+        southWest: const LatLng(45.8, 6.8),
+        northEast: const LatLng(46.3, 7.5),
+        field: WeatherField.freshSnow,
+      );
+      print('neige fraîche : ${f.times}, ex. ${f.cells.first.values}');
+      expect(f.times.length, greaterThan(3));
     } catch (e) {
-      if ('$e'.contains('trop de demandes') || '$e'.contains('ClientException')) {
+      if ('$e'.contains('trop de demandes') ||
+          '$e'.contains('ClientException')) {
         markTestSkipped('Open-Meteo injoignable : $e');
         return;
       }
