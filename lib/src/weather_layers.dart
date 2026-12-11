@@ -57,7 +57,17 @@ const Scale windScale = [
   (90, Color(0xFF6A1B9A)),
 ];
 
+const Scale sunshineScale = [
+  (0, Color(0xFF546E7A)),
+  (20, Color(0xFF90A4AE)),
+  (40, Color(0xFFFFF9C4)),
+  (60, Color(0xFFFFF176)),
+  (75, Color(0xFFFFD54F)),
+  (90, Color(0xFFFFA000)),
+];
+
 Scale scaleFor(WeatherField f) => switch (f) {
+  WeatherField.sunshine => sunshineScale,
   WeatherField.temperature => temperatureScale,
   WeatherField.precipitation => precipitationScale,
   WeatherField.cloudCover => cloudScale,
@@ -71,6 +81,7 @@ Color? colorFor(WeatherField f, double v) {
   final s = scaleFor(f);
   if (f != WeatherField.temperature &&
       f != WeatherField.wind &&
+      f != WeatherField.sunshine &&
       v < s.first.$1) {
     return null;
   }
@@ -87,7 +98,13 @@ String _fmt(WeatherField f, double v) => switch (f) {
 };
 
 /// Couches à placer dans la carte pour l'heure [hour] de la grille.
-List<Widget> weatherMapLayers(WeatherGrid g, int hour) {
+/// [labels] : écrire la valeur au centre de chaque case.
+List<Widget> weatherMapLayers(
+  WeatherGrid g,
+  int hour, {
+  bool labels = true,
+  double alpha = 0.45,
+}) {
   if (g.times.isEmpty) return const [];
   final h = hour.clamp(0, g.times.length - 1);
   final f = g.field;
@@ -135,15 +152,17 @@ List<Widget> weatherMapLayers(WeatherGrid g, int hour) {
                   c.center.longitude - g.dLon / 2,
                 ),
               ],
-              color: col.withValues(alpha: 0.45),
+              color: col.withValues(alpha: alpha),
             ),
       ],
     ),
-    MarkerLayer(
+    if (labels)
+      MarkerLayer(
       markers: [
         for (final c in g.cells)
           if (!c.values[h].isNaN &&
               (f == WeatherField.temperature ||
+                  f == WeatherField.sunshine ||
                   colorFor(f, c.values[h]) != null))
             Marker(
               point: c.center,

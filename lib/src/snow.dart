@@ -1,0 +1,507 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+
+import 'weather.dart';
+
+/// Données du mode Neige : risque d'avalanche (EAWS), webcams (Windy),
+/// hauteur de neige en maille fine et ensoleillement journalier
+/// (Open-Meteo).
+
+Future<dynamic> _getJson(
+  Uri uri, {
+  Map<String, String>? headers,
+  String source = 'Le serveur',
+}) async {
+  final res = await http
+      .get(uri, headers: headers)
+      .timeout(const Duration(seconds: 25));
+  if (res.statusCode == 429) {
+    throw Exception('$source : trop de demandes, réessayez plus tard');
+  }
+  if (res.statusCode != 200) {
+    String reason = '';
+    try {
+      final j = jsonDecode(res.body);
+      if (j is Map) reason = '${j['reason'] ?? j['message'] ?? ''}';
+    } catch (_) {}
+    throw Exception('$source a répondu ${res.statusCode} $reason'.trim());
+  }
+  return jsonDecode(utf8.decode(res.bodyBytes));
+}
+
+double _num(dynamic v) => v is num ? v.toDouble() : double.nan;
+
+// ---------------------------------------------------------------------------
+// Risque d'avalanche : bulletins officiels (Météo-France BRA et SLF) publiés
+// au format commun EAWS. Données libres, sans clé :
+// - niveaux : https://static.avalanche.report/eaws_bulletins/
+// - contours des massifs : https://regions.avalanches.org/
+
+class AvalancheRegion {
+  AvalancheRegion(this.id, this.polygons);
+  final String id;
+
+  /// Chaque polygone : contour extérieur puis trous éventuels.
+  final List<List<List<LatLng>>> polygons;
+
+  bool contains(LatLng p) {
+    for (final rings in polygons) {
+      if (rings.isEmpty || !_inRing(p, rings.first)) continue;
+      if (rings.skip(1).any((h) => _inRing(p, h))) continue;
+      return true;
+    }
+    return false;
+  }
+}
+
+bool _inRing(LatLng p, List<LatLng> ring) {
+  var inside = false;
+  for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    final a = ring[i], b = ring[j];
+    if ((a.latitude > p.latitude) != (b.latitude > p.latitude) &&
+        p.longitude <
+            (b.longitude - a.longitude) *
+                    (p.latitude - a.latitude) /
+                    (b.latitude - a.latitude) +
+                a.longitude) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/// Niveaux d'un jour : clé = identifiant du massif, avec les suffixes EAWS
+/// (":high", ":low", ":am", ":pm"…).
+class AvalancheDay {
+  AvalancheDay(this.date, this.ratings);
+  final DateTime date;
+  final Map<String, int> ratings;
+
+  int level(String id) => ratings[id] ?? 0;
+  bool get hasData => ratings.values.any((v) => v > 0);
+}
+
+class AvalancheData {
+  AvalancheData(this.regions, this.names, this.days);
+  final List<AvalancheRegion> regions;
+  final Map<String, String> names;
+  final List<AvalancheDay> days;
+
+  AvalancheRegion? regionAt(LatLng p) {
+    for (final r in regions) {
+      if (r.contains(p)) return r;
+    }
+    return null;
+  }
+}
+
+const avalancheLevelNames = {
+  1: 'faible',
+  2: 'limité',
+  3: 'marqué',
+  4: 'fort',
+  5: 'très fort',
+};
+
+/// Pays couverts : France et Suisse.
+const _avalancheCountries = ['FR', 'CH'];
+
+List<AvalancheRegion>? _regionsCache;
+Map<String, String>? _namesCache;
+
+List<List<List<LatLng>>> _parseGeometry(Map<String, dynamic> g) {
+  List<LatLng> ring(List r) => [
+    for (final c in r) LatLng(_num(c[1]), _num(c[0])),
+  ];
+  List<List<LatLng>> poly(List p) => [for (final r in p) ring(r as List)];
+  final coords = g['coordinates'] as List;
+  return switch (g['type']) {
+    'Polygon' => [poly(coords)],
+    'MultiPolygon' => [for (final p in coords) poly(p as List)],
+    _ => const [],
+  };
+}
+
+String _date(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
+Future<AvalancheDay?> _fetchDay(DateTime day) async {
+  final d = _date(day);
+  try {
+    final j = await _getJson(
+      Uri.https('static.avalanche.report', '/eaws_bulletins/$d/$d.ratings.json'),
+      source: 'EAWS',
+    );
+    final m = (j as Map)['maxDangerRatings'] as Map? ?? const {};
+    final ratings = <String, int>{
+      for (final e in m.entries)
+        if (_avalancheCountries.any((c) => '${e.key}'.startsWith('$c-')))
+          '${e.key}': (e.value as num?)?.toInt() ?? 0,
+    };
+    final out = AvalancheDay(DateTime(day.year, day.month, day.day), ratings);
+    return out.hasData ? out : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Bulletins du jour et, s'ils sont déjà publiés (vers 16-17 h), du
+/// lendemain.
+Future<AvalancheData> fetchAvalanche() async {
+  if (_regionsCache == null) {
+    final regions = <AvalancheRegion>[];
+    for (final c in _avalancheCountries) {
+      final j = await _getJson(
+        Uri.https(
+          'regions.avalanches.org',
+          '/micro-regions/${c}_micro-regions.geojson.json',
+        ),
+        source: 'EAWS',
+      );
+      for (final f in (j as Map)['features'] as List) {
+        final id = '${f['properties']['id']}';
+        regions.add(
+          AvalancheRegion(id, _parseGeometry(f['geometry'] as Map<String, dynamic>)),
+        );
+      }
+    }
+    _regionsCache = regions;
+  }
+  if (_namesCache == null) {
+    try {
+      final j = await _getJson(
+        Uri.https('regions.avalanches.org', '/micro-regions_names/fr.json'),
+        source: 'EAWS',
+      );
+      _namesCache = {
+        for (final e in (j as Map).entries) '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      _namesCache = const {};
+    }
+  }
+  final today = DateTime.now();
+  final results = await Future.wait([
+    _fetchDay(today.subtract(const Duration(days: 1))),
+    _fetchDay(today),
+    _fetchDay(today.add(const Duration(days: 1))),
+  ]);
+  // Hier ne sert que si le bulletin du jour n'est pas encore là.
+  final days = <AvalancheDay>[
+    if (results[1] == null && results[0] != null) results[0]!,
+    if (results[1] != null) results[1]!,
+    if (results[2] != null) results[2]!,
+  ];
+  if (days.isEmpty) {
+    throw Exception('Aucun bulletin d\'avalanche disponible pour l\'instant.');
+  }
+  return AvalancheData(_regionsCache!, _namesCache!, days);
+}
+
+// ---------------------------------------------------------------------------
+// Webcams : API Windy Webcams v3 (clé gratuite).
+
+class Webcam {
+  Webcam({
+    required this.id,
+    required this.title,
+    required this.position,
+    this.preview,
+    this.thumbnail,
+    this.updated,
+  });
+  final String id;
+  final String title;
+  final LatLng position;
+  final String? preview;
+  final String? thumbnail;
+  final DateTime? updated;
+}
+
+/// Dernière erreur de clé, pour afficher un message clair.
+class WindyKeyMissing implements Exception {
+  @override
+  String toString() => 'Clé Windy manquante';
+}
+
+String? _str(dynamic v) => v is String && v.isNotEmpty ? v : null;
+
+Webcam? parseWebcam(Map j) {
+  final loc = j['location'] as Map?;
+  if (loc == null) return null;
+  final lat = _num(loc['latitude']), lon = _num(loc['longitude']);
+  if (lat.isNaN || lon.isNaN) return null;
+  final cur = (j['images'] as Map?)?['current'] as Map?;
+  final day = (j['images'] as Map?)?['daylight'] as Map?;
+  final upd = j['lastUpdatedOn'];
+  return Webcam(
+    id: '${j['webcamId'] ?? j['id']}',
+    title: '${j['title'] ?? 'Webcam'}',
+    position: LatLng(lat, lon),
+    preview: _str(cur?['preview']) ?? _str(day?['preview']),
+    thumbnail: _str(cur?['thumbnail']) ?? _str(day?['thumbnail']),
+    updated: upd is String ? DateTime.tryParse(upd)?.toLocal() : null,
+  );
+}
+
+/// Webcams de la zone visible (50 au plus, les plus populaires d'abord).
+Future<List<Webcam>> fetchWebcams({
+  required LatLng southWest,
+  required LatLng northEast,
+  required String apiKey,
+}) async {
+  if (apiKey.isEmpty) throw WindyKeyMissing();
+  String f(double v) => v.toStringAsFixed(4);
+  final uri = Uri.https('api.windy.com', '/webcams/api/v3/webcams', {
+    'bbox':
+        '${f(northEast.latitude)},${f(northEast.longitude)},'
+        '${f(southWest.latitude)},${f(southWest.longitude)}',
+    'limit': '50',
+    'include': 'images,location',
+    'lang': 'fr',
+  });
+  final j = await _getJson(
+    uri,
+    headers: {'x-windy-api-key': apiKey},
+    source: 'Windy',
+  );
+  final list = j is List ? j : ((j as Map)['webcams'] as List? ?? const []);
+  return [
+    for (final w in list.whereType<Map>()) ?parseWebcam(w),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Hauteur de neige en maille fine.
+//
+// Points espacés d'environ 1 km. Pour chaque point on prend le modèle le plus
+// fin qui fournit la hauteur de neige : ICON-CH1 (MétéoSuisse, 1 km), puis
+// ICON-D2 (DWD, 2 km), puis le meilleur modèle d'Open-Meteo.
+
+const snowLatStep = 0.01; // ≈ 1,1 km
+const snowLonStep = 0.014; // ≈ 1,1 km à 46° N
+const snowMaxPoints = 300;
+const _snowModels = ['meteoswiss_icon_ch1', 'icon_d2', 'best_match'];
+
+const fineSnowModel = WeatherModel(
+  'fine',
+  'maille ~1 km',
+  'ICON-CH1 (1 km) ou ICON-D2 (2 km) selon la zone',
+);
+
+class _SnowCacheEntry {
+  _SnowCacheEntry(this.values);
+  final List<double> values;
+}
+
+final _snowCache = <String, _SnowCacheEntry>{};
+List<DateTime>? _snowTimes;
+DateTime? _snowFetchedAt;
+
+/// Nombre de points nécessaires pour couvrir la zone.
+int snowPointsFor(LatLng sw, LatLng ne) {
+  final rows = (ne.latitude / snowLatStep).floor() -
+      (sw.latitude / snowLatStep).floor() +
+      1;
+  final cols = (ne.longitude / snowLonStep).floor() -
+      (sw.longitude / snowLonStep).floor() +
+      1;
+  return rows * cols;
+}
+
+class TooManyPoints implements Exception {
+  @override
+  String toString() => 'Zoomez pour afficher la hauteur de neige.';
+}
+
+Map<String, dynamic> _hourly(dynamic item) =>
+    ((item as Map)['hourly'] as Map?)?.cast<String, dynamic>() ?? const {};
+
+Future<WeatherGrid> fetchFineSnowGrid({
+  required LatLng southWest,
+  required LatLng northEast,
+}) async {
+  if (snowPointsFor(southWest, northEast) > snowMaxPoints) {
+    throw TooManyPoints();
+  }
+  // Données rafraîchies toutes les heures.
+  if (_snowFetchedAt == null ||
+      DateTime.now().difference(_snowFetchedAt!) > const Duration(hours: 1)) {
+    _snowCache.clear();
+    _snowTimes = null;
+    _snowFetchedAt = null;
+  }
+  final i0 = (southWest.latitude / snowLatStep).floor();
+  final i1 = (northEast.latitude / snowLatStep).floor();
+  final j0 = (southWest.longitude / snowLonStep).floor();
+  final j1 = (northEast.longitude / snowLonStep).floor();
+  final keys = <String>[];
+  final centers = <String, LatLng>{};
+  for (var i = i0; i <= i1; i++) {
+    for (var j = j0; j <= j1; j++) {
+      final k = '$i,$j';
+      keys.add(k);
+      centers[k] = LatLng((i + 0.5) * snowLatStep, (j + 0.5) * snowLonStep);
+    }
+  }
+  final missing = keys.where((k) => !_snowCache.containsKey(k)).toList();
+  const batch = 100;
+  final futures = <Future<void>>[];
+  for (var s = 0; s < missing.length; s += batch) {
+    final part = missing.sublist(s, math.min(s + batch, missing.length));
+    futures.add(_fetchSnowBatch(part, centers));
+  }
+  await Future.wait(futures);
+  _snowFetchedAt ??= DateTime.now();
+
+  final allTimes = _snowTimes ?? const <DateTime>[];
+  final now = DateTime.now().subtract(const Duration(hours: 1));
+  final keep = [
+    for (var k = 0; k < allTimes.length; k++)
+      if (!allTimes[k].isBefore(now)) k,
+  ];
+  final cells = <GridCell>[
+    for (final k in keys)
+      if (_snowCache[k] case final e?)
+        GridCell(
+          centers[k]!,
+          [
+            for (final t in keep)
+              t < e.values.length ? e.values[t] : double.nan,
+          ],
+          const [],
+        ),
+  ];
+  var last = keep.length;
+  while (last > 0 && cells.every((c) => c.values[last - 1].isNaN)) {
+    last--;
+  }
+  return WeatherGrid(
+    field: WeatherField.snowDepth,
+    model: fineSnowModel,
+    times: [for (final t in keep.take(last)) allTimes[t]],
+    cells: [
+      for (final c in cells)
+        GridCell(c.center, c.values.sublist(0, last), const []),
+    ],
+    dLat: snowLatStep,
+    dLon: snowLonStep,
+  );
+}
+
+/// Hauteurs de neige (cm) heure par heure : pour chaque heure, la valeur du
+/// premier modèle (le plus fin) qui en fournit une.
+List<double> parseSnowDepths(Map<String, dynamic> hourly) {
+  final n = (hourly['time'] as List?)?.length ?? 0;
+  final series = [
+    for (final m in _snowModels)
+      (hourly['snow_depth_$m'] as List?) ?? const <dynamic>[],
+    (hourly['snow_depth'] as List?) ?? const <dynamic>[],
+  ];
+  return [
+    for (var k = 0; k < n; k++)
+      () {
+        for (final s in series) {
+          if (k < s.length && s[k] is num) return (s[k] as num) * 100.0;
+        }
+        return double.nan;
+      }(),
+  ];
+}
+
+Future<void> _fetchSnowBatch(
+  List<String> keys,
+  Map<String, LatLng> centers,
+) async {
+  final pts = [for (final k in keys) centers[k]!];
+  final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
+    'latitude': pts.map((p) => p.latitude.toStringAsFixed(4)).join(','),
+    'longitude': pts.map((p) => p.longitude.toStringAsFixed(4)).join(','),
+    'hourly': 'snow_depth',
+    'models': _snowModels.join(','),
+    'timezone': 'Europe/Paris',
+    'forecast_days': '2',
+  });
+  final j = await _getJson(uri, source: 'Open-Meteo');
+  final list = j is List ? j : [j];
+  for (var n = 0; n < list.length && n < keys.length; n++) {
+    final h = _hourly(list[n]);
+    final t = (h['time'] as List?)?.cast<String>() ?? const [];
+    _snowTimes ??= [for (final s in t) DateTime.parse(s)];
+    _snowCache[keys[n]] = _SnowCacheEntry(parseSnowDepths(h));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Ensoleillement journalier : durée d'ensoleillement / durée du jour.
+
+const sunshineModel = WeatherModel(
+  'best_match',
+  'Open-Meteo',
+  'Meilleur modèle disponible',
+);
+
+Future<WeatherGrid> fetchSunshineGrid({
+  required LatLng southWest,
+  required LatLng northEast,
+  int cols = 10,
+  int rows = 8,
+}) async {
+  final dLat = (northEast.latitude - southWest.latitude) / rows;
+  final dLon = (northEast.longitude - southWest.longitude) / cols;
+  final centers = <LatLng>[
+    for (var r = 0; r < rows; r++)
+      for (var c = 0; c < cols; c++)
+        LatLng(
+          southWest.latitude + dLat * (r + 0.5),
+          southWest.longitude + dLon * (c + 0.5),
+        ),
+  ];
+  final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
+    'latitude': centers.map((p) => p.latitude.toStringAsFixed(3)).join(','),
+    'longitude': centers.map((p) => p.longitude.toStringAsFixed(3)).join(','),
+    'daily': 'sunshine_duration,daylight_duration',
+    'timezone': 'Europe/Paris',
+    'forecast_days': '7',
+  });
+  final j = await _getJson(uri, source: 'Open-Meteo');
+  final list = j is List ? j : [j];
+  List<DateTime>? times;
+  final cells = <GridCell>[];
+  for (var n = 0; n < list.length && n < centers.length; n++) {
+    final d = ((list[n] as Map)['daily'] as Map?) ?? const {};
+    final t = (d['time'] as List?)?.cast<String>() ?? const [];
+    times ??= [for (final s in t) DateTime.parse(s)];
+    final sun = (d['sunshine_duration'] as List?) ?? const [];
+    final day = (d['daylight_duration'] as List?) ?? const [];
+    cells.add(
+      GridCell(centers[n], [
+        for (var k = 0; k < t.length; k++)
+          if (k < sun.length && k < day.length && sun[k] is num &&
+              day[k] is num && (day[k] as num) > 0)
+            math.min(100.0, (sun[k] as num) / (day[k] as num) * 100)
+          else
+            double.nan,
+      ], const []),
+    );
+  }
+  var last = (times ?? const []).length;
+  while (last > 0 && cells.every((c) => c.values[last - 1].isNaN)) {
+    last--;
+  }
+  return WeatherGrid(
+    field: WeatherField.sunshine,
+    model: sunshineModel,
+    times: (times ?? const <DateTime>[]).sublist(0, last),
+    cells: [
+      for (final c in cells)
+        GridCell(c.center, c.values.sublist(0, last), const []),
+    ],
+    dLat: dLat,
+    dLon: dLon,
+  );
+}

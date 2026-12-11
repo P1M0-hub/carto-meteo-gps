@@ -1,6 +1,17 @@
-# Carto Météo GPS
+# Spot
 
-Application Flutter (Android, Windows, macOS, Linux) :
+Application Flutter (Android, Windows, macOS, Linux). L'écran d'accueil (photo plein écran) propose deux modes, **Neige** et **Vent**, et des options (fond de carte, modèle météo, clé webcams).
+
+**Mode Neige** (bouton des couches en haut) :
+- **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
+- **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif pour le détail (haut/bas, matin/après-midi). Bulletin du lendemain dès sa publication.
+- **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image. Nécessite une clé gratuite Windy, à saisir dans Options.
+- **Hauteur de neige en maille fine** (~1 km) : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Chargée seulement quand la zone visible est assez petite ; sinon l'app demande de zoomer.
+- **Ensoleillement journalier** : durée d'ensoleillement / durée du jour, en %, sur 7 jours.
+
+**Mode Vent** : flèches de vent par défaut, plus température, précipitations, nébulosité.
+
+Fonctions communes :
 
 - **Cartes** : Swisstopo (carte nationale, photo aérienne, surcouche chemins de randonnée), OpenTopoMap, IGN (Plan IGN, photo aérienne). Bouton en haut de l'écran pour changer de fond. Les tuiles consultées sont gardées en cache sur l'appareil.
 - **Météo par point** : touchez la carte n'importe où. Conditions actuelles, 24 prochaines heures, 4 jours, isotherme 0 °C. Source : Open-Meteo (modèles MeteoSwiss et Météo-France choisis automatiquement).
@@ -36,11 +47,15 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 | swisstopo (geo.admin.ch) | Données ouvertes (OGD), gratuites, mention « © swisstopo ». |
 | IGN Géoplateforme (data.geopf.fr) | Licence Ouverte 2.0, sans clé. Le SCAN 25 (carte topo classique IGN) demande une clé payante et n'est pas inclus. |
 | OpenTopoMap | Gratuit pour un usage modéré, CC-BY-SA. Pas de téléchargement massif. |
-| Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. |
+| Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. La hauteur de neige fine coûte un appel par point (300 points au plus par affichage, gardés en cache 1 h). |
+| EAWS (static.avalanche.report, regions.avalanches.org) | Bulletins d'avalanche officiels, libres, sans clé. |
+| Windy Webcams API | Clé gratuite (compte sur api.windy.com). En formule gratuite, les liens d'images expirent après quelques minutes : l'app les recharge à chaque déplacement. |
 
 ## Structure
 
 - `lib/src/layers.dart` : fonds de carte (ajouter une couche = une entrée ici)
 - `lib/src/weather.dart`, `weather_sheet.dart` : météo
 - `lib/src/tracking.dart`, `gpx.dart`, `tracks_screen.dart` : GPS et traces
-- `lib/src/map_screen.dart` : écran principal
+- `lib/src/home_screen.dart` : accueil, choix du mode, options
+- `lib/src/snow.dart` : avalanches, webcams, neige fine, ensoleillement
+- `lib/src/map_screen.dart` : écran carte

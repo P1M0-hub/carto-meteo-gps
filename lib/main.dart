@@ -1,14 +1,15 @@
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'src/map_screen.dart';
-import 'src/splash_screen.dart';
+import 'src/home_screen.dart';
+import 'src/settings.dart';
 import 'src/weather.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('fr_FR');
   await loadSelectedModel();
+  await loadSettings();
   runApp(const CartoApp());
 }
 
@@ -18,12 +19,12 @@ class CartoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Carto Météo GPS',
+      title: 'Spot',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E7D32)),
       ),
-      home: SplashScreen(next: (_) => const MapScreen()),
+      home: const HomeScreen(),
     );
   }
 }
