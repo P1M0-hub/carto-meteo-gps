@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Logo « Spot. » : texte blanc très épais (Inter Display Black), S un peu
@@ -106,44 +109,123 @@ class SpotWord extends StatelessWidget {
 }
 
 /// Le point jaune, à sa place. [outlined] : cerclé de noir (sur la carte).
-class SpotDot extends StatelessWidget {
+/// [pulses] : nombre d'éclats lumineux pour attirer l'œil (null = sans fin,
+/// 0 = aucun).
+class SpotDot extends StatefulWidget {
   const SpotDot({
     super.key,
     required this.layout,
     this.onTap,
+    this.onLongPress,
     this.outlined = false,
     this.tooltip,
+    this.pulses = 0,
   });
   final SpotLayout layout;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool outlined;
   final String? tooltip;
+  final int? pulses;
+
+  @override
+  State<SpotDot> createState() => _SpotDotState();
+}
+
+class _SpotDotState extends State<SpotDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  );
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pulses != 0) {
+      _c.addStatusListener((s) {
+        if (s != AnimationStatus.completed || !mounted) return;
+        _count++;
+        if (widget.pulses == null || _count < widget.pulses!) {
+          // Petite pause entre deux éclats.
+          Future.delayed(const Duration(milliseconds: 700), () {
+            if (mounted) _c.forward(from: 0);
+          });
+        } else {
+          _c.value = 0;
+        }
+      });
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted) _c.forward(from: 0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final d = layout.dot;
-    // Zone de toucher un peu plus large que le point.
-    const pad = 10.0;
-    Widget dot = Container(
-      width: d.width,
-      height: d.height,
-      decoration: BoxDecoration(
-        color: spotYellow,
-        shape: BoxShape.circle,
-        border: outlined ? Border.all(color: Colors.black, width: 2.5) : null,
-        boxShadow: outlined
-            ? const [BoxShadow(blurRadius: 6, color: Colors.black38)]
-            : null,
-      ),
+    final d = widget.layout.dot;
+    final r = d.width / 2;
+    // Zone de toucher plus large que le point ; laisse aussi la place à
+    // l'éclat.
+    final pad = math.max(10.0, r * 1.2);
+    Widget dot = AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) {
+        final t = Curves.easeOut.transform(_c.value);
+        final glow = _c.value == 0 ? 0.0 : 1 - t;
+        final scale = 1 + 0.12 * math.sin(math.pi * _c.value);
+        return Transform.scale(
+          scale: scale,
+          child: Container(
+            width: d.width,
+            height: d.height,
+            decoration: BoxDecoration(
+              color: Color.lerp(spotYellow, Colors.white, 0.35 * glow),
+              shape: BoxShape.circle,
+              border: widget.outlined
+                  ? Border.all(color: Colors.black, width: 2.5)
+                  : null,
+              boxShadow: [
+                if (widget.outlined)
+                  const BoxShadow(blurRadius: 6, color: Colors.black38),
+                if (glow > 0)
+                  BoxShadow(
+                    color: spotYellow.withValues(alpha: 0.85 * glow),
+                    blurRadius: r * (0.6 + 1.4 * t),
+                    spreadRadius: r * 1.1 * t,
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
-    if (tooltip != null) dot = Tooltip(message: tooltip!, child: dot);
+    if (widget.tooltip != null) {
+      dot = Tooltip(
+        message: widget.tooltip!,
+        triggerMode: TooltipTriggerMode.manual,
+        child: dot,
+      );
+    }
     return Positioned(
       left: d.left - pad,
       top: d.top - pad,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Padding(padding: const EdgeInsets.all(pad), child: dot),
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress == null
+            ? null
+            : () {
+                HapticFeedback.mediumImpact();
+                widget.onLongPress!();
+              },
+        child: Padding(padding: EdgeInsets.all(pad), child: dot),
       ),
     );
   }

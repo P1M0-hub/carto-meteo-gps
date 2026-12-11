@@ -35,7 +35,11 @@ class HomeScreen extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               SpotWord(layout: layout),
-              SpotDot(layout: layout, onTap: () => _open(context)),
+              SpotDot(
+                layout: layout,
+                pulses: null,
+                onTap: () => _open(context),
+              ),
             ],
           ),
         ),

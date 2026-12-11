@@ -2,6 +2,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/home_screen.dart';
+import 'src/offline.dart';
 import 'src/settings.dart';
 import 'src/weather.dart';
 
@@ -10,6 +11,7 @@ Future<void> main() async {
   await initializeDateFormatting('fr_FR');
   await loadSelectedModel();
   await loadSettings();
+  await initOffline();
   runApp(const CartoApp());
 }
 

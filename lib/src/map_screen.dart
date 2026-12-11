@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'gpx.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
 import 'layers.dart';
+import 'offline.dart';
 import 'settings.dart';
 import 'snow.dart';
 import 'spot_brand.dart';
@@ -39,6 +40,10 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   final _map = MapController();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  /// Nombre d'activations de chaque flux, pour classer le volet.
+  Map<String, int> _usage = {};
   final _recorder = TrackRecorder();
   BaseLayer _layer = allBaseLayers.first;
   bool _hiking = false;
@@ -74,29 +79,6 @@ class _MapScreenState extends State<MapScreen> {
   bool get _neige => _mode == SpotMode.neige;
   String get _m => _mode.name;
 
-  /// Couches colorées proposées dans chaque mode.
-  List<WeatherField> get _fields => _neige
-      ? const [
-          WeatherField.snowDepth,
-          WeatherField.sunshine,
-          WeatherField.temperature,
-          WeatherField.precipitation,
-          WeatherField.cloudCover,
-        ]
-      : const [
-          WeatherField.wind,
-          WeatherField.temperature,
-          WeatherField.precipitation,
-          WeatherField.cloudCover,
-          WeatherField.sunshine,
-        ];
-
-  String _fieldLabel(WeatherField f) => switch (f) {
-    WeatherField.snowDepth => 'Hauteur de neige (maille ~1 km)',
-    WeatherField.sunshine => 'Ensoleillement journalier (%)',
-    _ => f.label,
-  };
-
   @override
   void initState() {
     super.initState();
@@ -120,14 +102,20 @@ class _MapScreenState extends State<MapScreen> {
       _hiking = p.getBool('hiking') ?? false;
       _slopes = p.getBool('slopes_$_m') ?? _neige;
       _slopeOpacity = p.getDouble('slopeOpacity') ?? 0.5;
-      _webcams = _neige && (p.getBool('webcams') ?? false);
+      _webcams =
+          p.getBool('webcams_$_m') ?? (_neige && (p.getBool('webcams') ?? false));
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
+      _usage = {
+        for (final k in p.getKeys())
+          if (k.startsWith('use_${_m}_'))
+            k.substring('use_${_m}_'.length): p.getInt(k) ?? 0,
+      };
     });
     final f = WeatherField.values.where((f) => f.name == fieldName);
     // Attend que la carte ait sa taille pour connaître la zone visible.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (f.isNotEmpty && _fields.contains(f.first)) _setField(f.first);
+      if (f.isNotEmpty && _fluxIds.contains(f.first.name)) _setField(f.first);
       if (_webcams) _loadWebcams();
       if (_avalanche) _loadAvalanche();
     });
@@ -157,10 +145,8 @@ class _MapScreenState extends State<MapScreen> {
     await p.setBool('slopes_$_m', _slopes);
     await p.setDouble('slopeOpacity', _slopeOpacity);
     await p.setString('field_$_m', _wField?.name ?? '');
-    if (_neige) {
-      await p.setBool('webcams', _webcams);
-      await p.setBool('avalanche', _avalanche);
-    }
+    await p.setBool('webcams_$_m', _webcams);
+    if (_neige) await p.setBool('avalanche', _avalanche);
   }
 
   void _onRecorder() {
@@ -554,11 +540,209 @@ class _MapScreenState extends State<MapScreen> {
     ];
   }
 
-  // ----------------------------------------------------------- Choix couches
+  // ------------------------------------------------------------------ Flux
 
-  /// Page noire des options : mode, fonds de carte, flux, réglages, traces.
-  /// Le point jaune reste à sa place et referme la page.
-  void _openOptions() {
+  /// Flux proposés dans le volet, selon le mode (ordre par défaut).
+  List<String> get _fluxIds => _neige
+      ? const [
+          'avalanche',
+          'snowDepth',
+          'sunshine',
+          'webcams',
+          'precipitation',
+          'cloudCover',
+          'slopes',
+          'temperature',
+        ]
+      : const [
+          'wind',
+          'temperature',
+          'precipitation',
+          'cloudCover',
+          'sunshine',
+          'webcams',
+          'slopes',
+        ];
+
+  /// Les flux les plus utilisés passent en premier.
+  List<String> get _fluxSorted {
+    final ids = _fluxIds;
+    final order = [...ids];
+    order.sort((a, b) {
+      final c = (_usage[b] ?? 0).compareTo(_usage[a] ?? 0);
+      return c != 0 ? c : ids.indexOf(a).compareTo(ids.indexOf(b));
+    });
+    return order;
+  }
+
+  (String, IconData) _fluxInfo(String id) => switch (id) {
+    'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
+    'webcams' => ('Webcams', Icons.videocam_outlined),
+    'slopes' => ('Pentes > 30°', Icons.terrain),
+    'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
+    'sunshine' => ('Ensoleillement', Icons.wb_sunny_outlined),
+    'precipitation' => ('Précipitations', Icons.water_drop_outlined),
+    'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
+    'temperature' => ('Température', Icons.thermostat),
+    'wind' => ('Vent', Icons.air),
+    _ => (id, Icons.layers),
+  };
+
+  bool _fluxOn(String id) => switch (id) {
+    'avalanche' => _avalanche,
+    'webcams' => _webcams,
+    'slopes' => _slopes,
+    _ => _wField?.name == id,
+  };
+
+  Future<void> _toggleFlux(String id, BuildContext ctx) async {
+    final on = !_fluxOn(id);
+    if (on) {
+      _usage[id] = (_usage[id] ?? 0) + 1;
+      final p = await SharedPreferences.getInstance();
+      await p.setInt('use_${_m}_$id', _usage[id]!);
+    }
+    switch (id) {
+      case 'avalanche':
+        _setAvalanche(on);
+      case 'webcams':
+        if (on && windyKey.value.isEmpty && ctx.mounted) {
+          await showWindyKeyDialog(ctx);
+        }
+        _setWebcams(on);
+      case 'slopes':
+        setState(() => _slopes = on);
+        _savePrefs();
+      default:
+        // Une seule couche colorée à la fois.
+        _setField(on ? WeatherField.values.byName(id) : null);
+    }
+  }
+
+  /// Volet de droite : flux du mode, puis Paramètres, Position, Trace.
+  Widget _drawer(BuildContext context) {
+    return Drawer(
+      backgroundColor: Colors.black,
+      width: math.min(320, MediaQuery.sizeOf(context).width * 0.82),
+      shape: const RoundedRectangleBorder(),
+      child: Theme(
+        data: _darkTheme(),
+        child: StatefulBuilder(
+          builder: (ctx, setDrawer) => SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Row(
+                    children: [
+                      const SpotSmall(size: 28),
+                      const Spacer(),
+                      Text(
+                        'Mode ${_mode.label}',
+                        style: const TextStyle(color: spotYellow),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    children: [
+                      for (final id in _fluxSorted)
+                        SwitchListTile(
+                          secondary: Icon(_fluxInfo(id).$2),
+                          title: Text(_fluxInfo(id).$1),
+                          value: _fluxOn(id),
+                          onChanged: (_) async {
+                            await _toggleFlux(id, ctx);
+                            setDrawer(() {});
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(color: Colors.white24, height: 1),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _drawerButton(
+                        Icons.settings,
+                        'Paramètres',
+                        () {
+                          Navigator.pop(ctx);
+                          _openSettings();
+                        },
+                      ),
+                      _drawerButton(
+                        _follow ? Icons.my_location : Icons.location_searching,
+                        'Position',
+                        () {
+                          Navigator.pop(ctx);
+                          _locate();
+                        },
+                      ),
+                      _drawerButton(
+                        _recorder.recording
+                            ? Icons.stop
+                            : Icons.fiber_manual_record,
+                        _recorder.recording ? 'Arrêter' : 'Trace',
+                        () async {
+                          Navigator.pop(ctx);
+                          await _toggleRecording();
+                        },
+                        color: _recorder.recording ? Colors.red : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _drawerButton(
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    Color? color,
+  }) => InkWell(
+    borderRadius: BorderRadius.circular(12),
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color ?? spotYellow, size: 28),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: Colors.white),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  ThemeData _darkTheme() => ThemeData(
+    brightness: Brightness.dark,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: spotYellow,
+      brightness: Brightness.dark,
+    ).copyWith(primary: spotYellow, onPrimary: Colors.black),
+    scaffoldBackgroundColor: Colors.black,
+  );
+
+  // ------------------------------------------------------------ Paramètres
+
+  /// Page noire des paramètres (appui long sur le point jaune). Le point
+  /// reste à sa place et referme la page.
+  void _openSettings() {
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: true,
@@ -567,21 +751,14 @@ class _MapScreenState extends State<MapScreen> {
         transitionsBuilder: (_, anim, _, child) =>
             FadeTransition(opacity: anim, child: child),
         pageBuilder: (ctx, _, _) => Theme(
-          data: ThemeData(
-            brightness: Brightness.dark,
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: spotYellow,
-              brightness: Brightness.dark,
-            ).copyWith(primary: spotYellow, onPrimary: Colors.black),
-            scaffoldBackgroundColor: Colors.black,
-          ),
-          child: StatefulBuilder(builder: _optionsPage),
+          data: _darkTheme(),
+          child: StatefulBuilder(builder: _settingsPage),
         ),
       ),
     );
   }
 
-  Widget _optionsPage(BuildContext ctx, StateSetter setPage) {
+  Widget _settingsPage(BuildContext ctx, StateSetter setPage) {
     void upd(VoidCallback f) {
       setState(f);
       setPage(() {});
@@ -595,7 +772,7 @@ class _MapScreenState extends State<MapScreen> {
       letterSpacing: 1.5,
     );
     Widget section(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
       child: Text(t.toUpperCase(), style: title),
     );
 
@@ -637,129 +814,88 @@ class _MapScreenState extends State<MapScreen> {
                     },
                   ),
                 ),
-                section('Fond de carte'),
-                RadioGroup<String>(
-                  groupValue: _layer.id,
-                  onChanged: (id) => upd(
-                    () => _layer = allBaseLayers.firstWhere((l) => l.id == id),
-                  ),
-                  child: Column(
-                    children: [
+                section('Carte'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _layer.id,
+                    decoration: const InputDecoration(
+                      labelText: 'Fond de carte',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
                       for (final l in allBaseLayers)
-                        RadioListTile<String>(
-                          dense: true,
-                          value: l.id,
-                          title: Text(l.name),
-                        ),
+                        DropdownMenuItem(value: l.id, child: Text(l.name)),
                     ],
+                    onChanged: (id) => upd(
+                      () => _layer = allBaseLayers.firstWhere(
+                        (l) => l.id == id,
+                      ),
+                    ),
                   ),
                 ),
-                section('Surcouches'),
+                const SizedBox(height: 8),
+                ListTile(
+                  leading: const Icon(Icons.download_for_offline_outlined),
+                  title: const Text('Télécharger les cartes'),
+                  subtitle: const Text(
+                    'Pour la zone affichée, utilisables sans réseau',
+                  ),
+                  onTap: () {
+                    final cam = _map.camera;
+                    Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => Theme(
+                          data: _darkTheme(),
+                          child: DownloadScreen(
+                            bounds: cam.visibleBounds,
+                            zoom: cam.zoom,
+                            baseLayerId: _layer.id,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 SwitchListTile(
                   title: const Text('Chemins de randonnée (Suisse)'),
                   value: _hiking,
                   onChanged: (v) => upd(() => _hiking = v),
                 ),
-                SwitchListTile(
-                  title: const Text('Pentes > 30°'),
-                  subtitle: const Text('IGN (montagnes françaises) et swisstopo'),
-                  value: _slopes,
-                  onChanged: (v) => upd(() => _slopes = v),
-                ),
-                if (_slopes)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Text('Opacité des pentes'),
-                            Expanded(
-                              child: Slider(
-                                value: _slopeOpacity,
-                                min: 0.15,
-                                max: 1,
-                                divisions: 17,
-                                label: '${(_slopeOpacity * 100).round()} %',
-                                onChanged: (v) {
-                                  setState(() => _slopeOpacity = v);
-                                  setPage(() {});
-                                },
-                                onChangeEnd: (_) => _savePrefs(),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SlopeLegend(),
-                      ],
-                    ),
-                  ),
-                if (_neige) ...[
-                  SwitchListTile(
-                    title: const Text('Risque d\'avalanche'),
-                    subtitle: const Text(
-                      'Bulletins Météo-France et SLF · touchez un massif',
-                    ),
-                    value: _avalanche,
-                    onChanged: (v) {
-                      _setAvalanche(v);
-                      setPage(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    title: const Text('Webcams (France, Suisse)'),
-                    subtitle: Text(
-                      windyKey.value.isEmpty
-                          ? 'Nécessite une clé Windy gratuite'
-                          : 'Touchez une webcam pour voir l\'image',
-                    ),
-                    value: _webcams,
-                    onChanged: (v) async {
-                      if (v && windyKey.value.isEmpty) {
-                        await showWindyKeyDialog(ctx);
-                      }
-                      _setWebcams(v);
-                      setPage(() {});
-                    },
-                  ),
-                ],
-                section('Couche colorée'),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: ModelChip(
-                      onChanged: () {
-                        setPage(() {});
-                        _loadGrid();
-                      },
-                    ),
-                  ),
-                ),
-                RadioGroup<String>(
-                  groupValue: _wField?.name ?? 'none',
-                  onChanged: (v) {
-                    _setField(
-                      v == 'none' ? null : WeatherField.values.byName(v!),
-                    );
-                    setPage(() {});
-                  },
-                  child: Column(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: Row(
                     children: [
-                      const RadioListTile<String>(
-                        dense: true,
-                        value: 'none',
-                        title: Text('Aucune'),
-                      ),
-                      for (final f in _fields)
-                        RadioListTile<String>(
-                          dense: true,
-                          value: f.name,
-                          title: Text(_fieldLabel(f)),
+                      const Text('Opacité des pentes'),
+                      Expanded(
+                        child: Slider(
+                          value: _slopeOpacity,
+                          min: 0.15,
+                          max: 1,
+                          divisions: 17,
+                          label: '${(_slopeOpacity * 100).round()} %',
+                          onChanged: (v) {
+                            setState(() => _slopeOpacity = v);
+                            setPage(() {});
+                          },
+                          onChangeEnd: (_) => _savePrefs(),
                         ),
+                      ),
                     ],
                   ),
+                ),
+                section('Météo'),
+                ListTile(
+                  leading: const Icon(Icons.tune),
+                  title: const Text('Modèle météo'),
+                  subtitle: Text(
+                    '${selectedModel.value.name} · '
+                    '${selectedModel.value.detail}',
+                  ),
+                  onTap: () async {
+                    if (await showModelPicker(ctx)) _loadGrid();
+                    setPage(() {});
+                  },
                 ),
                 section('Traces GPS'),
                 ListTile(
@@ -770,15 +906,9 @@ class _MapScreenState extends State<MapScreen> {
                     await _openTracks();
                   },
                 ),
-                if (_shownTrack != null)
-                  ListTile(
-                    leading: const Icon(Icons.visibility_off),
-                    title: const Text('Masquer la trace affichée'),
-                    onTap: () => upd(() => _shownTrack = null),
-                  ),
-                section('Réglages'),
+                section('Comptes'),
                 ListTile(
-                  leading: const Icon(Icons.videocam),
+                  leading: const Icon(Icons.videocam_outlined),
                   title: const Text('Clé webcams (Windy)'),
                   subtitle: Text(
                     windyKey.value.isEmpty ? 'Non renseignée' : 'Renseignée',
@@ -807,11 +937,7 @@ class _MapScreenState extends State<MapScreen> {
               ],
             ),
           ),
-          SpotDot(
-            layout: spot,
-            tooltip: 'Revenir à la carte',
-            onTap: () => Navigator.pop(ctx),
-          ),
+          SpotDot(layout: spot, onTap: () => Navigator.pop(ctx)),
         ],
       ),
     );
@@ -854,91 +980,57 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  // ----------------------------------------------------------------- Panneaux
+  // ---------------------------------------------------------------- Bandeau
 
-  double _panelWidth(BuildContext context) =>
-      math.min(460, MediaQuery.sizeOf(context).width - 90);
-
-  Widget _weatherPanel(BuildContext context) {
-    final g = _grid;
-    final f = _wField!;
-    final daily = f == WeatherField.sunshine;
-    final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
-    final modelName = switch (f) {
-      WeatherField.snowDepth => fineSnowModel.name,
-      WeatherField.sunshine => sunshineModel.name,
-      _ => selectedModel.value.name,
-    };
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: _panelWidth(context)),
-      child: Card(
-        elevation: 4,
+  /// Bandeau du bas : une ligne par flux affiché, avec sa légende et la
+  /// source ou le modèle utilisé.
+  Widget _legendBand(BuildContext context) {
+    final rows = <Widget>[
+      if (_wField != null) _gridRow(),
+      if (_avalanche) _avalancheRow(),
+      if (_slopes)
+        _bandRow(
+          title: 'Pentes > 30°',
+          source: 'IGN · swisstopo',
+          onClose: () {
+            setState(() => _slopes = false);
+            _savePrefs();
+          },
+          child: const SlopeLegend(),
+        ),
+      if (_webcams)
+        _bandRow(
+          title: 'Webcams',
+          source: 'Windy.com',
+          busy: _webcamLoading,
+          onClose: () => _setWebcams(false),
+          child: Text(
+            _webcamMsg ??
+                '${_webcamList.length} webcams · touchez-en une pour l\'image',
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+    ];
+    return Material(
+      color: Colors.white.withValues(alpha: 0.94),
+      elevation: 6,
+      child: SafeArea(
+        top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
+          padding: const EdgeInsets.fromLTRB(10, 4, 4, 2),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${f.label} · $modelName'
-                      '${g != null && g.times.isNotEmpty ? ' · ${fmt.format(g.times[_gridHour])}' : ''}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (_gridLoading)
-                    const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  else
-                    IconButton(
-                      tooltip: 'Actualiser sur la zone visible',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: _loadGrid,
-                    ),
-                  IconButton(
-                    tooltip: 'Masquer la couche',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => _setField(null),
-                  ),
-                ],
-              ),
-              if (_gridHint != null)
-                Row(
-                  children: [
-                    const Icon(Icons.zoom_in, size: 18),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text(_gridHint!)),
-                  ],
-                ),
-              if (_gridError != null)
-                Text(
-                  _gridError!,
-                  style: TextStyle(color: Colors.red.shade700, fontSize: 12),
-                ),
-              if (g != null && g.times.length > 1)
-                Slider(
-                  value: _gridHour.toDouble(),
-                  min: 0,
-                  max: (g.times.length - 1).toDouble(),
-                  divisions: g.times.length - 1,
-                  label: fmt.format(g.times[_gridHour]),
-                  onChanged: (v) => setState(() => _gridHour = v.round()),
-                ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4, right: 8),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: WeatherLegend(field: f),
-                ),
+              for (var i = 0; i < rows.length; i++) ...[
+                if (i > 0) const Divider(height: 6),
+                rows[i],
+              ],
+              Text(
+                _attribution(),
+                style: const TextStyle(fontSize: 9, color: Colors.black54),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -947,96 +1039,175 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _avalanchePanel(BuildContext context) {
+  Widget _bandRow({
+    required String title,
+    required String source,
+    required Widget child,
+    VoidCallback? onClose,
+    VoidCallback? onRefresh,
+    bool busy = false,
+    Widget? extra,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: title,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    TextSpan(
+                      text: '  ·  $source',
+                      style: const TextStyle(color: Colors.black54),
+                    ),
+                  ],
+                ),
+                style: const TextStyle(fontSize: 12.5),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (busy)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else if (onRefresh != null)
+              _bandIcon(Icons.refresh, 'Actualiser', onRefresh),
+            if (onClose != null) _bandIcon(Icons.close, 'Masquer', onClose),
+          ],
+        ),
+        ?extra,
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: child,
+        ),
+      ],
+    );
+  }
+
+  Widget _bandIcon(IconData i, String tip, VoidCallback onTap) => IconButton(
+    tooltip: tip,
+    visualDensity: VisualDensity.compact,
+    iconSize: 18,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+    icon: Icon(i),
+    onPressed: onTap,
+  );
+
+  Widget _gridRow() {
+    final g = _grid;
+    final f = _wField!;
+    final daily = f == WeatherField.sunshine;
+    final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
+    final model = switch (f) {
+      WeatherField.snowDepth => 'ICON-CH1 1 km / ICON-D2 2 km',
+      WeatherField.sunshine => 'Open-Meteo (meilleur modèle)',
+      _ => selectedModel.value.name,
+    };
+    final when = g != null && g.times.isNotEmpty
+        ? ' · ${fmt.format(g.times[_gridHour])}'
+        : '';
+    return _bandRow(
+      title: '${_fluxInfo(f.name).$1}$when',
+      source: model,
+      busy: _gridLoading,
+      onRefresh: _loadGrid,
+      onClose: () => _setField(null),
+      extra: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_gridHint != null)
+            Row(
+              children: [
+                const Icon(Icons.zoom_in, size: 16),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    _gridHint!,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          if (_gridError != null)
+            Text(
+              _gridError!,
+              style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+            ),
+          if (g != null && g.times.length > 1)
+            SizedBox(
+              height: 30,
+              child: Slider(
+                value: _gridHour.toDouble(),
+                min: 0,
+                max: (g.times.length - 1).toDouble(),
+                divisions: g.times.length - 1,
+                label: fmt.format(g.times[_gridHour]),
+                onChanged: (v) => setState(() => _gridHour = v.round()),
+              ),
+            ),
+        ],
+      ),
+      child: WeatherLegend(field: f),
+    );
+  }
+
+  Widget _avalancheRow() {
     final a = _ava;
     final fmt = DateFormat('EEE d', 'fr_FR');
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: _panelWidth(context)),
-      child: Card(
-        elevation: 4,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Risque d\'avalanche',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  if (_avaLoading)
-                    const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  else
-                    IconButton(
-                      tooltip: 'Actualiser',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: _loadAvalanche,
-                    ),
-                  IconButton(
-                    tooltip: 'Masquer',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => _setAvalanche(false),
-                  ),
-                ],
-              ),
-              if (_avaError != null)
-                Text(
-                  _avaError!,
-                  style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+    return _bandRow(
+      title: 'Risque d\'avalanche',
+      source: 'EAWS : Météo-France, SLF',
+      busy: _avaLoading,
+      onRefresh: _loadAvalanche,
+      onClose: () => _setAvalanche(false),
+      extra: _avaError != null
+          ? Text(
+              _avaError!,
+              style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+            )
+          : null,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final e in avalancheColors.entries)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              color: e.value,
+              child: Text(
+                '${e.key}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: e.key >= 4 ? Colors.white : Colors.black,
                 ),
-              if (a != null && a.days.length > 1)
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (var i = 0; i < a.days.length; i++)
-                      ChoiceChip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(fmt.format(a.days[i].date)),
-                        selected: _avaDay == i,
-                        onSelected: (_) => setState(() => _avaDay = i),
-                      ),
-                  ],
-                )
-              else if (a != null)
-                Text(
-                  'Bulletin du ${fmt.format(a.days.first.date)}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final e in avalancheColors.entries)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      color: e.value,
-                      child: Text(
-                        '${e.key}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: e.key >= 4 ? Colors.white : Colors.black,
-                        ),
-                      ),
-                    ),
-                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          const SizedBox(width: 8),
+          if (a != null)
+            for (var i = 0; i < a.days.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  labelStyle: const TextStyle(fontSize: 11),
+                  label: Text(fmt.format(a.days[i].date)),
+                  selected: _avaDay == i,
+                  onSelected: (_) => setState(() => _avaDay = i),
+                ),
+              ),
+        ],
       ),
     );
   }
@@ -1061,6 +1232,8 @@ class _MapScreenState extends State<MapScreen> {
     final size = MediaQuery.sizeOf(context);
     final spot = spotLayout(size);
     return Scaffold(
+      key: _scaffoldKey,
+      endDrawer: _drawer(context),
       body: Stack(
         children: [
           FlutterMap(
@@ -1086,6 +1259,7 @@ class _MapScreenState extends State<MapScreen> {
             children: [
               TileLayer(
                 key: ValueKey(_layer.id),
+                tileProvider: OfflineTileProvider(_layer.id),
                 urlTemplate: _layer.urlTemplate,
                 maxNativeZoom: _layer.maxNativeZoom,
                 userAgentPackageName: _ua,
@@ -1110,6 +1284,7 @@ class _MapScreenState extends State<MapScreen> {
                 Opacity(
                   opacity: _slopeOpacity,
                   child: TileLayer(
+                    tileProvider: OfflineTileProvider('slopes_ign'),
                     urlTemplate: ignSlopesOverlay,
                     maxNativeZoom: 16,
                     userAgentPackageName: _ua,
@@ -1118,6 +1293,7 @@ class _MapScreenState extends State<MapScreen> {
                 Opacity(
                   opacity: _slopeOpacity,
                   child: TileLayer(
+                    tileProvider: OfflineTileProvider('slopes_ch'),
                     urlTemplate: swissSlopesOverlay,
                     maxNativeZoom: 17,
                     userAgentPackageName: _ua,
@@ -1210,24 +1386,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ],
           ),
-          // Attribution obligatoire des fournisseurs de données.
-          Positioned(
-            left: 4,
-            right: size.width - spot.dot.left + 8,
-            bottom: 4,
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                color: Colors.white70,
-                child: Text(
-                  _attribution(),
-                  style: const TextStyle(fontSize: 10),
-                ),
-              ),
-            ),
-          ),
-          // En haut : messages des webcams, trace affichée.
+          // En haut : message des webcams, trace affichée.
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(8),
@@ -1241,20 +1400,12 @@ class _MapScreenState extends State<MapScreen> {
                       label: const Text('Trace affichée'),
                       onDeleted: () => setState(() => _shownTrack = null),
                     ),
-                  if (_webcams && (_webcamMsg != null || _webcamLoading))
+                  if (_webcams && windyKey.value.isEmpty)
                     ActionChip(
-                      avatar: _webcamLoading
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.videocam, size: 18),
-                      label: Text(_webcamMsg ?? 'Webcams…'),
+                      avatar: const Icon(Icons.videocam, size: 18),
+                      label: const Text('Clé Windy à saisir'),
                       onPressed: () async {
-                        if (windyKey.value.isEmpty) {
-                          await showWindyKeyDialog(context);
-                        }
+                        await showWindyKeyDialog(context);
                         _loadWebcams();
                       },
                     ),
@@ -1262,68 +1413,19 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           ),
+          // Bandeau des légendes, à gauche du point jaune.
           Positioned(
-            left: 8,
-            bottom: 36,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_avalanche) _avalanchePanel(context),
-                if (_wField != null) _weatherPanel(context),
-              ],
-            ),
-          ),
-          // Boutons GPS, au-dessus du point jaune.
-          Positioned(
-            right: math.max(8, size.width - spot.dot.right),
-            bottom: size.height - spot.dot.top + 14,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'locate',
-                  tooltip: 'Ma position',
-                  onPressed: _locate,
-                  child: Icon(
-                    _follow ? Icons.my_location : Icons.location_searching,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_recorder.recording) ...[
-                  FloatingActionButton.small(
-                    heroTag: 'pause',
-                    tooltip: _recorder.paused ? 'Reprendre' : 'Pause',
-                    onPressed: _recorder.togglePause,
-                    child: Icon(
-                      _recorder.paused ? Icons.play_arrow : Icons.pause,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                FloatingActionButton.small(
-                  heroTag: 'rec',
-                  tooltip: _recorder.recording
-                      ? 'Arrêter l\'enregistrement'
-                      : 'Enregistrer une trace',
-                  backgroundColor: _recorder.recording ? Colors.red : null,
-                  foregroundColor: _recorder.recording ? Colors.white : null,
-                  onPressed: _toggleRecording,
-                  child: Icon(
-                    _recorder.recording
-                        ? Icons.stop
-                        : Icons.fiber_manual_record,
-                  ),
-                ),
-              ],
-            ),
+            left: 0,
+            right: size.width - spot.dot.left + 8,
+            bottom: 0,
+            child: _legendBand(context),
           ),
           SpotDot(
             layout: spot,
             outlined: true,
-            tooltip: 'Couches et options',
-            onTap: _openOptions,
+            pulses: 3,
+            onTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+            onLongPress: _openSettings,
           ),
           if (_recorder.recording)
             Positioned(
@@ -1332,7 +1434,7 @@ class _MapScreenState extends State<MapScreen> {
               right: 0,
               child: SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 48),
+                  padding: const EdgeInsets.only(top: 52),
                   child: Center(
                     child: Card(
                       color: _recorder.paused
@@ -1340,14 +1442,25 @@ class _MapScreenState extends State<MapScreen> {
                           : Colors.red.shade50,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
+                          horizontal: 12,
+                          vertical: 2,
                         ),
-                        child: Text(
-                          '${_recorder.paused ? '⏸' : '⏺'}  '
-                          '${(stats.distanceMeters / 1000).toStringAsFixed(2)} km · '
-                          '${_fmtDuration(DateTime.now().difference(_recorder.startedAt!))} · '
-                          '+${stats.ascent.round()} m',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${_recorder.paused ? '⏸' : '⏺'}  '
+                              '${(stats.distanceMeters / 1000).toStringAsFixed(2)} km · '
+                              '${_fmtDuration(DateTime.now().difference(_recorder.startedAt!))} · '
+                              '+${stats.ascent.round()} m',
+                            ),
+                            _bandIcon(
+                              _recorder.paused ? Icons.play_arrow : Icons.pause,
+                              _recorder.paused ? 'Reprendre' : 'Pause',
+                              _recorder.togglePause,
+                            ),
+                            _bandIcon(Icons.stop, 'Arrêter', _toggleRecording),
+                          ],
                         ),
                       ),
                     ),
