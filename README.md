@@ -1,8 +1,8 @@
 # Spot
 
-Application Flutter (Android, Windows, macOS, Linux). L'écran d'accueil (photo plein écran) propose deux modes, **Neige** et **Vent**, et des options (fond de carte, modèle météo, clé webcams).
+Application Flutter (Android, Windows, macOS, Linux). L'accueil affiche seulement « Spot. » sur fond noir ; toucher l'écran ouvre la carte. Sur la carte, le point jaune (cerclé de noir, toujours au même endroit) ouvre la page noire des options : mode **Neige** ou **Vent**, fond de carte, surcouches et flux, couche colorée, traces GPS, clé webcams. Police : Inter Display Black (licence OFL, `assets/fonts`).
 
-**Mode Neige** (bouton des couches en haut) :
+**Mode Neige** (page des options, point jaune) :
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif pour le détail (haut/bas, matin/après-midi). Bulletin du lendemain dès sa publication.
 - **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image. Nécessite une clé gratuite Windy, à saisir dans Options.
@@ -56,6 +56,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 - `lib/src/layers.dart` : fonds de carte (ajouter une couche = une entrée ici)
 - `lib/src/weather.dart`, `weather_sheet.dart` : météo
 - `lib/src/tracking.dart`, `gpx.dart`, `tracks_screen.dart` : GPS et traces
-- `lib/src/home_screen.dart` : accueil, choix du mode, options
+- `lib/src/home_screen.dart` : accueil
+- `lib/src/spot_brand.dart` : logo « Spot. » et position du point jaune
 - `lib/src/snow.dart` : avalanches, webcams, neige fine, ensoleillement
 - `lib/src/map_screen.dart` : écran carte
