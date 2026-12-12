@@ -106,8 +106,69 @@ const avalancheLevelNames = {
   5: 'très fort',
 };
 
-/// Pays couverts : France et Suisse.
-const _avalancheCountries = ['FR', 'CH'];
+/// Zone alpine couverte : France, Suisse, Italie (Alpes), Autriche,
+/// Bavière et Slovénie. Chaque code est un fichier de contours EAWS.
+const _avalancheRegionFiles = [
+  'FR',
+  'CH',
+  'IT-21', // Piémont
+  'IT-23', // Vallée d'Aoste
+  'IT-25', // Lombardie
+  'IT-32-BZ', // Haut-Adige
+  'IT-32-TN', // Trentin
+  'IT-34', // Vénétie
+  'IT-36', // Frioul
+  'AT-02', // Carinthie
+  'AT-03', // Basse-Autriche
+  'AT-04', // Haute-Autriche
+  'AT-05', // Salzbourg
+  'AT-06', // Styrie
+  'AT-07', // Tyrol
+  'AT-08', // Vorarlberg
+  'DE-BY', // Bavière
+  'SI', // Slovénie
+];
+
+/// Préfixes des massifs retenus dans les niveaux de danger.
+bool _inAlpineZone(String id) =>
+    _avalancheRegionFiles.any((c) => id == c || id.startsWith('$c-'));
+
+/// Site du service qui publie le bulletin complet d'un massif.
+String avalancheBulletinUrl(String regionId) {
+  bool p(String c) => regionId == c || regionId.startsWith('$c-');
+  if (p('FR')) return 'https://meteofrance.com/meteo-montagne';
+  if (p('CH')) return 'https://whiterisk.ch/fr/conditions';
+  if (p('AT-07') || p('IT-32-BZ') || p('IT-32-TN')) {
+    return 'https://avalanche.report/bulletin/latest';
+  }
+  if (p('AT-02')) return 'https://lawinenwarndienst.ktn.gv.at';
+  if (p('AT-03')) return 'https://www.lawinenwarndienst-niederoesterreich.at';
+  if (p('AT-04')) return 'https://oberoesterreich.avalanche-warnings.eu';
+  if (p('AT-05')) return 'https://lawine.salzburg.at';
+  if (p('AT-06')) return 'https://www.lawine-steiermark.at';
+  if (p('AT-08')) return 'https://warnung.vorarlberg.at';
+  if (p('IT')) return 'https://bollettini.aineva.it';
+  if (p('DE-BY')) return 'https://lawinenwarndienst.bayern.de';
+  if (p('SI')) {
+    return 'https://meteo.arso.gov.si/met/en/weather/bulletin/mountain/avalanche/bulletin/';
+  }
+  return 'https://www.avalanches.org';
+}
+
+/// Nom du service qui publie le bulletin.
+String avalancheProvider(String regionId) {
+  bool p(String c) => regionId == c || regionId.startsWith('$c-');
+  if (p('FR')) return 'Météo-France (BRA)';
+  if (p('CH')) return 'SLF (whiterisk)';
+  if (p('AT-07') || p('IT-32-BZ') || p('IT-32-TN')) {
+    return 'Euregio (avalanche.report)';
+  }
+  if (p('AT')) return 'service autrichien du Land';
+  if (p('IT')) return 'AINEVA';
+  if (p('DE-BY')) return 'Lawinenwarndienst Bayern';
+  if (p('SI')) return 'ARSO';
+  return 'EAWS';
+}
 
 List<AvalancheRegion>? _regionsCache;
 Map<String, String>? _namesCache;
@@ -125,6 +186,25 @@ List<List<List<LatLng>>> _parseGeometry(Map<String, dynamic> g) {
   };
 }
 
+/// Massifs d'un fichier de contours EAWS. Les anciens découpages (avec une
+/// date de fin passée) sont écartés.
+List<AvalancheRegion> parseAvalancheRegions(dynamic j, {DateTime? now}) {
+  if (j is! Map) return const [];
+  final today = now ?? DateTime.now();
+  return [
+    for (final f in (j['features'] as List?) ?? const [])
+      if (f is Map &&
+          f['geometry'] is Map &&
+          (DateTime.tryParse('${f['properties']?['end_date']}')
+                  ?.isAfter(today) ??
+              true))
+        AvalancheRegion(
+          '${f['properties']['id']}',
+          _parseGeometry((f['geometry'] as Map).cast<String, dynamic>()),
+        ),
+  ];
+}
+
 String _date(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
@@ -133,13 +213,16 @@ Future<AvalancheDay?> _fetchDay(DateTime day) async {
   final d = _date(day);
   try {
     final j = await _getJson(
-      Uri.https('static.avalanche.report', '/eaws_bulletins/$d/$d.ratings.json'),
+      Uri.https(
+        'static.avalanche.report',
+        '/eaws_bulletins/$d/$d.ratings.json',
+      ),
       source: 'EAWS',
     );
     final m = (j as Map)['maxDangerRatings'] as Map? ?? const {};
     final ratings = <String, int>{
       for (final e in m.entries)
-        if (_avalancheCountries.any((c) => '${e.key}'.startsWith('$c-')))
+        if (_inAlpineZone('${e.key}'.split(':').first))
           '${e.key}': (e.value as num?)?.toInt() ?? 0,
     };
     final out = AvalancheDay(DateTime(day.year, day.month, day.day), ratings);
@@ -153,23 +236,20 @@ Future<AvalancheDay?> _fetchDay(DateTime day) async {
 /// lendemain.
 Future<AvalancheData> fetchAvalanche() async {
   if (_regionsCache == null) {
-    final regions = <AvalancheRegion>[];
-    for (final c in _avalancheCountries) {
-      final j = await _getJson(
-        Uri.https(
-          'regions.avalanches.org',
-          '/micro-regions/${c}_micro-regions.geojson.json',
-        ),
-        source: 'EAWS',
-      );
-      for (final f in (j as Map)['features'] as List) {
-        final id = '${f['properties']['id']}';
-        regions.add(
-          AvalancheRegion(id, _parseGeometry(f['geometry'] as Map<String, dynamic>)),
-        );
-      }
+    final files = await Future.wait([
+      for (final c in _avalancheRegionFiles)
+        _getJson(
+          Uri.https(
+            'regions.avalanches.org',
+            '/micro-regions/${c}_micro-regions.geojson.json',
+          ),
+          source: 'EAWS',
+        ).catchError((_) => null),
+    ]);
+    if (files.every((j) => j == null)) {
+      throw Exception('Contours des massifs indisponibles (EAWS).');
     }
-    _regionsCache = regions;
+    _regionsCache = [for (final j in files) ...parseAvalancheRegions(j)];
   }
   if (_namesCache == null) {
     try {
@@ -270,9 +350,7 @@ Future<List<Webcam>> fetchWebcams({
     source: 'Windy',
   );
   final list = j is List ? j : ((j as Map)['webcams'] as List? ?? const []);
-  return [
-    for (final w in list.whereType<Map>()) ?parseWebcam(w),
-  ];
+  return [for (final w in list.whereType<Map>()) ?parseWebcam(w)];
 }
 
 // ---------------------------------------------------------------------------
@@ -376,14 +454,9 @@ Future<WeatherGrid> fetchFineSnowGrid({
   final cells = <GridCell>[
     for (final k in keys)
       if (_snowCache[k] case final e?)
-        GridCell(
-          centers[k]!,
-          [
-            for (final t in keep)
-              t < e.values.length ? e.values[t] : double.nan,
-          ],
-          const [],
-        ),
+        GridCell(centers[k]!, [
+          for (final t in keep) t < e.values.length ? e.values[t] : double.nan,
+        ], const []),
   ];
   var last = keep.length;
   while (last > 0 && cells.every((c) => c.values[last - 1].isNaN)) {
@@ -394,7 +467,9 @@ Future<WeatherGrid> fetchFineSnowGrid({
     model: WeatherModel(
       'fine',
       k == 1 ? 'ICON-CH1 1 km / ICON-D2 2 km' : 'ICON-CH1 / ICON-D2',
-      k == 1 ? 'maille la plus fine' : 'un point tous les ~${(1.1 * k).round()} km',
+      k == 1
+          ? 'maille la plus fine'
+          : 'un point tous les ~${(1.1 * k).round()} km',
     ),
     times: [for (final t in keep.take(last)) allTimes[t]],
     cells: [
@@ -509,8 +584,11 @@ Future<WeatherGrid> fetchDailyGrid({
       cells.add(
         GridCell(centers[n], [
           for (var k = 0; k < t.length; k++)
-            if (k < sd.length && k < day.length && sd[k] is num &&
-                day[k] is num && (day[k] as num) > 0)
+            if (k < sd.length &&
+                k < day.length &&
+                sd[k] is num &&
+                day[k] is num &&
+                (day[k] as num) > 0)
               math.min(100.0, (sd[k] as num) / (day[k] as num) * 100)
             else
               double.nan,

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'gpx.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
@@ -47,11 +48,23 @@ class _MapScreenState extends State<MapScreen> {
   Map<String, int> _usage = {};
   final _recorder = TrackRecorder();
   BaseLayer _layer = _defaultLayer;
-  static final _defaultLayer =
-      allBaseLayers.firstWhere((l) => l.id == 'opentopomap');
+  static final _defaultLayer = allBaseLayers.firstWhere(
+    (l) => l.id == 'opentopomap',
+  );
   bool _hiking = false;
   bool _slopes = false;
-  double _slopeOpacity = 0.5;
+
+  /// Transparence de chaque couche, réglable dans le bandeau du bas.
+  final Map<String, double> _opacity = {};
+  double _op(String id) => _opacity[id] ?? _defaultOpacity(id);
+  static double _defaultOpacity(String id) => switch (id) {
+    'slopes' => 0.5,
+    'avalanche' => 0.45,
+    'cloudCover' => 1.0,
+    'snowDepth' || 'freshSnow' => 0.7,
+    'wind' => 0.65,
+    _ => 0.55,
+  };
 
   // Couche colorée (météo, neige fine, ensoleillement).
   WeatherField? _wField;
@@ -110,9 +123,15 @@ class _MapScreenState extends State<MapScreen> {
       );
       _hiking = p.getBool('hiking') ?? false;
       _slopes = p.getBool('slopes_$_m') ?? _neige;
-      _slopeOpacity = p.getDouble('slopeOpacity') ?? 0.5;
+      if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
+      for (final k in p.getKeys()) {
+        if (k.startsWith('opacity_')) {
+          _opacity[k.substring(8)] = p.getDouble(k) ?? 0.5;
+        }
+      }
       _webcams =
-          p.getBool('webcams_$_m') ?? (_neige && (p.getBool('webcams') ?? false));
+          p.getBool('webcams_$_m') ??
+          (_neige && (p.getBool('webcams') ?? false));
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _usage = {
         for (final k in p.getKeys())
@@ -152,7 +171,9 @@ class _MapScreenState extends State<MapScreen> {
     await p.setString('layer', _layer.id);
     await p.setBool('hiking', _hiking);
     await p.setBool('slopes_$_m', _slopes);
-    await p.setDouble('slopeOpacity', _slopeOpacity);
+    for (final e in _opacity.entries) {
+      await p.setDouble('opacity_${e.key}', e.value);
+    }
     await p.setString('field_$_m', _wField?.name ?? '');
     await p.setBool('webcams_$_m', _webcams);
     if (_neige) await p.setBool('avalanche', _avalanche);
@@ -221,14 +242,22 @@ class _MapScreenState extends State<MapScreen> {
 
   void _showWeather(LatLng point) {
     setState(() => _weatherPoint = point);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => WeatherSheet(point: point),
-    ).whenComplete(() {
-      if (mounted) setState(() => _weatherPoint = null);
-    });
+    Navigator.of(context)
+        .push(
+          PageRouteBuilder<void>(
+            transitionDuration: const Duration(milliseconds: 250),
+            reverseTransitionDuration: const Duration(milliseconds: 200),
+            transitionsBuilder: (_, anim, _, child) =>
+                FadeTransition(opacity: anim, child: child),
+            pageBuilder: (_, _, _) => Theme(
+              data: _darkTheme(),
+              child: WeatherPage(point: point),
+            ),
+          ),
+        )
+        .whenComplete(() {
+          if (mounted) setState(() => _weatherPoint = null);
+        });
   }
 
   // ---------------------------------------------------------------- Grilles
@@ -251,12 +280,11 @@ class _MapScreenState extends State<MapScreen> {
           southWest: b.southWest,
           northEast: b.northEast,
         ),
-        WeatherField.sunshine || WeatherField.freshSnow =>
-          await fetchDailyGrid(
-            southWest: b.southWest,
-            northEast: b.northEast,
-            field: f,
-          ),
+        WeatherField.sunshine || WeatherField.freshSnow => await fetchDailyGrid(
+          southWest: b.southWest,
+          northEast: b.northEast,
+          field: f,
+        ),
         _ => await fetchWeatherGrid(
           southWest: b.southWest,
           northEast: b.northEast,
@@ -299,11 +327,7 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Image lissée de la grille pour l'heure choisie.
   Future<void> _updateImage(WeatherGrid g, int hour) async {
-    final img = await gridImage(
-      g,
-      hour,
-      alpha: g.field == WeatherField.snowDepth ? 0.6 : 0.5,
-    );
+    final img = await gridImage(g, hour);
     // Ignore une image devenue obsolète (autre grille ou autre heure).
     if (!mounted || !identical(_grid, g) || _gridHour != hour) return;
     setState(() => _gridImg = img);
@@ -530,27 +554,53 @@ class _MapScreenState extends State<MapScreen> {
                 Text('Matin : ${txt(am)}   ·   Après-midi : ${txt(pm)}'),
               const SizedBox(height: 8),
               Text(
-                'Bulletins officiels de Météo-France (BRA) et du SLF, via '
-                'EAWS. Lisez le bulletin complet avant toute sortie.',
+                'Bulletin officiel : ${avalancheProvider(r.id)}, via EAWS. '
+                'Lisez le bulletin complet avant toute sortie.',
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.tonalIcon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _showWeather(p);
-                  },
-                  icon: const Icon(Icons.wb_sunny_outlined),
-                  label: const Text('Météo à cet endroit'),
-                ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: spotYellow,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: () => _openBulletin(r.id),
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('Lire le bulletin'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showWeather(p);
+                    },
+                    icon: const Icon(Icons.wb_sunny_outlined),
+                    label: const Text('Météo à cet endroit'),
+                  ),
+                ],
               ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  /// Ouvre le bulletin complet du massif sur le site du service officiel.
+  Future<void> _openBulletin(String regionId) async {
+    final ok = await launchUrl(
+      Uri.parse(avalancheBulletinUrl(regionId)),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible d\'ouvrir le bulletin.')),
+      );
+    }
   }
 
   List<Widget> _avalancheLayers() {
@@ -566,10 +616,8 @@ class _MapScreenState extends State<MapScreen> {
                 if (rings.isNotEmpty)
                   Polygon(
                     points: rings.first,
-                    holePointsList: rings.length > 1
-                        ? rings.sublist(1)
-                        : null,
-                    color: col.withValues(alpha: 0.4),
+                    holePointsList: rings.length > 1 ? rings.sublist(1) : null,
+                    color: col.withValues(alpha: _op('avalanche')),
                     borderColor: Colors.black38,
                     borderStrokeWidth: 0.8,
                   ),
@@ -707,14 +755,10 @@ class _MapScreenState extends State<MapScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      _drawerButton(
-                        Icons.settings,
-                        'Paramètres',
-                        () {
-                          Navigator.pop(ctx);
-                          _openSettings();
-                        },
-                      ),
+                      _drawerButton(Icons.settings, 'Paramètres', () {
+                        Navigator.pop(ctx);
+                        _openSettings();
+                      }),
                       _drawerButton(
                         _follow ? Icons.my_location : Icons.location_searching,
                         'Position',
@@ -807,10 +851,8 @@ class _MapScreenState extends State<MapScreen> {
 
     final size = MediaQuery.sizeOf(ctx);
     final spot = spotLayout(size);
-    final title = Theme.of(ctx).textTheme.titleSmall?.copyWith(
-      color: spotYellow,
-      letterSpacing: 1.5,
-    );
+    final title = Theme.of(ctx).textTheme.titleSmall
+        ?.copyWith(color: spotYellow, letterSpacing: 1.5);
     Widget section(String t) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
       child: Text(t.toUpperCase(), style: title),
@@ -823,9 +865,7 @@ class _MapScreenState extends State<MapScreen> {
           SafeArea(
             bottom: false,
             child: ListView(
-              padding: EdgeInsets.only(
-                bottom: size.height - spot.dot.top + 24,
-              ),
+              padding: EdgeInsets.only(bottom: size.height - spot.dot.top + 24),
               children: [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -868,9 +908,8 @@ class _MapScreenState extends State<MapScreen> {
                         DropdownMenuItem(value: l.id, child: Text(l.name)),
                     ],
                     onChanged: (id) => upd(
-                      () => _layer = allBaseLayers.firstWhere(
-                        (l) => l.id == id,
-                      ),
+                      () =>
+                          _layer = allBaseLayers.firstWhere((l) => l.id == id),
                     ),
                   ),
                 ),
@@ -901,28 +940,6 @@ class _MapScreenState extends State<MapScreen> {
                   title: const Text('Chemins de randonnée (Suisse)'),
                   value: _hiking,
                   onChanged: (v) => upd(() => _hiking = v),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  child: Row(
-                    children: [
-                      const Text('Opacité des pentes'),
-                      Expanded(
-                        child: Slider(
-                          value: _slopeOpacity,
-                          min: 0.15,
-                          max: 1,
-                          divisions: 17,
-                          label: '${(_slopeOpacity * 100).round()} %',
-                          onChanged: (v) {
-                            setState(() => _slopeOpacity = v);
-                            setPage(() {});
-                          },
-                          onChangeEnd: (_) => _savePrefs(),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
                 section('Météo'),
                 ListTile(
@@ -1024,7 +1041,7 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Bandeau du bas : une ligne par flux affiché, avec sa légende et la
   /// source ou le modèle utilisé.
-  Widget _legendBand(BuildContext context) {
+  Widget _legendBand(BuildContext context, SpotLayout spot, Size size) {
     final rows = <Widget>[
       if (_wField != null) _gridRow(),
       if (_avalanche) _avalancheRow(),
@@ -1032,6 +1049,7 @@ class _MapScreenState extends State<MapScreen> {
         _bandRow(
           title: 'Pentes > 30°',
           source: 'IGN · swisstopo',
+          opacityId: 'slopes',
           onClose: () {
             setState(() => _slopes = false);
             _savePrefs();
@@ -1051,15 +1069,23 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
     ];
+    // Le point jaune (logo) est intégré au bandeau, à droite : le bandeau
+    // monte au moins jusqu'à lui et le contenu s'arrête avant.
     return Material(
       color: Colors.white.withValues(alpha: 0.94),
       elevation: 6,
-      child: SafeArea(
-        top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: size.height - spot.dot.top + 12),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 4, 4, 2),
+          padding: EdgeInsets.fromLTRB(
+            10,
+            4,
+            size.width - spot.dot.left + 10,
+            2 + MediaQuery.paddingOf(context).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < rows.length; i++) ...[
@@ -1087,6 +1113,7 @@ class _MapScreenState extends State<MapScreen> {
     VoidCallback? onRefresh,
     bool busy = false,
     Widget? extra,
+    String? opacityId,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1112,6 +1139,7 @@ class _MapScreenState extends State<MapScreen> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (opacityId != null) _opacitySlider(opacityId),
             if (busy)
               const Padding(
                 padding: EdgeInsets.all(8),
@@ -1127,13 +1155,40 @@ class _MapScreenState extends State<MapScreen> {
           ],
         ),
         ?extra,
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: child,
-        ),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: child),
       ],
     );
   }
+
+  /// Curseur compact de transparence d'une couche.
+  Widget _opacitySlider(String id) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(Icons.opacity, size: 15, color: Colors.black54),
+      SizedBox(
+        width: 74,
+        height: 28,
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 2.5,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            overlayShape: SliderComponentShape.noOverlay,
+            activeTrackColor: Colors.black87,
+            inactiveTrackColor: Colors.black26,
+            thumbColor: spotYellow,
+          ),
+          child: Slider(
+            value: _op(id).clamp(0.1, 1.0),
+            min: 0.1,
+            max: 1,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            onChanged: (v) => setState(() => _opacity[id] = v),
+            onChangeEnd: (_) => _savePrefs(),
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _bandIcon(IconData i, String tip, VoidCallback onTap) => IconButton(
     tooltip: tip,
@@ -1148,8 +1203,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget _gridRow() {
     final g = _grid;
     final f = _wField!;
-    final daily =
-        f == WeatherField.sunshine || f == WeatherField.freshSnow;
+    final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
     final model = switch (f) {
       WeatherField.snowDepth => g?.model.name ?? 'ICON-CH1 / ICON-D2',
@@ -1165,6 +1219,7 @@ class _MapScreenState extends State<MapScreen> {
       source: model,
       busy: _gridLoading,
       onRefresh: _loadGrid,
+      opacityId: f.name,
       onClose: () => _setField(null),
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1175,10 +1230,7 @@ class _MapScreenState extends State<MapScreen> {
                 const Icon(Icons.zoom_in, size: 16),
                 const SizedBox(width: 4),
                 Expanded(
-                  child: Text(
-                    _gridHint!,
-                    style: const TextStyle(fontSize: 12),
-                  ),
+                  child: Text(_gridHint!, style: const TextStyle(fontSize: 12)),
                 ),
               ],
             ),
@@ -1213,7 +1265,8 @@ class _MapScreenState extends State<MapScreen> {
     final fmt = DateFormat('EEE d', 'fr_FR');
     return _bandRow(
       title: 'Risque d\'avalanche',
-      source: 'EAWS : Météo-France, SLF',
+      source: 'EAWS · services officiels',
+      opacityId: 'avalanche',
       busy: _avaLoading,
       onRefresh: _loadAvalanche,
       onClose: () => _setAvalanche(false),
@@ -1316,6 +1369,14 @@ class _MapScreenState extends State<MapScreen> {
                   userAgentPackageName: _ua,
                 ),
               if (_avalanche) ..._avalancheLayers(),
+              // Nébulosité : la carte s'assombrit pour que les nuages
+              // ressortent.
+              if (_wField == WeatherField.cloudCover)
+                const IgnorePointer(
+                  child: SizedBox.expand(
+                    child: ColoredBox(color: Color(0x80101820)),
+                  ),
+                ),
               if (_grid != null)
                 ...weatherMapLayers(
                   _grid!,
@@ -1327,12 +1388,12 @@ class _MapScreenState extends State<MapScreen> {
                   labels:
                       _grid!.field == WeatherField.temperature ||
                       (_grid!.field == WeatherField.snowDepth && zoom >= 14),
-                  alpha: _grid!.field == WeatherField.snowDepth ? 0.55 : 0.45,
+                  opacity: _op(_grid!.field.name),
                 ),
               // Pentes au-dessus des couleurs, en transparence réglable.
               if (_slopes) ...[
                 Opacity(
-                  opacity: _slopeOpacity,
+                  opacity: _op('slopes'),
                   child: TileLayer(
                     tileProvider: OfflineTileProvider('slopes_ign'),
                     urlTemplate: ignSlopesOverlay,
@@ -1341,7 +1402,7 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                 ),
                 Opacity(
-                  opacity: _slopeOpacity,
+                  opacity: _op('slopes'),
                   child: TileLayer(
                     tileProvider: OfflineTileProvider('slopes_ch'),
                     urlTemplate: swissSlopesOverlay,
@@ -1466,9 +1527,9 @@ class _MapScreenState extends State<MapScreen> {
           // Bandeau des légendes, à gauche du point jaune.
           Positioned(
             left: 0,
-            right: size.width - spot.dot.left + 8,
+            right: 0,
             bottom: 0,
-            child: _legendBand(context),
+            child: _legendBand(context, spot, size),
           ),
           SpotDot(
             layout: spot,

@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'meteogram.dart';
+import 'spot_brand.dart';
 import 'weather.dart';
 
 /// Fenêtre de choix du modèle météo. Renvoie vrai si le modèle a changé.
@@ -57,15 +58,17 @@ class ModelChip extends StatelessWidget {
   }
 }
 
-class WeatherSheet extends StatefulWidget {
-  const WeatherSheet({super.key, required this.point});
+/// Page météo d'un point, plein écran sur fond noir. Le point jaune (logo)
+/// reste à sa place en bas à droite et ramène à la carte.
+class WeatherPage extends StatefulWidget {
+  const WeatherPage({super.key, required this.point});
   final LatLng point;
 
   @override
-  State<WeatherSheet> createState() => _WeatherSheetState();
+  State<WeatherPage> createState() => _WeatherPageState();
 }
 
-class _WeatherSheetState extends State<WeatherSheet> {
+class _WeatherPageState extends State<WeatherPage> {
   late Future<PointWeather> _future = fetchWeather(widget.point);
 
   void _reload() => setState(() => _future = fetchWeather(widget.point));
@@ -73,59 +76,81 @@ class _WeatherSheetState extends State<WeatherSheet> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${widget.point.latitude.toStringAsFixed(4)}, '
-                    '${widget.point.longitude.toStringAsFixed(4)}',
-                    style: t.bodySmall,
-                  ),
-                ),
-                ModelChip(onChanged: _reload),
-              ],
-            ),
-            FutureBuilder<PointWeather>(
-              future: _future,
-              builder: (context, snap) {
-                if (snap.connectionState != ConnectionState.done) {
-                  return const SizedBox(
-                    height: 160,
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (snap.hasError) {
-                  return SizedBox(
-                    height: 160,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Météo indisponible : ${snap.error}',
-                            textAlign: TextAlign.center,
-                          ),
-                          TextButton(
-                            onPressed: _reload,
-                            child: const Text('Réessayer'),
-                          ),
-                        ],
+    final size = MediaQuery.sizeOf(context);
+    final spot = spotLayout(size);
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                12,
+                12,
+                12,
+                size.height - spot.dot.top + 16,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const SpotSmall(size: 26),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '${widget.point.latitude.toStringAsFixed(4)}, '
+                          '${widget.point.longitude.toStringAsFixed(4)}',
+                          style: t.bodySmall,
+                        ),
                       ),
-                    ),
-                  );
-                }
-                return _content(context, snap.data!);
-              },
+                      ModelChip(onChanged: _reload),
+                    ],
+                  ),
+                  FutureBuilder<PointWeather>(
+                    future: _future,
+                    builder: (context, snap) {
+                      if (snap.connectionState != ConnectionState.done) {
+                        return const SizedBox(
+                          height: 200,
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      if (snap.hasError) {
+                        return SizedBox(
+                          height: 200,
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Météo indisponible : ${snap.error}',
+                                  textAlign: TextAlign.center,
+                                ),
+                                TextButton(
+                                  onPressed: _reload,
+                                  child: const Text('Réessayer'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+                      return _content(context, snap.data!);
+                    },
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+          SpotDot(
+            layout: spot,
+            outlined: true,
+            onTap: () => Navigator.of(context).maybePop(),
+          ),
+        ],
       ),
     );
   }
@@ -177,9 +202,9 @@ class _WeatherSheetState extends State<WeatherSheet> {
           runSpacing: 4,
           children: [
             Text(
-              '💨 ${v(n.windSpeed, 'km/h')} '
+              '💨 ${v(n.windSpeed / 1.852, 'nœuds')} '
               '${windDirectionName(n.windDirection)}'
-              '${n.windGusts.isNaN ? '' : ' (rafales ${n.windGusts.round()})'}',
+              '${n.windGusts.isNaN ? '' : ' (rafales ${(n.windGusts / 1.852).round()})'}',
             ),
             Text('☁️ ${v(n.cloudCover, '%')}'),
             Text('💧 ${v(n.precipitation, 'mm', dec: 1)}'),
@@ -192,13 +217,16 @@ class _WeatherSheetState extends State<WeatherSheet> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               '${w.model.name} ne fournit pas : ${missing.join(', ')}.',
-              style: t.bodySmall?.copyWith(color: Colors.orange.shade800),
+              style: t.bodySmall?.copyWith(color: Colors.orange.shade300),
             ),
           ),
         const SizedBox(height: 12),
-        Text('Météogramme (${w.hours.length} h)', style: t.titleSmall),
-        const SizedBox(height: 4),
-        Meteogram(hours: w.hours),
+        Text(
+          'Météogramme ${(w.hours.length / 24).round()} jours',
+          style: t.titleSmall,
+        ),
+        const SizedBox(height: 6),
+        Meteogram(hours: w.hours, sunrises: w.sunrises, sunsets: w.sunsets),
         const SizedBox(height: 8),
         Text('Prochains jours', style: t.titleSmall),
         for (final d in w.daily)
