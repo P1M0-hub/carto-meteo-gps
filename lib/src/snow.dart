@@ -622,3 +622,194 @@ Future<WeatherGrid> fetchDailyGrid({
     dLon: dLon,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Hauteur de neige relative : hauteur du jour comparée à la moyenne des
+// 10 dernières années à la même date.
+//
+// - Hauteur du jour : ECMWF IFS (9 km), à défaut le meilleur modèle
+//   d'Open-Meteo.
+// - Moyenne : réanalyse ERA5-Land (9 km), même date, à midi, sur 10 ans
+//   (archive Open-Meteo). Les deux sources ont une maille proche : leurs
+//   altitudes de terrain se ressemblent, la comparaison reste cohérente.
+
+const relativeSnowYears = 10;
+const _relStep = 0.1; // ≈ maille d'ERA5-Land
+const _relMaxPoints = 30;
+const _relSteps = [1, 2, 4, 8, 16, 32];
+
+const relativeSnowModel = WeatherModel(
+  'relative',
+  'ECMWF IFS / ERA5-Land',
+  'hauteur du jour / moyenne des 10 dernières années',
+);
+
+/// Pourcentage de la normale. NaN quand il n'y a de neige ni aujourd'hui ni
+/// d'habitude (rien à dessiner).
+double relativeSnowPercent(double nowM, double normalM) {
+  if (nowM.isNaN || normalM.isNaN) return double.nan;
+  if (normalM < 0.05) return nowM < 0.05 ? double.nan : 200;
+  return nowM / normalM * 100;
+}
+
+final _relCache = <String, double>{};
+String? _relCacheDay;
+
+Future<List<double>> _snowNow(List<LatLng> pts, String model) async {
+  final j = await _getJson(
+    Uri.https('api.open-meteo.com', '/v1/forecast', {
+      'latitude': pts.map((p) => p.latitude.toStringAsFixed(3)).join(','),
+      'longitude': pts.map((p) => p.longitude.toStringAsFixed(3)).join(','),
+      'hourly': 'snow_depth',
+      'models': model,
+      'timezone': 'Europe/Paris',
+      'forecast_days': '1',
+    }),
+    source: 'Open-Meteo',
+  );
+  final list = j is List ? j : [j];
+  final hour = DateTime.now().hour;
+  return [
+    for (final item in list)
+      () {
+        final v = (_hourly(item)['snow_depth'] as List?) ?? const [];
+        // Valeur de l'heure en cours, sinon la plus proche disponible.
+        for (var d = 0; d < 24; d++) {
+          for (final k in [hour - d, hour + d]) {
+            if (k >= 0 && k < v.length && v[k] is num) {
+              return (v[k] as num).toDouble();
+            }
+          }
+        }
+        return double.nan;
+      }(),
+  ];
+}
+
+/// Moyenne ERA5-Land à midi, à la même date, sur [relativeSnowYears] ans.
+Future<List<double>> _snowNormal(List<LatLng> pts, DateTime day) async {
+  final sums = List<double>.filled(pts.length, 0);
+  final counts = List<int>.filled(pts.length, 0);
+  final years = await Future.wait([
+    for (var y = 1; y <= relativeSnowYears; y++)
+      () async {
+        final d = DateTime(
+          day.year - y,
+          day.month,
+          day.month == 2 && day.day == 29 ? 28 : day.day,
+        );
+        try {
+          final j = await _getJson(
+            Uri.https('archive-api.open-meteo.com', '/v1/archive', {
+              'latitude': pts
+                  .map((p) => p.latitude.toStringAsFixed(3))
+                  .join(','),
+              'longitude': pts
+                  .map((p) => p.longitude.toStringAsFixed(3))
+                  .join(','),
+              'start_date': _date(d),
+              'end_date': _date(d),
+              'hourly': 'snow_depth',
+              'models': 'era5_land',
+              'timezone': 'Europe/Paris',
+            }),
+            source: 'Open-Meteo (archives)',
+          );
+          return j is List ? j : [j];
+        } catch (_) {
+          return null;
+        }
+      }(),
+  ]);
+  if (years.every((y) => y == null)) {
+    throw Exception('Archives Open-Meteo indisponibles.');
+  }
+  for (final list in years) {
+    if (list == null) continue;
+    for (var n = 0; n < list.length && n < pts.length; n++) {
+      final v = (_hourly(list[n])['snow_depth'] as List?) ?? const [];
+      if (v.length > 12 && v[12] is num) {
+        sums[n] += (v[12] as num).toDouble();
+        counts[n]++;
+      }
+    }
+  }
+  return [
+    for (var n = 0; n < pts.length; n++)
+      counts[n] >= relativeSnowYears ~/ 2 ? sums[n] / counts[n] : double.nan,
+  ];
+}
+
+Future<WeatherGrid> fetchRelativeSnowGrid({
+  required LatLng southWest,
+  required LatLng northEast,
+}) async {
+  int? step;
+  for (final k in _relSteps) {
+    final s = _relStep * k;
+    final rows =
+        (northEast.latitude / s).floor() - (southWest.latitude / s).floor() + 1;
+    final cols =
+        (northEast.longitude / s).floor() -
+        (southWest.longitude / s).floor() +
+        1;
+    if (rows * cols <= _relMaxPoints) {
+      step = k;
+      break;
+    }
+  }
+  if (step == null) throw TooManyPoints();
+  final s = _relStep * step;
+  final today = DateTime.now();
+  final day = _date(today);
+  if (_relCacheDay != day) {
+    _relCache.clear();
+    _relCacheDay = day;
+  }
+  final keys = <String>[];
+  final centers = <String, LatLng>{};
+  for (
+    var i = (southWest.latitude / s).floor();
+    i <= (northEast.latitude / s).floor();
+    i++
+  ) {
+    for (
+      var j = (southWest.longitude / s).floor();
+      j <= (northEast.longitude / s).floor();
+      j++
+    ) {
+      final key = '$step:$i,$j';
+      keys.add(key);
+      centers[key] = LatLng((i + 0.5) * s, (j + 0.5) * s);
+    }
+  }
+  final missing = keys.where((k) => !_relCache.containsKey(k)).toList();
+  if (missing.isNotEmpty) {
+    final pts = [for (final k in missing) centers[k]!];
+    final results = await Future.wait([
+      _snowNow(pts, 'ecmwf_ifs').catchError((_) => <double>[]),
+      _snowNormal(pts, today),
+    ]);
+    var now = results[0];
+    if (now.length < pts.length || now.every((v) => v.isNaN)) {
+      now = await _snowNow(pts, 'best_match');
+    }
+    final normal = results[1];
+    for (var n = 0; n < missing.length; n++) {
+      _relCache[missing[n]] = relativeSnowPercent(
+        n < now.length ? now[n] : double.nan,
+        normal[n],
+      );
+    }
+  }
+  return WeatherGrid(
+    field: WeatherField.relativeSnow,
+    model: relativeSnowModel,
+    times: [DateTime(today.year, today.month, today.day)],
+    cells: [
+      for (final k in keys) GridCell(centers[k]!, [_relCache[k]!], const []),
+    ],
+    dLat: s,
+    dLon: s,
+  );
+}

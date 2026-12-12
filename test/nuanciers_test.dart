@@ -27,6 +27,14 @@ void main() {
     expect(legendNumber(0.2), '0,2');
   });
 
+  test('neige relative : % de la normale', () {
+    expect(relativeSnowPercent(0.5, 1.0), 50);
+    expect(relativeSnowPercent(0.0, 0.0).isNaN, isTrue); // jamais de neige
+    expect(relativeSnowPercent(0.3, 0.0), 200); // neige inhabituelle
+    expect(colorFor(WeatherField.relativeSnow, 50), const Color(0xFFFB6723));
+    expect(colorFor(WeatherField.relativeSnow, 180), const Color(0xFF386094));
+  });
+
   test('nébulosité : 3 étages, ciel clair transparent', () {
     final clear = GridCell(
       const LatLng(46, 7),

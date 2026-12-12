@@ -54,6 +54,10 @@ class _MapScreenState extends State<MapScreen> {
   bool _hiking = false;
   bool _slopes = false;
 
+  /// Mode gris : le fond de carte passe en gris quand une couche est
+  /// affichée, pour mieux lire les couleurs.
+  bool _greyMode = true;
+
   /// Transparence de chaque couche, réglable dans le bandeau du bas.
   final Map<String, double> _opacity = {};
   double _op(String id) => _opacity[id] ?? _defaultOpacity(id);
@@ -122,6 +126,7 @@ class _MapScreenState extends State<MapScreen> {
         orElse: () => _defaultLayer,
       );
       _hiking = p.getBool('hiking') ?? false;
+      _greyMode = p.getBool('greyMode') ?? true;
       _slopes = p.getBool('slopes_$_m') ?? _neige;
       if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
       for (final k in p.getKeys()) {
@@ -170,6 +175,7 @@ class _MapScreenState extends State<MapScreen> {
     final p = await SharedPreferences.getInstance();
     await p.setString('layer', _layer.id);
     await p.setBool('hiking', _hiking);
+    await p.setBool('greyMode', _greyMode);
     await p.setBool('slopes_$_m', _slopes);
     for (final e in _opacity.entries) {
       await p.setDouble('opacity_${e.key}', e.value);
@@ -226,7 +232,10 @@ class _MapScreenState extends State<MapScreen> {
     _moveDebounce = Timer(const Duration(milliseconds: 800), () {
       if (!mounted) return;
       setState(() {}); // libellés selon le zoom
-      if (_wField == WeatherField.snowDepth) _loadGrid();
+      if (_wField == WeatherField.snowDepth ||
+          _wField == WeatherField.relativeSnow) {
+        _loadGrid();
+      }
       if (_webcams) _loadWebcams();
     });
   }
@@ -277,6 +286,10 @@ class _MapScreenState extends State<MapScreen> {
     try {
       final g = switch (f) {
         WeatherField.snowDepth => await fetchFineSnowGrid(
+          southWest: b.southWest,
+          northEast: b.northEast,
+        ),
+        WeatherField.relativeSnow => await fetchRelativeSnowGrid(
           southWest: b.southWest,
           northEast: b.northEast,
         ),
@@ -628,39 +641,32 @@ class _MapScreenState extends State<MapScreen> {
 
   // ------------------------------------------------------------------ Flux
 
-  /// Flux proposés dans le volet, selon le mode (ordre par défaut).
+  /// Couches proposées dans le volet, dans un ordre fixe.
   List<String> get _fluxIds => _neige
       ? const [
+          'slopes',
+          'temperature',
+          'cloudCover',
+          'precipitation',
+          'sunshine',
           'avalanche',
           'snowDepth',
+          'relativeSnow',
           'freshSnow',
-          'sunshine',
           'webcams',
-          'precipitation',
-          'cloudCover',
-          'slopes',
-          'temperature',
         ]
       : const [
-          'wind',
+          'slopes',
           'temperature',
-          'precipitation',
+          'wind',
           'cloudCover',
+          'precipitation',
           'sunshine',
           'webcams',
-          'slopes',
         ];
 
-  /// Les flux les plus utilisés passent en premier.
-  List<String> get _fluxSorted {
-    final ids = _fluxIds;
-    final order = [...ids];
-    order.sort((a, b) {
-      final c = (_usage[b] ?? 0).compareTo(_usage[a] ?? 0);
-      return c != 0 ? c : ids.indexOf(a).compareTo(ids.indexOf(b));
-    });
-    return order;
-  }
+  /// Une couche est-elle affichée ? (le fond passe alors en gris)
+  bool get _anyLayer => _wField != null || _avalanche || _slopes || _webcams;
 
   (String, IconData) _fluxInfo(String id) => switch (id) {
     'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
@@ -668,6 +674,7 @@ class _MapScreenState extends State<MapScreen> {
     'slopes' => ('Pentes > 30°', Icons.terrain),
     'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
     'freshSnow' => ('Neige fraîche', Icons.cloudy_snowing),
+    'relativeSnow' => ('Neige relative', Icons.show_chart),
     'sunshine' => ('Ensoleillement', Icons.wb_sunny_outlined),
     'precipitation' => ('Précipitations', Icons.water_drop_outlined),
     'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
@@ -736,7 +743,51 @@ class _MapScreenState extends State<MapScreen> {
                 Expanded(
                   child: ListView(
                     children: [
-                      for (final id in _fluxSorted)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _layer.id,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Fond de carte',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            for (final l in allBaseLayers)
+                              DropdownMenuItem(
+                                value: l.id,
+                                child: Text(
+                                  l.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (id) {
+                            setState(
+                              () => _layer = allBaseLayers.firstWhere(
+                                (l) => l.id == id,
+                              ),
+                            );
+                            setDrawer(() {});
+                            _savePrefs();
+                          },
+                        ),
+                      ),
+                      CheckboxListTile(
+                        title: const Text('Mode gris'),
+                        subtitle: const Text(
+                          'Fond en gris pour mieux lire les couches',
+                        ),
+                        value: _greyMode,
+                        onChanged: (v) {
+                          setState(() => _greyMode = v ?? true);
+                          setDrawer(() {});
+                          _savePrefs();
+                        },
+                      ),
+                      const Divider(color: Colors.white24, height: 8),
+                      for (final id in _fluxIds)
                         SwitchListTile(
                           secondary: Icon(_fluxInfo(id).$2),
                           title: Text(_fluxInfo(id).$1),
@@ -1203,10 +1254,14 @@ class _MapScreenState extends State<MapScreen> {
   Widget _gridRow() {
     final g = _grid;
     final f = _wField!;
-    final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
+    final daily =
+        f == WeatherField.sunshine ||
+        f == WeatherField.freshSnow ||
+        f == WeatherField.relativeSnow;
     final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
     final model = switch (f) {
       WeatherField.snowDepth => g?.model.name ?? 'ICON-CH1 / ICON-D2',
+      WeatherField.relativeSnow => 'ECMWF IFS / ERA5-Land (10 ans)',
       WeatherField.sunshine ||
       WeatherField.freshSnow => 'Open-Meteo (meilleur modèle)',
       _ => selectedModel.value.name,
@@ -1355,12 +1410,17 @@ class _MapScreenState extends State<MapScreen> {
               },
             ),
             children: [
-              TileLayer(
-                key: ValueKey(_layer.id),
-                tileProvider: OfflineTileProvider(_layer.id),
-                urlTemplate: _layer.urlTemplate,
-                maxNativeZoom: _layer.maxNativeZoom,
-                userAgentPackageName: _ua,
+              ColorFiltered(
+                colorFilter: _greyMode && _anyLayer
+                    ? _greyFilter
+                    : const ColorFilter.mode(Colors.transparent, BlendMode.dst),
+                child: TileLayer(
+                  key: ValueKey(_layer.id),
+                  tileProvider: OfflineTileProvider(_layer.id),
+                  urlTemplate: _layer.urlTemplate,
+                  maxNativeZoom: _layer.maxNativeZoom,
+                  userAgentPackageName: _ua,
+                ),
               ),
               if (_hiking)
                 TileLayer(
@@ -1583,6 +1643,15 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
   }
+
+  /// Gris clair, contraste adouci : le relief reste lisible sous les
+  /// couleurs des couches.
+  static const _greyFilter = ColorFilter.matrix(<double>[
+    0.17, 0.33, 0.06, 0, 85, //
+    0.17, 0.33, 0.06, 0, 85,
+    0.17, 0.33, 0.06, 0, 85,
+    0, 0, 0, 1, 0,
+  ]);
 
   double _safeZoom() {
     try {

@@ -52,6 +52,12 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 300));
     }
+    if (Platform.environment['MAP_DRAWER'] != null) {
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).openEndDrawer();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
     if (out != null) {
       await tester.runAsync(() async {
         final b =

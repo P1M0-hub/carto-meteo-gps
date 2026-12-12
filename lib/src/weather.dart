@@ -367,7 +367,8 @@ enum WeatherField {
   snowDepth('Hauteur de neige', 'cm'),
   wind('Vent', 'km/h'),
   sunshine('Ensoleillement journalier', '%'),
-  freshSnow('Neige fraîche', 'cm/jour');
+  freshSnow('Neige fraîche', 'cm/jour'),
+  relativeSnow('Neige relative', '%');
 
   const WeatherField(this.label, this.unit);
   final String label;
@@ -412,6 +413,7 @@ String _varFor(WeatherField f) => switch (f) {
   WeatherField.wind => 'wind_speed_10m,wind_direction_10m',
   WeatherField.sunshine => 'sunshine_duration',
   WeatherField.freshSnow => 'snowfall_sum',
+  WeatherField.relativeSnow => 'snow_depth',
 };
 
 /// Récupère une grille de [cols] x [rows] points couvrant la zone visible.

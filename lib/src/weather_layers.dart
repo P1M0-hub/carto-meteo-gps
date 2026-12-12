@@ -110,6 +110,7 @@ const Scale relativeSnowScale = [
 ];
 
 Scale scaleFor(WeatherField f) => switch (f) {
+  WeatherField.relativeSnow => relativeSnowScale,
   WeatherField.freshSnow => freshSnowScale,
   WeatherField.sunshine => sunshineScale,
   WeatherField.temperature => temperatureScale,
