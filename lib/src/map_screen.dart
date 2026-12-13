@@ -75,6 +75,11 @@ class _MapScreenState extends State<MapScreen> {
   WeatherGrid? _grid;
   ui.Image? _gridImg;
   int _gridHour = 0;
+
+  /// Vrai pendant qu'on fait glisser le curseur du temps : la date des
+  /// données s'affiche en haut de l'écran.
+  bool _scrubbing = false;
+  Timer? _scrubHide;
   bool _gridLoading = false;
   String? _gridError;
   String? _gridHint;
@@ -213,6 +218,7 @@ class _MapScreenState extends State<MapScreen> {
   void dispose() {
     _clock?.cancel();
     _moveDebounce?.cancel();
+    _scrubHide?.cancel();
     _recorder.removeListener(_onRecorder);
     _recorder.dispose();
     super.dispose();
@@ -1305,6 +1311,16 @@ class _MapScreenState extends State<MapScreen> {
                 label: fmt.format(g.times[_gridHour]),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 onChanged: (v) => _setHour(v.round()),
+                onChangeStart: (_) {
+                  _scrubHide?.cancel();
+                  setState(() => _scrubbing = true);
+                },
+                onChangeEnd: (_) {
+                  _scrubHide?.cancel();
+                  _scrubHide = Timer(const Duration(milliseconds: 1500), () {
+                    if (mounted) setState(() => _scrubbing = false);
+                  });
+                },
               ),
             ),
           if (g != null && g.times.length > 1)
@@ -1471,6 +1487,20 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                 ),
               ],
+              // Noms des villes et routes en noir par-dessus les couleurs.
+              if (_greyMode && (_wField != null || _avalanche))
+                IgnorePointer(
+                  child: ColorFiltered(
+                    colorFilter: _labelsFilter,
+                    child: TileLayer(
+                      key: ValueKey('labels_${_layer.id}'),
+                      tileProvider: OfflineTileProvider(_layer.id),
+                      urlTemplate: _layer.urlTemplate,
+                      maxNativeZoom: _layer.maxNativeZoom,
+                      userAgentPackageName: _ua,
+                    ),
+                  ),
+                ),
               if (_shownTrack != null)
                 PolylineLayer(
                   polylines: [
@@ -1584,6 +1614,19 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           ),
+          // Date et heure des données pendant qu'on fait glisser le temps.
+          if (_scrubbing && _grid != null && _grid!.times.isNotEmpty)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Center(child: _timeBanner(_grid!)),
+                ),
+              ),
+            ),
           // Bandeau des légendes, à gauche du point jaune.
           Positioned(
             left: 0,
@@ -1644,6 +1687,38 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  /// Rectangle noir avec la date et l'heure des données affichées.
+  Widget _timeBanner(WeatherGrid g) {
+    final f = g.field;
+    final daily =
+        f == WeatherField.sunshine ||
+        f == WeatherField.freshSnow ||
+        f == WeatherField.relativeSnow;
+    final t = g.times[_gridHour.clamp(0, g.times.length - 1)];
+    final text = DateFormat(
+      daily ? 'EEEE d MMMM' : 'EEEE d MMMM · HH:mm',
+      'fr_FR',
+    ).format(t);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: spotYellow, width: 1.5),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Text(
+          text[0].toUpperCase() + text.substring(1),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Gris clair, contraste adouci : le relief reste lisible sous les
   /// couleurs des couches.
   static const _greyFilter = ColorFilter.matrix(<double>[
@@ -1651,6 +1726,17 @@ class _MapScreenState extends State<MapScreen> {
     0.17, 0.33, 0.06, 0, 85,
     0.17, 0.33, 0.06, 0, 85,
     0, 0, 0, 1, 0,
+  ]);
+
+  /// Ne garde du fond que ses traits sombres (noms, routes), en noir
+  /// opaque ; le reste devient transparent. Posé au-dessus des couches pour
+  /// que les noms restent lisibles. Le facteur sur l'alpha garde
+  /// transparents les morceaux de carte pas encore chargés.
+  static const _labelsFilter = ColorFilter.matrix(<double>[
+    0, 0, 0, 0, 0, //
+    0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0,
+    -1.695, -3.327, -0.646, 2, 0,
   ]);
 
   double _safeZoom() {

@@ -648,7 +648,10 @@ const relativeSnowModel = WeatherModel(
 /// d'habitude (rien à dessiner).
 double relativeSnowPercent(double nowM, double normalM) {
   if (nowM.isNaN || normalM.isNaN) return double.nan;
-  if (normalM < 0.05) return nowM < 0.05 ? double.nan : 200;
+  // Pas de neige aujourd'hui : pas de couleur (le rouge est réservé aux
+  // petits pourcentages).
+  if (nowM < 0.01) return double.nan;
+  if (normalM < 0.05) return 200;
   return nowM / normalM * 100;
 }
 

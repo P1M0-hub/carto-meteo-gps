@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,9 @@ import 'package:material_ui/material_ui.dart';
 /// la carte et la page des options : c'est le bouton des options.
 
 const spotYellow = Color(0xFFFFD400);
+
+/// Orangé du bas des rayons du logo.
+const spotOrange = Color(0xFFFF8A00);
 const spotFont = 'SpotDisplay';
 
 /// Diamètre du point noir central, en fraction du point jaune.
@@ -35,7 +39,8 @@ class _SpotLogoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final s = size.width;
-    final c = Offset(s / 2, s / 2);
+    // Centre un peu décalé vers le bas à gauche.
+    final c = Offset(s * 0.44, s * 0.56);
     final rect = Offset.zero & size;
     canvas.save();
     canvas.clipRRect(
@@ -64,7 +69,16 @@ class _SpotLogoPainter extends CustomPainter {
         )
         ..close();
     }
-    canvas.drawPath(rays, yellow);
+    // Rayons dégradés : jaunes en haut, orangés en bas (éclaircis avec
+    // le reste pendant l'éclat : tint.b vaut 0 pour le jaune pur).
+    canvas.drawPath(
+      rays,
+      Paint()
+        ..shader = ui.Gradient.linear(Offset(0, s * 0.3), Offset(0, s), [
+          tint,
+          Color.lerp(spotOrange, Colors.white, tint.b)!,
+        ]),
+    );
     // Anneau noir qui détache le disque des rayons.
     canvas.drawCircle(c, s * 0.19, Paint()..color = Colors.black);
     canvas.drawCircle(c, s * 0.175, yellow);

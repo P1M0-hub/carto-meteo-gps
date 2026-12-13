@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
 void main() {
-  testWidgets('image lissée : un pixel par case', (tester) async {
+  testWidgets('image : un pixel par case avec k = 1', (tester) async {
     final g = WeatherGrid(
       field: WeatherField.sunshine,
       model: const WeatherModel('x', 'x', 'x'),
@@ -22,8 +22,10 @@ void main() {
     final b = gridBounds(g);
     expect(b.south, closeTo(46, 1e-9));
     expect(b.east, closeTo(7.6, 1e-9));
-    final img = await tester.runAsync(() => gridImage(g, 0));
+    final img = await tester.runAsync(() => gridImage(g, 0, k: 1));
     expect(img!.width, 3);
     expect(img.height, 2);
+    final big = await tester.runAsync(() => gridImage(g, 0, k: 8));
+    expect(big!.width, 24);
   });
 }

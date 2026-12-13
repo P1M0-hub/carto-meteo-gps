@@ -299,49 +299,119 @@ LatLngBounds gridBounds(WeatherGrid g) {
   return a < 0.02 ? null : (r, g, b, a);
 }
 
-/// Image de la grille pour l'heure [hour] : un pixel par case, transparent
-/// là où il n'y a rien à montrer.
-Future<ui.Image?> gridImage(WeatherGrid g, int hour, {double alpha = 1}) {
+/// Nébulosité arrondie par paliers de 20 %, pour des limites nettes.
+double _cloudStep(double v) => v.isNaN ? v : (v / 20).floor() * 20.0;
+
+/// Image de la grille pour l'heure [hour], transparente là où il n'y a rien
+/// à montrer. Les valeurs sont interpolées entre les cases, puis classées
+/// dans les paliers de l'échelle : les formes restent douces mais chaque
+/// couleur a une limite nette, sans fondu. [k] : pixels par case (calculé
+/// si absent).
+Future<ui.Image?> gridImage(
+  WeatherGrid g,
+  int hour, {
+  double alpha = 1,
+  int? k,
+}) {
   if (g.cells.isEmpty || g.times.isEmpty) return Future.value();
   final h = hour.clamp(0, g.times.length - 1);
   final b = gridBounds(g);
   final cols = ((b.east - b.west) / g.dLon).round();
   final rows = ((b.north - b.south) / g.dLat).round();
   if (cols <= 0 || rows <= 0 || cols * rows > 200000) return Future.value();
-  final px = Uint8List(cols * rows * 4);
   final clouds = g.field == WeatherField.cloudCover;
+  final nv = clouds ? 4 : 1;
+  // Valeurs par case (NaN = case absente).
+  final grid = List.generate(
+    nv,
+    (_) => Float64List(cols * rows)..fillRange(0, cols * rows, double.nan),
+  );
   for (final c in g.cells) {
-    final double r, gg, bb, a;
-    if (clouds) {
-      final p = cloudPixel(c, h);
-      if (p == null) continue;
-      (r, gg, bb, a) = p;
-    } else {
-      final col = colorFor(g.field, c.values[h]);
-      if (col == null) continue;
-      (r, gg, bb, a) = (col.r, col.g, col.b, 1.0);
-    }
     final x = ((c.center.longitude - b.west) / g.dLon - 0.5).round();
     final y = ((b.north - c.center.latitude) / g.dLat - 0.5).round();
     if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
-    final i = (y * cols + x) * 4;
-    px[i] = (r * 255).round();
-    px[i + 1] = (gg * 255).round();
-    px[i + 2] = (bb * 255).round();
-    px[i + 3] = (a * alpha * 255).round();
+    final i = y * cols + x;
+    grid[0][i] = h < c.values.length ? c.values[h] : double.nan;
+    if (clouds) {
+      for (var l = 0; l < 3; l++) {
+        grid[l + 1][i] = l < c.layers.length && h < c.layers[l].length
+            ? c.layers[l][h]
+            : double.nan;
+      }
+    }
+  }
+  // Environ 900 px sur le plus grand côté, sans dépasser 1,5 Mpx.
+  final kk =
+      k ??
+      math.max(
+        1,
+        math.min(
+          (900 / math.max(cols, rows)).floor(),
+          math.sqrt(1500000 / (cols * rows)).floor(),
+        ),
+      );
+  final w = cols * kk, hh = rows * kk;
+  final px = Uint8List(w * hh * 4);
+  final v = Float64List(nv);
+  for (var py = 0; py < hh; py++) {
+    final fy = ((py + 0.5) / kk - 0.5).clamp(0.0, rows - 1.0);
+    final y0 = fy.floor(), y1 = math.min(y0 + 1, rows - 1);
+    final ty = fy - y0;
+    for (var qx = 0; qx < w; qx++) {
+      final fx = ((qx + 0.5) / kk - 0.5).clamp(0.0, cols - 1.0);
+      final x0 = fx.floor(), x1 = math.min(x0 + 1, cols - 1);
+      final tx = fx - x0;
+      // Case la plus proche : rien à montrer si elle est absente.
+      final near = (ty < 0.5 ? y0 : y1) * cols + (tx < 0.5 ? x0 : x1);
+      if (grid[0][near].isNaN && !clouds) continue;
+      for (var l = 0; l < nv; l++) {
+        final gl = grid[l];
+        var sum = 0.0, ws = 0.0;
+        void add(int i, double wt) {
+          final x = gl[i];
+          if (wt <= 0 || x.isNaN) return;
+          sum += x * wt;
+          ws += wt;
+        }
+
+        add(y0 * cols + x0, (1 - tx) * (1 - ty));
+        add(y0 * cols + x1, tx * (1 - ty));
+        add(y1 * cols + x0, (1 - tx) * ty);
+        add(y1 * cols + x1, tx * ty);
+        v[l] = ws > 0 ? sum / ws : double.nan;
+      }
+      final double r, gg, bb, a;
+      if (clouds) {
+        final cell = GridCell(
+          const LatLng(0, 0),
+          [_cloudStep(v[0])],
+          const [],
+          layers: [
+            for (var l = 1; l < 4; l++) [_cloudStep(v[l])],
+          ],
+        );
+        final p = cloudPixel(cell, 0);
+        if (p == null) continue;
+        (r, gg, bb, a) = p;
+      } else {
+        final col = colorFor(g.field, v[0]);
+        if (col == null) continue;
+        (r, gg, bb, a) = (col.r, col.g, col.b, 1.0);
+      }
+      final i = (py * w + qx) * 4;
+      px[i] = (r * 255).round();
+      px[i + 1] = (gg * 255).round();
+      px[i + 2] = (bb * 255).round();
+      px[i + 3] = (a * alpha * 255).round();
+    }
   }
   final done = Completer<ui.Image?>();
-  ui.decodeImageFromPixels(
-    px,
-    cols,
-    rows,
-    ui.PixelFormat.rgba8888,
-    done.complete,
-  );
+  ui.decodeImageFromPixels(px, w, hh, ui.PixelFormat.rgba8888, done.complete);
   return done.future;
 }
 
-/// Calque d'image lissée posé sur l'emprise [bounds].
+/// Calque d'image posé sur l'emprise [bounds], sans lissage (limites
+/// nettes entre les couleurs).
 class GridImageLayer extends StatelessWidget {
   const GridImageLayer({super.key, required this.image, required this.bounds});
   final ui.Image image;
@@ -364,7 +434,7 @@ class GridImageLayer extends StatelessWidget {
                 child: RawImage(
                   image: image,
                   fit: BoxFit.fill,
-                  filterQuality: FilterQuality.high,
+                  filterQuality: FilterQuality.none,
                 ),
               ),
             ],

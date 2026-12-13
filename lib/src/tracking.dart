@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'gpx.dart';
+import 'spot_brand.dart';
 
 /// Gère la position GPS et l'enregistrement des traces.
 class TrackRecorder extends ChangeNotifier {
@@ -54,7 +55,13 @@ class TrackRecorder extends ChangeNotifier {
         foregroundNotificationConfig: background
             ? const ForegroundNotificationConfig(
                 notificationTitle: 'Enregistrement de la trace',
-                notificationText: 'Carto Météo GPS enregistre votre parcours.',
+                notificationText: 'Spot enregistre votre parcours.',
+                // Soleil blanc sur fond transparent (barre d'état).
+                notificationIcon: AndroidResource(
+                  name: 'ic_stat_spot',
+                  defType: 'drawable',
+                ),
+                color: spotYellow,
                 enableWakeLock: true,
                 setOngoing: true,
               )
@@ -72,17 +79,23 @@ class TrackRecorder extends ChangeNotifier {
       );
     }
     return const LocationSettings(
-        accuracy: LocationAccuracy.best, distanceFilter: 5);
+      accuracy: LocationAccuracy.best,
+      distanceFilter: 5,
+    );
   }
 
   Future<void> _listen({required bool background}) async {
     await _sub?.cancel();
-    _sub = Geolocator.getPositionStream(
-            locationSettings: _settings(background: background))
-        .listen(_onPosition, onError: (Object e) {
-      error = 'Erreur GPS : $e';
-      notifyListeners();
-    });
+    _sub =
+        Geolocator.getPositionStream(
+          locationSettings: _settings(background: background),
+        ).listen(
+          _onPosition,
+          onError: (Object e) {
+            error = 'Erreur GPS : $e';
+            notifyListeners();
+          },
+        );
   }
 
   /// Affiche la position sans enregistrer.
@@ -90,9 +103,11 @@ class TrackRecorder extends ChangeNotifier {
     if (!await ensurePermission()) return null;
     try {
       final p = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              timeLimit: Duration(seconds: 20)));
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
       lastPosition = p;
       notifyListeners();
       if (_sub == null) await _listen(background: false);
@@ -113,7 +128,8 @@ class TrackRecorder extends ChangeNotifier {
     _currentName = 'Trace ${DateFormat('yyyy-MM-dd HH:mm').format(startedAt!)}';
     final dir = await tracksDirectory();
     _currentFile = File(
-        '${dir.path}/${DateFormat('yyyyMMdd_HHmmss').format(startedAt!)}.gpx');
+      '${dir.path}/${DateFormat('yyyyMMdd_HHmmss').format(startedAt!)}.gpx',
+    );
     await _listen(background: true);
     notifyListeners();
   }
@@ -147,9 +163,14 @@ class TrackRecorder extends ChangeNotifier {
     if (recording && !paused) {
       // Ignore les points trop imprécis.
       if (p.accuracy <= 50) {
-        points.add(TrackPoint(LatLng(p.latitude, p.longitude), p.timestamp,
+        points.add(
+          TrackPoint(
+            LatLng(p.latitude, p.longitude),
+            p.timestamp,
             elevation: p.altitude == 0 ? null : p.altitude,
-            accuracy: p.accuracy));
+            accuracy: p.accuracy,
+          ),
+        );
         // Sauvegarde régulière pour ne rien perdre si l'app est fermée.
         if (points.length % 20 == 0) _save();
       }
@@ -172,12 +193,13 @@ class TrackRecorder extends ChangeNotifier {
 
   static Future<List<File>> listTracks() async {
     final d = await tracksDirectory();
-    final files = d
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.toLowerCase().endsWith('.gpx'))
-        .toList()
-      ..sort((a, b) => b.path.compareTo(a.path));
+    final files =
+        d
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.toLowerCase().endsWith('.gpx'))
+            .toList()
+          ..sort((a, b) => b.path.compareTo(a.path));
     return files;
   }
 }
