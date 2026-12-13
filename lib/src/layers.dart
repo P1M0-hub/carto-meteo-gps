@@ -69,7 +69,7 @@ final List<BaseLayer> allBaseLayers = [
     name: 'basemap.at – relief (Autriche)',
     urlTemplate: 'https://mapsneu.wien.gv.at/basemap/bmapgelaende/grau/google3857/{z}/{y}/{x}.jpeg',
     attribution: '© basemap.at (CC BY 4.0)',
-    maxNativeZoom: 16,
+    maxNativeZoom: 17,
   ),
   BaseLayer(
     id: 'ign_plan',

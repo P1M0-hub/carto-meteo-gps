@@ -11,9 +11,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'gpx.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
+import 'italy_slopes.dart';
 import 'layers.dart';
 import 'offline.dart';
 import 'settings.dart';
+import 'slf_stations.dart';
 import 'snow.dart';
 import 'sources_page.dart';
 import 'spot_brand.dart';
@@ -48,6 +50,7 @@ class _MapScreenState extends State<MapScreen> {
   /// Nombre d'activations de chaque flux, pour classer le volet.
   Map<String, int> _usage = {};
   final _recorder = TrackRecorder();
+  final _italySlopes = ItalySlopeTileProvider();
   BaseLayer _layer = _defaultLayer;
   static final _defaultLayer = allBaseLayers.firstWhere(
     (l) => l.id == 'opentopomap',
@@ -65,6 +68,10 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Fonds proposés dans le menu du volet (réglages des cartes).
   Set<String> _shownLayerIds = {for (final l in allBaseLayers) l.id};
+
+  /// Stations de neige SLF sur la couche « Hauteur de neige ».
+  bool _slfOn = true;
+  List<SlfStation> _slf = const [];
 
   /// Modèle de l'ensoleillement et de la neige fraîche.
   WeatherModel _dailyModel = weatherModels.first;
@@ -166,6 +173,7 @@ class _MapScreenState extends State<MapScreen> {
         orElse: () => weatherModels.first,
       );
       setSnowSource(p.getString('snowSource') ?? 'auto');
+      _slfOn = p.getBool('slfStations') ?? true;
       _slopes = p.getBool('slopes_$_m') ?? _neige;
       if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
       for (final k in p.getKeys()) {
@@ -219,6 +227,7 @@ class _MapScreenState extends State<MapScreen> {
     await p.setStringList('shownLayers', _shownLayerIds.toList());
     await p.setString('dailyModel', _dailyModel.id);
     await p.setString('snowSource', snowSource);
+    await p.setBool('slfStations', _slfOn);
     await p.setBool('slopes_$_m', _slopes);
     for (final e in _opacity.entries) {
       await p.setDouble('opacity_${e.key}', e.value);
@@ -407,7 +416,117 @@ class _MapScreenState extends State<MapScreen> {
     });
     _savePrefs();
     if (f != null) _loadGrid();
+    if (f == WeatherField.snowDepth) _loadSlf();
   }
+
+  // ------------------------------------------------------- Stations SLF
+
+  Future<void> _loadSlf() async {
+    if (!_slfOn || _slf.isNotEmpty) return;
+    try {
+      final l = await fetchSlfStations();
+      if (mounted) setState(() => _slf = l);
+    } catch (_) {
+      // Stations facultatives : la couche du modèle reste affichée.
+    }
+  }
+
+  void _showSlf(SlfStation st) {
+    final fmt = DateFormat('EEE d MMM', 'fr_FR');
+    String cm(double v) => v.isNaN ? '—' : '${v.round()} cm';
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${st.label} · ${st.elevation.round()} m',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              const Text(
+                'Station automatique SLF (mesures)',
+                style: TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              Table(
+                columnWidths: const {0: FlexColumnWidth(1.4)},
+                children: [
+                  const TableRow(
+                    children: [
+                      Text(
+                        'Jour',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        'Hauteur',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        'Fraîche 24 h',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  for (final d in st.days.reversed)
+                    TableRow(
+                      children: [
+                        Text(fmt.format(d.date)),
+                        Text(cm(d.snowHeight)),
+                        Text(cm(d.newSnow)),
+                      ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                slfAttribution,
+                style: TextStyle(color: Colors.black45, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _slfLayers() => [
+    MarkerLayer(
+      markers: [
+        for (final st in _slf)
+          if (st.last case final d? when !d.snowHeight.isNaN)
+            Marker(
+              point: st.position,
+              width: 44,
+              height: 22,
+              child: GestureDetector(
+                onTap: () => _showSlf(st),
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color:
+                        colorFor(WeatherField.snowDepth, d.snowHeight) ??
+                        Colors.white,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.black, width: 1.5),
+                  ),
+                  child: Text(
+                    '${d.snowHeight.round()}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: d.snowHeight >= 120 ? Colors.white : Colors.black,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+      ],
+    ),
+  ];
 
   // ---------------------------------------------------------------- Webcams
 
@@ -1280,7 +1399,7 @@ class _MapScreenState extends State<MapScreen> {
       if (_slopes)
         _bandRow(
           title: 'Pentes > 30°',
-          source: 'IGN · swisstopo',
+          source: 'IGN · swisstopo · TINITALY (Italie, zoom ≥ 10)',
           opacityId: 'slopes',
           onClose: () {
             setState(() => _slopes = false);
@@ -1567,6 +1686,26 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ],
             ),
+          if (f == WeatherField.snowDepth)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: FilterChip(
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                label: Text(
+                  _slfOn && _slf.isNotEmpty
+                      ? 'Stations SLF mesurées (${_slf.length})'
+                      : 'Stations SLF mesurées',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected: _slfOn,
+                onSelected: (v) {
+                  setState(() => _slfOn = v);
+                  _savePrefs();
+                  if (v) _loadSlf();
+                },
+              ),
+            ),
           if (_gridError != null)
             Text(
               _gridError!,
@@ -1672,6 +1811,8 @@ class _MapScreenState extends State<MapScreen> {
       parts.add('© swisstopo');
     }
     if (_slopes && !base.contains('IGN')) parts.add('© IGN');
+    if (_slopes) parts.add(tinitalyAttribution);
+    if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
     if (_wField != null) parts.add('Météo : Open-Meteo.com');
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
@@ -1762,6 +1903,18 @@ class _MapScreenState extends State<MapScreen> {
                     userAgentPackageName: _ua,
                   ),
                 ),
+                // Italie : pente TINITALY (INGV), visible à partir du zoom 10.
+                Opacity(
+                  opacity: _op('slopes'),
+                  child: TileLayer(
+                    tileProvider: _italySlopes,
+                    urlTemplate: 'tinitaly://{z}/{x}/{y}',
+                    minZoom: 10,
+                    minNativeZoom: 10,
+                    maxNativeZoom: 14,
+                    userAgentPackageName: _ua,
+                  ),
+                ),
                 Opacity(
                   opacity: _op('slopes'),
                   child: TileLayer(
@@ -1786,6 +1939,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
+              if (_wField == WeatherField.snowDepth && _slfOn) ..._slfLayers(),
               if (_shownTrack != null)
                 PolylineLayer(
                   polylines: [

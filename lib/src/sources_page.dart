@@ -74,6 +74,7 @@ class SourcesPage extends StatelessWidget {
       '24 h (cumul du jour)',
       '2 jours passés, 5 jours à venir',
     ],
+    ['Stations SLF', '24 h (mesure du jour)', '7 derniers jours'],
     ['Webcams', 'image du moment', '—'],
     ['Météogramme', '1 h', '5 jours'],
   ];
