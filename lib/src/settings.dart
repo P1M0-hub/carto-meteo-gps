@@ -11,12 +11,16 @@ enum SpotMode {
 }
 
 /// Clé gratuite de l'API Windy Webcams (https://api.windy.com/keys).
-/// Vide tant que l'utilisateur ne l'a pas saisie.
+/// Celle saisie dans l'app, sinon celle fournie à la compilation
+/// (--dart-define=WINDY_KEY=..., secret du dépôt), sinon vide.
 final windyKey = ValueNotifier<String>('');
+
+const _builtInWindyKey = String.fromEnvironment('WINDY_KEY');
 
 Future<void> loadSettings() async {
   final p = await SharedPreferences.getInstance();
-  windyKey.value = p.getString('windyKey') ?? '';
+  final saved = p.getString('windyKey') ?? '';
+  windyKey.value = saved.isNotEmpty ? saved : _builtInWindyKey;
 }
 
 Future<void> setWindyKey(String key) async {

@@ -1199,6 +1199,23 @@ class _MapScreenState extends State<MapScreen> {
                     Navigator.of(context).maybePop();
                   },
                 ),
+                // Logo PIMO, sur sa carte blanche.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(48, 24, 48, 0),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: ColoredBox(
+                      color: Colors.white,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Image.asset(
+                          'assets/images/pimo.png',
+                          semanticLabel: 'PIMO',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   child: Text(
