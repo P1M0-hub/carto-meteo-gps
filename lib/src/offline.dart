@@ -66,7 +66,9 @@ class OfflineSource {
 /// OpenTopoMap interdit le téléchargement en masse : il n'est pas proposé.
 List<OfflineSource> get offlineBaseSources => [
   for (final l in allBaseLayers)
-    if (l.id != 'opentopomap')
+    // basemap.at : conditions du téléchargement en masse non vérifiées, on
+    // ne le propose pas par prudence.
+    if (l.id != 'opentopomap' && !l.id.startsWith('basemap_at'))
       OfflineSource(l.id, l.name, l.urlTemplate, l.maxNativeZoom),
 ];
 
@@ -86,11 +88,7 @@ int _latToY(double lat, int z) {
 }
 
 /// Tuiles (z, x, y) couvrant la zone, du zoom [minZ] au zoom [maxZ].
-Iterable<(int, int, int)> tilesFor(
-  LatLngBounds b,
-  int minZ,
-  int maxZ,
-) sync* {
+Iterable<(int, int, int)> tilesFor(LatLngBounds b, int minZ, int maxZ) sync* {
   for (var z = minZ; z <= maxZ; z++) {
     final x0 = _lonToX(b.west, z), x1 = _lonToX(b.east, z);
     final y0 = _latToY(b.north, z), y1 = _latToY(b.south, z);
@@ -200,9 +198,7 @@ Future<void> deleteZone(OfflineZone zone) async {
     }
   }
   final zones = await loadZones();
-  zones.removeWhere(
-    (z) => z.name == zone.name && z.date == zone.date,
-  );
+  zones.removeWhere((z) => z.name == zone.name && z.date == zone.date);
   await _saveZones(zones);
 }
 
@@ -360,8 +356,8 @@ class _DownloadScreenState extends State<DownloadScreen> {
 
   int get _count => _sources.fold(
     0,
-    (n, s) => n +
-        countTiles(widget.bounds, _minZoom, math.min(_maxZoom, s.maxZoom)),
+    (n, s) =>
+        n + countTiles(widget.bounds, _minZoom, math.min(_maxZoom, s.maxZoom)),
   );
 
   Future<void> _start() async {

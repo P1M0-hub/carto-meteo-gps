@@ -50,6 +50,28 @@ final List<BaseLayer> allBaseLayers = [
     maxNativeZoom: 17,
   ),
   BaseLayer(
+    id: 'swisstopo_hiver',
+    name: 'Swisstopo – carte d\'hiver',
+    urlTemplate: _swisstopo('ch.swisstopo.pixelkarte-farbe-winter', 'jpeg'),
+    attribution: '© swisstopo',
+    maxNativeZoom: 18,
+  ),
+  // basemap.at (Autriche), CC BY 4.0. Ordre z/y/x propre à ce service.
+  const BaseLayer(
+    id: 'basemap_at',
+    name: 'basemap.at – Autriche',
+    urlTemplate: 'https://mapsneu.wien.gv.at/basemap/geolandbasemap/normal/google3857/{z}/{y}/{x}.png',
+    attribution: '© basemap.at (CC BY 4.0)',
+    maxNativeZoom: 19,
+  ),
+  const BaseLayer(
+    id: 'basemap_at_relief',
+    name: 'basemap.at – relief (Autriche)',
+    urlTemplate: 'https://mapsneu.wien.gv.at/basemap/bmapgelaende/grau/google3857/{z}/{y}/{x}.jpeg',
+    attribution: '© basemap.at (CC BY 4.0)',
+    maxNativeZoom: 16,
+  ),
+  BaseLayer(
     id: 'ign_plan',
     name: 'IGN – Plan IGN',
     urlTemplate: _ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'),

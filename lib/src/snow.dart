@@ -367,7 +367,32 @@ const snowMaxPoints = 300;
 /// Pour couvrir une grande zone, les points s'espacent (×1, ×2, ×4…) : la
 /// maille la plus fine possible pour au plus [snowMaxPoints] points.
 const snowSteps = [1, 2, 4, 8, 16, 32];
-const _snowModels = ['meteoswiss_icon_ch1', 'icon_d2', 'best_match'];
+const _autoSnowModels = ['meteoswiss_icon_ch1', 'icon_d2', 'best_match'];
+
+/// Sources proposées pour la hauteur de neige (identifiant, nom, détail).
+const snowSources = <(String, String, String)>[
+  ('auto', 'Auto', 'ICON-CH1, sinon ICON-D2, sinon le meilleur modèle'),
+  ('meteoswiss_icon_ch1', 'ICON-CH1', 'MétéoSuisse · 1 km · environ 33 h'),
+  ('meteoswiss_icon_ch2', 'ICON-CH2', 'MétéoSuisse · 2 km · environ 5 jours'),
+  ('icon_d2', 'ICON-D2', 'DWD · 2 km · environ 2 jours'),
+  ('geosphere_seamless', 'GeoSphere', 'GeoSphere Austria · 1 km puis ECMWF'),
+  ('ecmwf_ifs', 'ECMWF IFS', 'Centre européen · 9 km'),
+];
+
+String _snowSource = 'auto';
+String get snowSource => _snowSource;
+
+/// Change la source de la hauteur de neige (vide le cache).
+void setSnowSource(String id) {
+  if (id == _snowSource) return;
+  _snowSource = id;
+  _snowCache.clear();
+  _snowTimes = null;
+  _snowFetchedAt = null;
+}
+
+List<String> get _snowModels =>
+    _snowSource == 'auto' ? _autoSnowModels : [_snowSource];
 
 const fineSnowModel = WeatherModel(
   'fine',
@@ -548,10 +573,12 @@ Future<WeatherGrid> fetchDailyGrid({
   required LatLng southWest,
   required LatLng northEast,
   required WeatherField field,
+  WeatherModel? model,
   int cols = 12,
   int rows = 10,
 }) async {
   final sun = field == WeatherField.sunshine;
+  final m = model ?? sunshineModel;
   final dLat = (northEast.latitude - southWest.latitude) / rows;
   final dLon = (northEast.longitude - southWest.longitude) / cols;
   final centers = <LatLng>[
@@ -567,6 +594,7 @@ Future<WeatherGrid> fetchDailyGrid({
     'longitude': centers.map((p) => p.longitude.toStringAsFixed(3)).join(','),
     'daily': sun ? 'sunshine_duration,daylight_duration' : 'snowfall_sum',
     'timezone': 'Europe/Paris',
+    'models': m.id,
     'forecast_days': sun ? '7' : '5',
     if (!sun) 'past_days': '2',
   });
@@ -612,7 +640,7 @@ Future<WeatherGrid> fetchDailyGrid({
   }
   return WeatherGrid(
     field: field,
-    model: sunshineModel,
+    model: m,
     times: (times ?? const <DateTime>[]).sublist(0, last),
     cells: [
       for (final c in cells)

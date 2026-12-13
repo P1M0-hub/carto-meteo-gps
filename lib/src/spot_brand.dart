@@ -23,18 +23,30 @@ const spotCornerRatio = 0.2;
 /// Le logo de Spot (« I16 ») : soleil à 16 rayons jaunes sur fond noir,
 /// disque jaune et cœur noir, dans un carré aux coins arrondis.
 class SpotLogo extends StatelessWidget {
-  const SpotLogo({super.key, required this.size, this.tint = spotYellow});
+  const SpotLogo({
+    super.key,
+    required this.size,
+    this.tint = spotYellow,
+    this.mono = false,
+  });
   final double size;
   final Color tint;
 
+  /// Version sobre en gris clair, sans dégradé (bouton des réglages des
+  /// cartes).
+  final bool mono;
+
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: _SpotLogoPainter(tint));
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _SpotLogoPainter(mono ? const Color(0xFFBDBDBD) : tint, mono),
+  );
 }
 
 class _SpotLogoPainter extends CustomPainter {
-  _SpotLogoPainter(this.tint);
+  _SpotLogoPainter(this.tint, this.mono);
   final Color tint;
+  final bool mono;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -76,7 +88,7 @@ class _SpotLogoPainter extends CustomPainter {
       Paint()
         ..shader = ui.Gradient.linear(Offset(0, s * 0.3), Offset(0, s), [
           tint,
-          Color.lerp(spotOrange, Colors.white, tint.b)!,
+          mono ? tint : Color.lerp(spotOrange, Colors.white, tint.b)!,
         ]),
     );
     // Anneau noir qui détache le disque des rayons.
@@ -87,7 +99,8 @@ class _SpotLogoPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SpotLogoPainter old) => old.tint != tint;
+  bool shouldRepaint(_SpotLogoPainter old) =>
+      old.tint != tint || old.mono != mono;
 }
 
 /// Proportions de la maquette (écran de référence de 1080 px de large).

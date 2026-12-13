@@ -43,7 +43,48 @@ const weatherModels = <WeatherModel>[
     'ICON-CH2',
     'MétéoSuisse · 2 km · Suisse et Alpes · environ 5 jours',
   ),
+  WeatherModel(
+    'icon_d2',
+    'ICON-D2',
+    'DWD (Allemagne) · 2 km · Alpes et Europe centrale · environ 2 jours',
+  ),
+  WeatherModel(
+    'italia_meteo_arpae_icon_2i',
+    'ICON-2I',
+    'ItaliaMeteo / ARPAE · 2 km · Italie et Alpes · environ 3 jours',
+  ),
+  WeatherModel(
+    'geosphere_seamless',
+    'GeoSphere',
+    'GeoSphere Austria · 1 km (C-LAEF) puis ECMWF · Autriche · environ 7 jours',
+  ),
+  WeatherModel(
+    'ecmwf_ifs',
+    'ECMWF IFS',
+    'Centre européen · 9 km · toute l\'Europe · environ 15 jours',
+  ),
 ];
+
+/// Modèles proposés dans les menus (bandeau, météogramme), choisis dans
+/// les paramètres. Tous par défaut.
+final enabledModelIds = ValueNotifier<Set<String>>({
+  for (final m in weatherModels) m.id,
+});
+
+/// Modèles proposés, dans l'ordre de la liste.
+List<WeatherModel> get enabledModels => [
+  for (final m in weatherModels)
+    if (enabledModelIds.value.contains(m.id) || m == selectedModel.value) m,
+];
+
+Future<void> setModelEnabled(String id, bool on) async {
+  final s = {...enabledModelIds.value};
+  on ? s.add(id) : s.remove(id);
+  if (s.isEmpty) return; // au moins un modèle
+  enabledModelIds.value = s;
+  final p = await SharedPreferences.getInstance();
+  await p.setStringList('enabledModels', s.toList());
+}
 
 /// Modèle choisi, partagé par la fiche du point, le météogramme et les
 /// couches météo. Mémorisé entre deux lancements.
@@ -51,6 +92,11 @@ final selectedModel = ValueNotifier<WeatherModel>(weatherModels.first);
 
 Future<void> loadSelectedModel() async {
   final p = await SharedPreferences.getInstance();
+  if (p.getStringList('enabledModels') case final l?) {
+    final known = {for (final m in weatherModels) m.id};
+    final s = l.where(known.contains).toSet();
+    if (s.isNotEmpty) enabledModelIds.value = s;
+  }
   final id = p.getString('model');
   selectedModel.value = weatherModels.firstWhere(
     (m) => m.id == id,

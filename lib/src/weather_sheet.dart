@@ -23,7 +23,7 @@ Future<bool> showModelPicker(BuildContext context) async {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final m in weatherModels)
+              for (final m in enabledModels)
                 RadioListTile<String>(
                   value: m.id,
                   title: Text(m.name),
@@ -37,6 +37,36 @@ Future<bool> showModelPicker(BuildContext context) async {
   );
   return selectedModel.value != before;
 }
+
+/// Fenêtre de choix des modèles proposés dans les menus.
+Future<void> showEnabledModelsPicker(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (ctx) => AlertDialog(
+    title: const Text('Modèles proposés'),
+    contentPadding: const EdgeInsets.only(top: 12),
+    content: SizedBox(
+      width: double.maxFinite,
+      child: ValueListenableBuilder<Set<String>>(
+        valueListenable: enabledModelIds,
+        builder: (_, on, _) => ListView(
+          shrinkWrap: true,
+          children: [
+            for (final m in weatherModels)
+              CheckboxListTile(
+                value: on.contains(m.id),
+                title: Text(m.name),
+                subtitle: Text(m.detail),
+                onChanged: (v) => setModelEnabled(m.id, v ?? false),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+    ],
+  ),
+);
 
 /// Bouton compact qui affiche le modèle courant et ouvre le choix.
 class ModelChip extends StatelessWidget {
