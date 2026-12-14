@@ -87,11 +87,54 @@ final List<BaseLayer> allBaseLayers = [
   ),
 ];
 
-/// Surcouche transparente : chemins de randonnée suisses.
-final String swissHikingOverlay = _swisstopo(
-  'ch.swisstopo.swisstlm3d-wanderwege',
-  'png',
-);
+/// Surcouche transparente proposée sous un fond de carte.
+class MapOverlay {
+  const MapOverlay(this.id, this.name, this.urlTemplate, this.maxNativeZoom);
+  final String id;
+  final String name;
+  final String urlTemplate;
+  final int maxNativeZoom;
+}
+
+/// Surcouches swisstopo (Suisse), affichées sur les fonds swisstopo.
+final List<MapOverlay> swissOverlays = [
+  MapOverlay(
+    'ch_chemins',
+    'Les chemins',
+    _swisstopo('ch.swisstopo.swisstlm3d-wanderwege', 'png'),
+    18,
+  ),
+  MapOverlay(
+    'ch_remontees',
+    'Les remontées mécaniques',
+    _swisstopo('ch.swisstopo.bahnen-winter', 'png'),
+    18,
+  ),
+  MapOverlay(
+    'ch_skirando',
+    'Les itinéraires de ski de rando',
+    _swisstopo('ch.swisstopo-karto.skitouren', 'png'),
+    17,
+  ),
+];
+
+/// Surcouche des chemins balisés (Waymarked Trails, données OSM, CC BY-SA),
+/// affichée sur OpenTopoMap.
+const List<MapOverlay> openTopoOverlays = [
+  MapOverlay(
+    'otm_chemins',
+    'Les chemins balisés',
+    'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
+    18,
+  ),
+];
+
+/// Surcouches proposées pour un fond donné.
+List<MapOverlay> overlaysFor(String baseId) => baseId.startsWith('swiss')
+    ? swissOverlays
+    : baseId == 'opentopomap'
+    ? openTopoOverlays
+    : const [];
 
 /// Surcouches des pentes (transparentes), gratuites :
 /// - IGN : pentes > 30° en zone de montagne (France), zoom max 16.

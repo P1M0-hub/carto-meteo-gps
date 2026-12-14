@@ -55,7 +55,10 @@ class _MapScreenState extends State<MapScreen> {
   static final _defaultLayer = allBaseLayers.firstWhere(
     (l) => l.id == 'opentopomap',
   );
-  bool _hiking = false;
+
+  /// Surcouches activées (chemins, remontées, ski de rando…), affichées
+  /// sur le fond auquel elles appartiennent.
+  Set<String> _overlayIds = {};
   bool _slopes = false;
 
   /// Mode gris : le fond de carte passe en gris quand une couche est
@@ -162,7 +165,10 @@ class _MapScreenState extends State<MapScreen> {
         (l) => l.id == id,
         orElse: () => _defaultLayer,
       );
-      _hiking = p.getBool('hiking') ?? false;
+      _overlayIds =
+          (p.getStringList('overlays') ??
+                  [if (p.getBool('hiking') ?? false) 'ch_chemins'])
+              .toSet();
       _greyMode = p.getBool('greyMode') ?? true;
       _layerBaseId = p.getString('layerBase') ?? 'ign_plan';
       if (p.getStringList('shownLayers') case final l?) {
@@ -221,7 +227,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _savePrefs() async {
     final p = await SharedPreferences.getInstance();
     await p.setString('layer', _layer.id);
-    await p.setBool('hiking', _hiking);
+    await p.setStringList('overlays', _overlayIds.toList());
     await p.setBool('greyMode', _greyMode);
     await p.setString('layerBase', _layerBaseId);
     await p.setStringList('shownLayers', _shownLayerIds.toList());
@@ -975,28 +981,43 @@ class _MapScreenState extends State<MapScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      _drawerButton(Icons.settings, 'Paramètres', () {
-                        Navigator.pop(ctx);
-                        _openSettings();
-                      }),
                       _drawerButton(
-                        _follow ? Icons.my_location : Icons.location_searching,
+                        Icon(
+                          _recorder.recording
+                              ? Icons.stop
+                              : Icons.fiber_manual_record,
+                          color: _recorder.recording ? Colors.red : spotYellow,
+                          size: 28,
+                        ),
+                        _recorder.recording ? 'Arrêter' : 'Trace',
+                        () async {
+                          Navigator.pop(ctx);
+                          await _toggleRecording();
+                        },
+                      ),
+                      _drawerButton(
+                        Icon(
+                          _follow
+                              ? Icons.my_location
+                              : Icons.location_searching,
+                          color: spotYellow,
+                          size: 28,
+                        ),
                         'Position',
                         () {
                           Navigator.pop(ctx);
                           _locate();
                         },
                       ),
+                      // Paramètres : le logo soleil sobre, comme pour les
+                      // réglages des cartes.
                       _drawerButton(
-                        _recorder.recording
-                            ? Icons.stop
-                            : Icons.fiber_manual_record,
-                        _recorder.recording ? 'Arrêter' : 'Trace',
-                        () async {
+                        const SpotLogo(size: 28, mono: true),
+                        'Paramètres',
+                        () {
                           Navigator.pop(ctx);
-                          await _toggleRecording();
+                          _openSettings();
                         },
-                        color: _recorder.recording ? Colors.red : null,
                       ),
                     ],
                   ),
@@ -1009,29 +1030,25 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _drawerButton(
-    IconData icon,
-    String label,
-    VoidCallback onTap, {
-    Color? color,
-  }) => InkWell(
-    borderRadius: BorderRadius.circular(12),
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: color ?? spotYellow, size: 28),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Colors.white),
+  Widget _drawerButton(Widget icon, String label, VoidCallback onTap) =>
+      InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              icon,
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 12, color: Colors.white),
+              ),
+            ],
           ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 
   ThemeData _darkTheme() => ThemeData(
     brightness: Brightness.dark,
@@ -1107,7 +1124,7 @@ class _MapScreenState extends State<MapScreen> {
               style: TextStyle(color: Colors.white60, fontSize: 13),
             ),
           ),
-          for (final l in allBaseLayers)
+          for (final (i, l) in allBaseLayers.indexed) ...[
             CheckboxListTile(
               dense: true,
               title: Text(l.name),
@@ -1120,6 +1137,38 @@ class _MapScreenState extends State<MapScreen> {
                 }
               }),
             ),
+            // Après le dernier fond d'une famille : ses surcouches.
+            if (overlaysFor(l.id).isNotEmpty &&
+                (i + 1 == allBaseLayers.length ||
+                    overlaysFor(allBaseLayers[i + 1].id) != overlaysFor(l.id)))
+              Padding(
+                padding: const EdgeInsets.only(left: 40),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(left: 16, top: 2),
+                      child: Text(
+                        'Afficher :',
+                        style: TextStyle(color: Colors.white60, fontSize: 13),
+                      ),
+                    ),
+                    for (final o in overlaysFor(l.id))
+                      CheckboxListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        title: Text(o.name),
+                        value: _overlayIds.contains(o.id),
+                        onChanged: (v) => upd(
+                          () => (v ?? false)
+                              ? _overlayIds.add(o.id)
+                              : _overlayIds.remove(o.id),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
           section('Carte pour les couches'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1149,11 +1198,6 @@ class _MapScreenState extends State<MapScreen> {
             subtitle: const Text('Fond en gris pour mieux lire les couches'),
             value: _greyMode,
             onChanged: (v) => upd(() => _greyMode = v ?? true),
-          ),
-          SwitchListTile(
-            title: const Text('Chemins de randonnée (Suisse)'),
-            value: _hiking,
-            onChanged: (v) => upd(() => _hiking = v),
           ),
           section('Téléchargements'),
           ListTile(
@@ -1284,11 +1328,21 @@ class _MapScreenState extends State<MapScreen> {
                   },
                 ),
                 section('Sources'),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text(
+                    'Spot fonctionne avec des flux de données libres. '
+                    'Les modèles les plus précis pour l\'arc alpin sont '
+                    'disponibles. La limitation des modèles gratuits est la '
+                    'durée de la prévision.',
+                    style: TextStyle(color: Colors.white70, height: 1.35),
+                  ),
+                ),
                 ListTile(
                   leading: const Icon(Icons.info_outline),
-                  title: const Text('Sources des données'),
-                  subtitle: const Text(
-                    'Modèles, pas de temps et périodes de chaque flux',
+                  title: const Text(
+                    'Voir tous les modèles disponibles, leur période et '
+                    'leurs pas',
                   ),
                   onTap: () => Navigator.of(ctx).push(
                     MaterialPageRoute<void>(
@@ -1318,28 +1372,34 @@ class _MapScreenState extends State<MapScreen> {
                     Navigator.of(context).maybePop();
                   },
                 ),
-                // Logo PIMO, sur sa carte blanche.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(48, 24, 48, 0),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: ColoredBox(
-                      color: Colors.white,
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Image.asset(
-                          'assets/images/pimo.png',
-                          semanticLabel: 'PIMO',
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   child: Text(
                     'Sources : ${_attribution()}',
                     style: const TextStyle(fontSize: 11, color: Colors.white54),
+                  ),
+                ),
+                // Tout en bas : conception PIMO (logo sans fond).
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                  child: Row(
+                    children: [
+                      const Text(
+                        'Conception :',
+                        style: TextStyle(fontSize: 12, color: Colors.white60),
+                      ),
+                      const SizedBox(width: 8),
+                      Image.asset(
+                        'assets/images/pimo.png',
+                        height: 26,
+                        semanticLabel: 'PIMO',
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Jérôme PETER',
+                        style: TextStyle(fontSize: 12, color: Colors.white),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1738,10 +1798,7 @@ class _MapScreenState extends State<MapScreen> {
                     setState(() => _scrubbing = true);
                   },
                   onChangeEnd: (_) {
-                    _scrubHide?.cancel();
-                    _scrubHide = Timer(const Duration(milliseconds: 1500), () {
-                      if (mounted) setState(() => _scrubbing = false);
-                    });
+                    _keepBanner();
                   },
                 ),
               ),
@@ -1807,7 +1864,13 @@ class _MapScreenState extends State<MapScreen> {
   String _attribution() {
     final base = _viewLayer.attribution;
     final parts = <String>[base];
-    if ((_hiking || _slopes) && !base.contains('swisstopo')) {
+    final ov = overlaysFor(_viewLayer.id)
+        .where((o) => _overlayIds.contains(o.id));
+    if (ov.any((o) => o.id.startsWith('otm'))) {
+      parts.add('Chemins : waymarkedtrails.org');
+    }
+    final swissOv = ov.any((o) => o.id.startsWith('ch'));
+    if ((swissOv || _slopes) && !base.contains('swisstopo')) {
       parts.add('© swisstopo');
     }
     if (_slopes && !base.contains('IGN')) parts.add('© IGN');
@@ -1864,12 +1927,14 @@ class _MapScreenState extends State<MapScreen> {
                   userAgentPackageName: _ua,
                 ),
               ),
-              if (_hiking)
-                TileLayer(
-                  urlTemplate: swissHikingOverlay,
-                  maxNativeZoom: 18,
-                  userAgentPackageName: _ua,
-                ),
+              for (final o in overlaysFor(_viewLayer.id))
+                if (_overlayIds.contains(o.id))
+                  TileLayer(
+                    key: ValueKey(o.id),
+                    urlTemplate: o.urlTemplate,
+                    maxNativeZoom: o.maxNativeZoom,
+                    userAgentPackageName: _ua,
+                  ),
               if (_avalanche) ..._avalancheLayers(),
               // Nébulosité : la carte s'assombrit pour que les nuages
               // ressortent.
@@ -2138,6 +2203,24 @@ class _MapScreenState extends State<MapScreen> {
       daily ? 'EEEE d MMMM' : 'EEEE d MMMM · HH:mm',
       'fr_FR',
     ).format(t);
+    Widget arrow(IconData icon, int step) {
+      final h = _gridHour + step;
+      final ok = h >= 0 && h < g.times.length;
+      return IconButton(
+        visualDensity: VisualDensity.compact,
+        iconSize: 30,
+        color: spotYellow,
+        disabledColor: Colors.white24,
+        onPressed: ok
+            ? () {
+                _setHour(h);
+                _keepBanner();
+              }
+            : null,
+        icon: Icon(icon),
+      );
+    }
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.85),
@@ -2145,17 +2228,34 @@ class _MapScreenState extends State<MapScreen> {
         border: Border.all(color: spotYellow, width: 1.5),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Text(
-          text[0].toUpperCase() + text.substring(1),
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            arrow(Icons.chevron_left, -1),
+            Text(
+              text[0].toUpperCase() + text.substring(1),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            arrow(Icons.chevron_right, 1),
+          ],
         ),
       ),
     );
+  }
+
+  /// Garde la date affichée en haut quelques secondes après le dernier
+  /// geste, le temps d'utiliser les flèches.
+  void _keepBanner() {
+    _scrubHide?.cancel();
+    if (!_scrubbing) setState(() => _scrubbing = true);
+    _scrubHide = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _scrubbing = false);
+    });
   }
 
   /// Gris clair, contraste adouci : le relief reste lisible sous les
