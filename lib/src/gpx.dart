@@ -18,23 +18,16 @@ String _esc(String s) => s
 String buildGpx(String name, List<TrackPoint> points) {
   final b = StringBuffer()
     ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
-    ..writeln(
-      '<gpx version="1.1" creator="Carto Météo GPS" '
-      'xmlns="http://www.topografix.com/GPX/1/1">',
-    )
-    ..writeln(
-      '  <metadata><name>${_esc(name)}</name>'
-      '${points.isEmpty ? '' : '<time>${points.first.time.toUtc().toIso8601String()}</time>'}'
-      '</metadata>',
-    )
+    ..writeln('<gpx version="1.1" creator="Carto Météo GPS" '
+        'xmlns="http://www.topografix.com/GPX/1/1">')
+    ..writeln('  <metadata><name>${_esc(name)}</name>'
+        '${points.isEmpty ? '' : '<time>${points.first.time.toUtc().toIso8601String()}</time>'}'
+        '</metadata>')
     ..writeln('  <trk><name>${_esc(name)}</name><trkseg>');
   for (final p in points) {
-    b.write(
-      '    <trkpt lat="${p.position.latitude.toStringAsFixed(7)}" '
-      'lon="${p.position.longitude.toStringAsFixed(7)}">',
-    );
-    if (p.elevation != null)
-      b.write('<ele>${p.elevation!.toStringAsFixed(1)}</ele>');
+    b.write('    <trkpt lat="${p.position.latitude.toStringAsFixed(7)}" '
+        'lon="${p.position.longitude.toStringAsFixed(7)}">');
+    if (p.elevation != null) b.write('<ele>${p.elevation!.toStringAsFixed(1)}</ele>');
     b.writeln('<time>${p.time.toUtc().toIso8601String()}</time></trkpt>');
   }
   b
@@ -46,9 +39,8 @@ String buildGpx(String name, List<TrackPoint> points) {
 /// Lecture minimale d'un GPX (points de trace uniquement).
 List<TrackPoint> parseGpx(String xml) {
   final re = RegExp(
-    r'<trkpt[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"[^>]*>(.*?)</trkpt>',
-    dotAll: true,
-  );
+      r'<trkpt[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"[^>]*>(.*?)</trkpt>',
+      dotAll: true);
   final eleRe = RegExp(r'<ele>([-\d.]+)</ele>');
   final timeRe = RegExp(r'<time>([^<]+)</time>');
   return [
@@ -65,11 +57,11 @@ List<TrackPoint> parseGpx(String xml) {
 /// Statistiques simples d'une trace.
 class TrackStats {
   TrackStats(List<TrackPoint> pts)
-    : distanceMeters = _distance(pts),
-      duration = pts.length < 2
-          ? Duration.zero
-          : pts.last.time.difference(pts.first.time),
-      ascent = _ascent(pts);
+      : distanceMeters = _distance(pts),
+        duration = pts.length < 2
+            ? Duration.zero
+            : pts.last.time.difference(pts.first.time),
+        ascent = _ascent(pts);
 
   final double distanceMeters;
   final Duration duration;
