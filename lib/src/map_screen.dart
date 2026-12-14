@@ -21,6 +21,7 @@ import 'sources_page.dart';
 import 'spot_brand.dart';
 import 'tracking.dart';
 import 'tracks_screen.dart';
+import 'tutorial.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
@@ -1317,6 +1318,29 @@ class _MapScreenState extends State<MapScreen> {
                     await showEnabledModelsPicker(ctx);
                     setPage(() {});
                   },
+                ),
+                section('Tuto'),
+                ListTile(
+                  leading: const Icon(Icons.play_circle_outline),
+                  title: const Text('Revoir le tuto'),
+                  subtitle: const Text('Toucher l\'écran l\'arrête'),
+                  onTap: () => showTutorial(ctx),
+                ),
+                ValueListenableBuilder<int>(
+                  valueListenable: tutorialAutoPlays,
+                  builder: (_, n, _) => SwitchListTile(
+                    secondary: const Icon(Icons.school_outlined),
+                    title: const Text('Tuto au démarrage'),
+                    subtitle: Text(
+                      tutorialAutoEnabled
+                          ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
+                                'il se désactive'
+                          : 'Désactivé · le réactiver pour '
+                                '$tutorialMaxAutoPlays démarrages',
+                    ),
+                    value: tutorialAutoEnabled,
+                    onChanged: setTutorialAuto,
+                  ),
                 ),
                 section('Traces GPS'),
                 ListTile(
