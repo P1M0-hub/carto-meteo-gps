@@ -15,6 +15,7 @@ import 'italy_slopes.dart';
 import 'layers.dart';
 import 'offline.dart';
 import 'settings.dart';
+import 'slf_relative.dart';
 import 'slf_stations.dart';
 import 'snow.dart';
 import 'sources_page.dart';
@@ -76,6 +77,10 @@ class _MapScreenState extends State<MapScreen> {
   /// Stations de neige SLF sur la couche « Hauteur de neige ».
   bool _slfOn = true;
   List<SlfStation> _slf = const [];
+
+  /// Neige relative en Suisse : carte officielle du SLF (null hors saison).
+  SlfRelativeMap? _slfRel;
+  List<Polygon> _slfRelPolys = const [];
 
   /// Modèle de l'ensoleillement et de la neige fraîche.
   WeatherModel _dailyModel = weatherModels.first;
@@ -349,10 +354,7 @@ class _MapScreenState extends State<MapScreen> {
           southWest: b.southWest,
           northEast: b.northEast,
         ),
-        WeatherField.relativeSnow => await fetchRelativeSnowGrid(
-          southWest: b.southWest,
-          northEast: b.northEast,
-        ),
+        WeatherField.relativeSnow => await _loadRelative(b),
         WeatherField.sunshine || WeatherField.freshSnow => await fetchDailyGrid(
           southWest: b.southWest,
           northEast: b.northEast,
@@ -398,6 +400,72 @@ class _MapScreenState extends State<MapScreen> {
       if (mounted) setState(() => _gridLoading = false);
     }
   }
+
+  /// Neige relative : carte du SLF en Suisse, grille calculée ailleurs.
+  Future<WeatherGrid> _loadRelative(LatLngBounds b) async {
+    SlfRelativeMap? slf;
+    try {
+      slf = await fetchSlfRelative();
+    } catch (_) {
+      slf = null; // SLF injoignable : la grille couvre aussi la Suisse.
+    }
+    if (mounted && !identical(slf, _slfRel)) {
+      setState(() {
+        _slfRel = slf;
+        _slfRelPolys = slf == null ? const [] : _slfPolygons(slf);
+      });
+    }
+    // Vue entièrement en Suisse : rien d'autre à calculer.
+    final corners = [b.southWest, b.northEast, b.northWest, b.southEast];
+    if (slf != null && corners.every(inSwitzerland)) {
+      final t = DateTime.now();
+      return WeatherGrid(
+        field: WeatherField.relativeSnow,
+        model: relativeSnowModel,
+        times: [DateTime(t.year, t.month, t.day)],
+        cells: const [],
+        dLat: 0.05,
+        dLon: 0.05,
+      );
+    }
+    try {
+      return await fetchRelativeSnowGrid(
+        southWest: b.southWest,
+        northEast: b.northEast,
+        skip: slf == null ? null : inSwitzerland,
+      );
+    } on TooManyPoints {
+      if (slf == null) rethrow;
+      // Trop large pour calculer hors de Suisse : la carte du SLF reste.
+      final t = DateTime.now();
+      if (mounted) {
+        Future.microtask(
+          () => setState(
+            () => _gridHint = 'Hors de Suisse : zoomez pour la neige relative.',
+          ),
+        );
+      }
+      return WeatherGrid(
+        field: WeatherField.relativeSnow,
+        model: relativeSnowModel,
+        times: [DateTime(t.year, t.month, t.day)],
+        cells: const [],
+        dLat: 0.05,
+        dLon: 0.05,
+      );
+    }
+  }
+
+  List<Polygon> _slfPolygons(SlfRelativeMap m) => [
+    for (final band in m.bands)
+      for (final poly in band.polygons)
+        if (poly.isNotEmpty && poly.first.length >= 3)
+          Polygon(
+            points: poly.first,
+            holePointsList: poly.length > 1 ? poly.sublist(1) : null,
+            color: band.color,
+          ),
+  ];
 
   /// Image lissée de la grille pour l'heure choisie.
   Future<void> _updateImage(WeatherGrid g, int hour) async {
@@ -1703,7 +1771,10 @@ class _MapScreenState extends State<MapScreen> {
     final model = switch (f) {
       WeatherField.snowDepth =>
         snowSources.firstWhere((s) => s.$1 == snowSource).$2,
-      WeatherField.relativeSnow => 'ECMWF IFS / ERA5-Land (10 ans)',
+      WeatherField.relativeSnow =>
+        _slfRel != null
+            ? 'SLF (Suisse) · ICON / ERA5-Land'
+            : 'ICON / ERA5-Land',
       WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
       _ => selectedModel.value.name,
     };
@@ -1900,6 +1971,9 @@ class _MapScreenState extends State<MapScreen> {
     if (_slopes && !base.contains('IGN')) parts.add('© IGN');
     if (_slopes) parts.add(tinitalyAttribution);
     if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
+    if (_wField == WeatherField.relativeSnow && _slfRel != null) {
+      parts.add(slfRelativeAttribution);
+    }
     if (_wField != null) parts.add('Météo : Open-Meteo.com');
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
@@ -1967,6 +2041,12 @@ class _MapScreenState extends State<MapScreen> {
                   child: SizedBox.expand(
                     child: ColoredBox(color: Color(0x80101820)),
                   ),
+                ),
+              if (_wField == WeatherField.relativeSnow &&
+                  _slfRelPolys.isNotEmpty)
+                Opacity(
+                  opacity: _op('relativeSnow'),
+                  child: PolygonLayer(polygons: _slfRelPolys),
                 ),
               if (_grid != null)
                 ...weatherMapLayers(
