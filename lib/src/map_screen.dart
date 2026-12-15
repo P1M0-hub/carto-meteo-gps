@@ -169,7 +169,8 @@ class _MapScreenState extends State<MapScreen> {
       (m) => m.name == p.getString('mode'),
       orElse: () => SpotMode.neige,
     );
-    final fieldName = p.getString('field_$_m') ?? (_neige ? '' : 'wind');
+    // Premier affichage sans aucun filtre : l'utilisateur choisit ensuite.
+    final fieldName = p.getString('field_$_m') ?? '';
     setState(() {
       _layer = allBaseLayers.firstWhere(
         (l) => l.id == id,
@@ -190,7 +191,7 @@ class _MapScreenState extends State<MapScreen> {
       );
       setSnowSource(p.getString('snowSource') ?? 'auto');
       _slfOn = p.getBool('slfStations') ?? true;
-      _slopes = p.getBool('slopes_$_m') ?? _neige;
+      _slopes = p.getBool('slopes_$_m') ?? false;
       if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
       for (final k in p.getKeys()) {
         if (k.startsWith('opacity_')) {
