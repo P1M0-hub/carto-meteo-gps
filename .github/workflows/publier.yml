@@ -1,7 +1,8 @@
 name: Publier une version
 
 # Deux façons de lancer :
-# - pousser une étiquette annotée « vX.Y.Z » (son message = les nouveautés) ;
+# - créer une étiquette « vX.Y.Z », par exemple avec Releases > Draft a new
+#   release (le texte de la Release = les nouveautés affichées dans l'appli) ;
 # - à la main : onglet Actions > « Publier une version » > Run workflow
 #   (visible une fois ce fichier présent sur la branche main).
 # Construit l'APK signé avec la clé de version et le dépose comme Release
@@ -42,10 +43,22 @@ jobs:
       - name: Préparer les notes de version
         env:
           NOTES_INPUT: ${{ inputs.notes }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
-            git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md
+            # Étiquette créée depuis « Draft a new release » : les notes sont
+            # le texte de cette Release. Sinon, le message de l'étiquette annotée.
+            if gh release view "$GITHUB_REF_NAME" --json body --jq .body > notes.md 2>/dev/null \
+               && [ -s notes.md ] && [ "$(tr -d '[:space:]' < notes.md)" != "" ]; then
+              :
+            else
+              git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+              if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = "tag" ]; then
+                git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md
+              else
+                echo "Nouvelle version de Spot." > notes.md
+              fi
+            fi
           else
             printf '%s\n' "$NOTES_INPUT" > notes.md
           fi
