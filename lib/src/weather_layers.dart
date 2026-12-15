@@ -109,7 +109,32 @@ const Scale relativeSnowScale = [
   (170, Color(0xFF386094)),
 ];
 
+/// Pression au niveau de la mer (hPa) : teinte légère sous les isobares,
+/// bleus pour les basses pressions, orangés pour les hautes.
+const Scale pressureScale = [
+  (980, Color(0xFF5E3C99)),
+  (990, Color(0xFF3F6FB5)),
+  (1000, Color(0xFF6BAED6)),
+  (1008, Color(0xFFC6DBEF)),
+  (1013, Color(0xFFF2F2E6)),
+  (1018, Color(0xFFFDD0A2)),
+  (1025, Color(0xFFFD8D3C)),
+  (1032, Color(0xFFD94801)),
+];
+
+/// Orages : énergie disponible pour la convection (CAPE, J/kg). Rien sous
+/// 300 J/kg ; au-delà de 1500 les orages peuvent être forts.
+const Scale thunderScale = [
+  (300, Color(0xFFFFE45C)),
+  (800, Color(0xFFFFB000)),
+  (1500, Color(0xFFFF6A00)),
+  (2500, Color(0xFFE3001B)),
+  (3500, Color(0xFFB0007A)),
+];
+
 Scale scaleFor(WeatherField f) => switch (f) {
+  WeatherField.pressure => pressureScale,
+  WeatherField.thunder => thunderScale,
   WeatherField.relativeSnow => relativeSnowScale,
   WeatherField.freshSnow => freshSnowScale,
   WeatherField.sunshine => sunshineScale,
@@ -128,6 +153,7 @@ Color? colorFor(WeatherField f, double v) {
     if (v < 12) return null;
   } else if (f != WeatherField.temperature &&
       f != WeatherField.sunshine &&
+      f != WeatherField.pressure &&
       v < s.first.$1) {
     return null;
   }
@@ -221,8 +247,215 @@ List<Widget> weatherMapLayers(
     ];
   }
 
+  if (f == WeatherField.pressure) return [...colors, ..._isobarLayers(g, h)];
+
+  if (f == WeatherField.thunder) {
+    // Éclair là où le modèle prévoit un orage (codes WMO 95 à 99).
+    return [
+      ...colors,
+      MarkerLayer(
+        markers: [
+          for (final c in g.cells)
+            if (c.layers.isNotEmpty &&
+                h < c.layers[0].length &&
+                c.layers[0][h] >= 95)
+              Marker(
+                point: c.center,
+                width: 28,
+                height: 28,
+                child: const Icon(
+                  Icons.bolt,
+                  size: 26,
+                  color: Color(0xFFFFEB3B),
+                  shadows: [Shadow(color: Colors.black, blurRadius: 4)],
+                ),
+              ),
+        ],
+      ),
+    ];
+  }
+
   return [...colors, if (labels) _labelLayer(g, h)];
 }
+
+/// Isobares : lignes d'égale pression tracées par la méthode des carrés
+/// (marching squares) sur la grille affinée 4 fois, une ligne tous les
+/// 2 hPa (4 hPa si l'écart est grand), valeur écrite sur chaque ligne,
+/// et A / D aux maxima et minima de la zone.
+List<Widget> _isobarLayers(WeatherGrid g, int h) {
+  final key = (g, h);
+  final cached = _isobarCache;
+  if (cached != null && cached.$1 == key) return cached.$2;
+  final b = gridBounds(g);
+  final cols = ((b.east - b.west) / g.dLon).round();
+  final rows = ((b.north - b.south) / g.dLat).round();
+  if (cols < 2 || rows < 2) return const [];
+  final v = Float64List(cols * rows)..fillRange(0, cols * rows, double.nan);
+  for (final c in g.cells) {
+    final x = ((c.center.longitude - b.west) / g.dLon - 0.5).round();
+    final y = ((b.north - c.center.latitude) / g.dLat - 0.5).round();
+    if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
+    v[y * cols + x] = h < c.values.length ? c.values[h] : double.nan;
+  }
+  var lo = double.infinity, hi = double.negativeInfinity;
+  for (final x in v) {
+    if (x.isNaN) continue;
+    lo = math.min(lo, x);
+    hi = math.max(hi, x);
+  }
+  if (lo > hi) return const [];
+
+  // Grille affinée (interpolation bilinéaire) pour des lignes plus souples.
+  const k = 4;
+  final fc = (cols - 1) * k + 1, fr = (rows - 1) * k + 1;
+  final f = Float64List(fc * fr);
+  for (var y = 0; y < fr; y++) {
+    final y0 = y ~/ k, ty = (y % k) / k;
+    final y1 = math.min(y0 + 1, rows - 1);
+    for (var x = 0; x < fc; x++) {
+      final x0 = x ~/ k, tx = (x % k) / k;
+      final x1 = math.min(x0 + 1, cols - 1);
+      f[y * fc + x] =
+          v[y0 * cols + x0] * (1 - tx) * (1 - ty) +
+          v[y0 * cols + x1] * tx * (1 - ty) +
+          v[y1 * cols + x0] * (1 - tx) * ty +
+          v[y1 * cols + x1] * tx * ty;
+    }
+  }
+  // Position géographique d'un point de la grille affinée.
+  final lat0 = b.north - g.dLat / 2, lon0 = b.west + g.dLon / 2;
+  LatLng at(double x, double y) =>
+      LatLng(lat0 - y / k * g.dLat, lon0 + x / k * g.dLon);
+
+  final step = hi - lo > 24 ? 4.0 : 2.0;
+  final lines = <Polyline>[];
+  final labels = <Marker>[];
+  for (var lev = (lo / step).ceil() * step; lev <= hi; lev += step) {
+    final segs = <(LatLng, LatLng)>[];
+    for (var y = 0; y < fr - 1; y++) {
+      for (var x = 0; x < fc - 1; x++) {
+        final a = f[y * fc + x], bb = f[y * fc + x + 1];
+        final c = f[(y + 1) * fc + x + 1], d = f[(y + 1) * fc + x];
+        if (a.isNaN || bb.isNaN || c.isNaN || d.isNaN) continue;
+        // Points où la ligne coupe les 4 côtés de la case.
+        final pts = <LatLng>[];
+        void edge(
+          double p,
+          double q,
+          double x1,
+          double y1,
+          double x2,
+          double y2,
+        ) {
+          if ((p < lev) == (q < lev)) return;
+          final t = (lev - p) / (q - p);
+          pts.add(at(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t));
+        }
+
+        edge(a, bb, x + 0.0, y + 0.0, x + 1.0, y + 0.0);
+        edge(bb, c, x + 1.0, y + 0.0, x + 1.0, y + 1.0);
+        edge(d, c, x + 0.0, y + 1.0, x + 1.0, y + 1.0);
+        edge(a, d, x + 0.0, y + 0.0, x + 0.0, y + 1.0);
+        if (pts.length >= 2) segs.add((pts[0], pts[1]));
+        if (pts.length == 4) segs.add((pts[2], pts[3]));
+      }
+    }
+    if (segs.isEmpty) continue;
+    for (final (p, q) in segs) {
+      lines.add(
+        Polyline(
+          points: [p, q],
+          color: const Color(0xDD1A1A1A),
+          strokeWidth: lev % 4 == 0 ? 1.8 : 1.1,
+        ),
+      );
+    }
+    // Valeur écrite au milieu de la ligne.
+    final (p, q) = segs[segs.length ~/ 2];
+    labels.add(
+      Marker(
+        point: LatLng(
+          (p.latitude + q.latitude) / 2,
+          (p.longitude + q.longitude) / 2,
+        ),
+        width: 40,
+        height: 18,
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            color: const Color(0xCCFFFFFF),
+            child: Text(
+              '${lev.round()}',
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.bold,
+                color: Colors.black87,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // A (anticyclone) et D (dépression) : extremums locaux à l'intérieur.
+  for (var y = 1; y < rows - 1; y++) {
+    for (var x = 1; x < cols - 1; x++) {
+      final c = v[y * cols + x];
+      if (c.isNaN) continue;
+      var isMax = true, isMin = true;
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          if (dx == 0 && dy == 0) continue;
+          final n = v[(y + dy) * cols + x + dx];
+          if (n.isNaN) continue;
+          if (n >= c) isMax = false;
+          if (n <= c) isMin = false;
+        }
+      }
+      if (!isMax && !isMin) continue;
+      labels.add(
+        Marker(
+          point: at(x * k + 0.0, y * k + 0.0),
+          width: 44,
+          height: 40,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                isMax ? 'A' : 'D',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: isMax
+                      ? const Color(0xFFD94801)
+                      : const Color(0xFF1F4E9C),
+                  shadows: const [Shadow(color: Colors.white, blurRadius: 4)],
+                ),
+              ),
+              Text(
+                '${c.round()}',
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  shadows: [Shadow(color: Colors.white, blurRadius: 3)],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+  }
+  final out = <Widget>[
+    IgnorePointer(child: PolylineLayer(polylines: lines)),
+    MarkerLayer(markers: labels),
+  ];
+  _isobarCache = (key, out);
+  return out;
+}
+
+((WeatherGrid, int), List<Widget>)? _isobarCache;
 
 Widget _labelLayer(WeatherGrid g, int h) {
   final f = g.field;
@@ -581,6 +814,22 @@ class WeatherLegend extends StatelessWidget {
   Widget build(BuildContext context) {
     if (field == WeatherField.cloudCover) return const CloudLegend();
     final s = scaleFor(field);
+    if (field == WeatherField.thunder) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LegendBar(
+            colors: [for (final (_, c) in s) c],
+            labels: [for (final (v, _) in s) legendNumber(v)],
+            unit: 'J/kg (CAPE)',
+            segment: 30,
+          ),
+          const SizedBox(width: 30),
+          const Icon(Icons.bolt, size: 16, color: Color(0xFFFFC400)),
+          const Text('orage prévu', style: TextStyle(fontSize: 9.5)),
+        ],
+      );
+    }
     return LegendBar(
       colors: [for (final (_, c) in s) c],
       labels: [for (final (v, _) in s) legendNumber(v)],

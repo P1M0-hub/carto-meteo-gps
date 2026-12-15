@@ -110,6 +110,8 @@ class _MapScreenState extends State<MapScreen> {
     'cloudCover' => 1.0,
     'snowDepth' || 'freshSnow' => 0.7,
     'wind' => 0.65,
+    'pressure' => 0.35,
+    'thunder' => 0.6,
     _ => 0.55,
   };
 
@@ -191,7 +193,8 @@ class _MapScreenState extends State<MapScreen> {
       );
       setSnowSource(p.getString('snowSource') ?? 'auto');
       _slfOn = p.getBool('slfStations') ?? true;
-      _slopes = p.getBool('slopes_$_m') ?? false;
+      _slopes =
+          _fluxIds.contains('slopes') && (p.getBool('slopes_$_m') ?? false);
       if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
       for (final k in p.getKeys()) {
         if (k.startsWith('opacity_')) {
@@ -366,6 +369,8 @@ class _MapScreenState extends State<MapScreen> {
           field: f,
           model: _dailyModel,
         ),
+        WeatherField.pressure ||
+        WeatherField.thunder => await _loadSynoptic(b, f),
         _ => await fetchWeatherGrid(
           southWest: b.southWest,
           northEast: b.northEast,
@@ -404,6 +409,35 @@ class _MapScreenState extends State<MapScreen> {
     } finally {
       if (mounted) setState(() => _gridLoading = false);
     }
+  }
+
+  /// Isobares et orages. Les isobares couvrent au moins 8° x 5° autour de
+  /// la vue pour montrer les dépressions et anticyclones. Si le modèle
+  /// choisi ne fournit pas la variable (AROME HD…), on prend le modèle
+  /// automatique.
+  Future<WeatherGrid> _loadSynoptic(LatLngBounds b, WeatherField f) async {
+    var sw = b.southWest, ne = b.northEast;
+    var cols = 10, rows = 8;
+    if (f == WeatherField.pressure) {
+      final c = b.center;
+      final dLon = math.max(8.0, ne.longitude - sw.longitude) / 2;
+      final dLat = math.max(5.0, ne.latitude - sw.latitude) / 2;
+      sw = LatLng(c.latitude - dLat, c.longitude - dLon);
+      ne = LatLng(c.latitude + dLat, c.longitude + dLon);
+      cols = 12;
+      rows = 10;
+    }
+    Future<WeatherGrid> get(WeatherModel? m) => fetchWeatherGrid(
+      southWest: sw,
+      northEast: ne,
+      field: f,
+      model: m,
+      cols: cols,
+      rows: rows,
+    );
+    final g = await get(null);
+    if (g.times.isNotEmpty || g.model.id == weatherModels.first.id) return g;
+    return get(weatherModels.first);
   }
 
   /// Neige relative : carte du SLF en Suisse, grille calculée ailleurs.
@@ -889,6 +923,7 @@ class _MapScreenState extends State<MapScreen> {
   List<String> get _fluxIds => _neige
       ? const [
           'slopes',
+          'wind',
           'temperature',
           'cloudCover',
           'precipitation',
@@ -900,9 +935,10 @@ class _MapScreenState extends State<MapScreen> {
           'webcams',
         ]
       : const [
-          'slopes',
           'temperature',
           'wind',
+          'pressure',
+          'thunder',
           'cloudCover',
           'precipitation',
           'sunshine',
@@ -924,6 +960,8 @@ class _MapScreenState extends State<MapScreen> {
     'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
     'temperature' => ('Température', Icons.thermostat),
     'wind' => ('Vent', Icons.air),
+    'pressure' => ('Isobares', Icons.speed),
+    'thunder' => ('Orages', Icons.thunderstorm_outlined),
     _ => (id, Icons.layers),
   };
 
@@ -1797,7 +1835,8 @@ class _MapScreenState extends State<MapScreen> {
             ? 'SLF (Suisse) · ICON / ERA5-Land'
             : 'ICON / ERA5-Land',
       WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
-      _ => selectedModel.value.name,
+      // Isobares et orages : le modèle automatique a pu prendre le relais.
+      _ => g?.model.name ?? selectedModel.value.name,
     };
     final modelChoices = [for (final m in enabledModels) (m.id, m.name)];
     final (
