@@ -11,7 +11,7 @@ name: Publier une version
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'V*']
   workflow_dispatch:
     inputs:
       notes:
@@ -36,7 +36,7 @@ jobs:
           V=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "Version à publier : $V"
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "${GITHUB_REF_NAME,,}" != "v$V" ]; then
             echo "::error::L'étiquette $GITHUB_REF_NAME ne correspond pas à pubspec.yaml (v$V)."
             exit 1
           fi
