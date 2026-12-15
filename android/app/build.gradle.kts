@@ -1,3 +1,17 @@
+import java.util.Properties
+
+// Clé de signature de version : lue dans android/key.properties (poste local)
+// ou dans les variables d'environnement SPOT_* (GitHub Actions).
+// Sans clé, l'APK est signé avec la clé de debug, comme avant.
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(prop: String, env: String): String? =
+    keyProps.getProperty(prop) ?: System.getenv(env)?.takeIf { it.isNotBlank() }
+val releaseStoreFile = signingValue("storeFile", "SPOT_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "SPOT_KEYSTORE_PASSWORD")
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -29,11 +43,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null && releaseStorePassword != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = keyProps.getProperty("keyAlias") ?: "spot"
+                keyPassword = keyProps.getProperty("keyPassword") ?: releaseStorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }
