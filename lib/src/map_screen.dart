@@ -23,6 +23,7 @@ import 'spot_brand.dart';
 import 'tracking.dart';
 import 'tracks_screen.dart';
 import 'tutorial.dart';
+import 'updates.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
@@ -1443,6 +1444,22 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
+                if (updatesSupported) ...[
+                  section('Mises à jour'),
+                  FutureBuilder<String>(
+                    future: installedVersion(),
+                    builder: (_, snap) => ListTile(
+                      leading: const Icon(Icons.system_update_outlined),
+                      title: const Text('Rechercher une mise à jour'),
+                      subtitle: Text(
+                        snap.hasData
+                            ? 'Version installée : ${snap.data}'
+                            : 'Version installée : …',
+                      ),
+                      onTap: () => checkForUpdateManually(ctx),
+                    ),
+                  ),
+                ],
                 section('Comptes'),
                 ListTile(
                   leading: const Icon(Icons.videocam_outlined),
