@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:ota_update/ota_update.dart';
@@ -152,13 +153,78 @@ Future<void> showUpdateDialog(BuildContext context, SpotUpdate update) async {
       ],
     ),
   );
-  if (go == true && context.mounted) {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _DownloadDialog(update: update),
-    );
+  if (go != true || !context.mounted) return;
+  if (!await ensureInstallPermission(context) || !context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _DownloadDialog(update: update),
+  );
+}
+
+const _installChannel = MethodChannel('spot/install');
+
+Future<bool> _canInstall() async {
+  try {
+    return await _installChannel.invokeMethod<bool>('canInstall') ?? true;
+  } catch (_) {
+    return true; // en cas de doute, Android posera lui-même la question
   }
+}
+
+/// Attend que l'utilisateur revienne dans Spot (après un réglage Android).
+Future<void> _waitForResume() {
+  final done = Completer<void>();
+  late final AppLifecycleListener listener;
+  listener = AppLifecycleListener(
+    onResume: () {
+      listener.dispose();
+      if (!done.isCompleted) done.complete();
+    },
+  );
+  return done.future;
+}
+
+/// Avant la première mise à jour, Android doit autoriser Spot à installer
+/// des applis. On explique pourquoi, puis on ouvre directement le bon réglage.
+Future<bool> ensureInstallPermission(BuildContext context) async {
+  for (var attempt = 0; attempt < 3; attempt++) {
+    if (await _canInstall()) return true;
+    if (!context.mounted) return false;
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.verified_user_outlined),
+        title: Text(
+          attempt == 0
+              ? 'Une autorisation, une seule fois'
+              : 'L\'autorisation n\'est pas encore activée',
+        ),
+        content: const Text(
+          'Pour installer ses mises à jour, Spot a besoin de l\'autorisation '
+          'Android « Installer des applis inconnues ».\n\n'
+          'Touchez « Ouvrir le réglage », activez « Autoriser depuis cette '
+          'source », puis revenez dans Spot avec la flèche retour. '
+          'La mise à jour continuera toute seule.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Plus tard'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ouvrir le réglage'),
+          ),
+        ],
+      ),
+    );
+    if (open != true) return false;
+    final resumed = _waitForResume();
+    await _installChannel.invokeMethod<void>('openInstallSettings');
+    await resumed;
+  }
+  return _canInstall();
 }
 
 /// Télécharge l'APK puis lance l'installation Android. En cas d'échec,

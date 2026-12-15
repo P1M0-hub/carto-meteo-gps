@@ -14,6 +14,7 @@ import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
 import 'offline.dart';
+import 'permissions.dart';
 import 'settings.dart';
 import 'slf_relative.dart';
 import 'slf_stations.dart';
@@ -150,6 +151,8 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    _recorder.explain = (kind) async =>
+        mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
     _loadPrefs();
   }
