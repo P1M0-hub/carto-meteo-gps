@@ -16,6 +16,7 @@ import 'layers.dart';
 import 'offline.dart';
 import 'permissions.dart';
 import 'settings.dart';
+import 'share_spot.dart';
 import 'slf_relative.dart';
 import 'slf_stations.dart';
 import 'snow.dart';
@@ -1380,6 +1381,11 @@ class _MapScreenState extends State<MapScreen> {
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
                   child: SpotSmall(),
+                ),
+                // Tout en haut : partager le lien de téléchargement.
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 18, 16, 0),
+                  child: ShareSpotButton(),
                 ),
                 section('Mode'),
                 Padding(
