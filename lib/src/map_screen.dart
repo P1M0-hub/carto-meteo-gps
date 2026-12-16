@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
@@ -80,7 +81,8 @@ class _MapScreenState extends State<MapScreen> {
   Set<String> _shownLayerIds = {for (final l in allBaseLayers) l.id};
 
   /// Stations de neige SLF sur la couche « Hauteur de neige ».
-  bool _slfOn = true;
+  // Version web : l'API des stations SLF refuse les appels depuis un site.
+  bool _slfOn = !kIsWeb;
   List<SlfStation> _slf = const [];
 
   /// Neige relative en Suisse : carte officielle du SLF (null hors saison).
@@ -202,7 +204,7 @@ class _MapScreenState extends State<MapScreen> {
         orElse: () => weatherModels.first,
       );
       setSnowSource(p.getString('snowSource') ?? 'auto');
-      _slfOn = p.getBool('slfStations') ?? true;
+      _slfOn = !kIsWeb && (p.getBool('slfStations') ?? true);
       _slopes =
           _fluxIds.contains('slopes') && (p.getBool('slopes_$_m') ?? false);
       if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
@@ -215,7 +217,7 @@ class _MapScreenState extends State<MapScreen> {
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
-      _outings = _neige && (p.getBool('outings') ?? false);
+      _outings = !kIsWeb && _neige && (p.getBool('outings') ?? false);
       _usage = {
         for (final k in p.getKeys())
           if (k.startsWith('use_${_m}_'))
@@ -1068,8 +1070,16 @@ class _MapScreenState extends State<MapScreen> {
 
   // ------------------------------------------------------------------ Flux
 
-  /// Couches proposées dans le volet, dans un ordre fixe.
-  List<String> get _fluxIds => _neige
+  /// Couches proposées dans le volet, dans un ordre fixe. Version web : pas de
+  /// sorties (Camptocamp et Skitour refusent les appels depuis un site).
+  List<String> get _fluxIds => kIsWeb
+      ? [
+          for (final id in _fluxIdsAll)
+            if (id != 'outings') id,
+        ]
+      : _fluxIdsAll;
+
+  List<String> get _fluxIdsAll => _neige
       ? const [
           'slopes',
           'wind',
@@ -1466,30 +1476,34 @@ class _MapScreenState extends State<MapScreen> {
             value: _greyMode,
             onChanged: (v) => upd(() => _greyMode = v ?? true),
           ),
-          section('Téléchargements'),
-          ListTile(
-            leading: const Icon(Icons.download_for_offline_outlined),
-            title: const Text('Télécharger la zone affichée'),
-            subtitle: Text(
-              'Fond « ${_layer.name} », utilisable sans réseau. '
-              'Les zones déjà téléchargées sont listées et supprimables.',
-            ),
-            onTap: () => download(_layer.id),
-          ),
-          if (_layerBaseId != 'same' && _layerBaseId != _layer.id)
+          // Version web : pas de stockage de fichiers, donc pas de cartes
+          // hors ligne (le navigateur garde déjà un cache des tuiles vues).
+          if (!kIsWeb) ...[
+            section('Téléchargements'),
             ListTile(
-              leading: const Icon(Icons.layers_outlined),
-              title: const Text('Télécharger la carte des couches'),
+              leading: const Icon(Icons.download_for_offline_outlined),
+              title: const Text('Télécharger la zone affichée'),
               subtitle: Text(
-                allBaseLayers
-                    .firstWhere(
-                      (l) => l.id == _layerBaseId,
-                      orElse: () => _layer,
-                    )
-                    .name,
+                'Fond « ${_layer.name} », utilisable sans réseau. '
+                'Les zones déjà téléchargées sont listées et supprimables.',
               ),
-              onTap: () => download(_layerBaseId),
+              onTap: () => download(_layer.id),
             ),
+            if (_layerBaseId != 'same' && _layerBaseId != _layer.id)
+              ListTile(
+                leading: const Icon(Icons.layers_outlined),
+                title: const Text('Télécharger la carte des couches'),
+                subtitle: Text(
+                  allBaseLayers
+                      .firstWhere(
+                        (l) => l.id == _layerBaseId,
+                        orElse: () => _layer,
+                      )
+                      .name,
+                ),
+                onTap: () => download(_layerBaseId),
+              ),
+          ],
         ],
       ),
     );
@@ -1731,13 +1745,24 @@ class _MapScreenState extends State<MapScreen> {
           content: Text(
             f == null
                 ? 'Aucun point enregistré.'
-                : 'Trace enregistrée : ${f.uri.pathSegments.last}',
+                : 'Trace enregistrée : ${f.name}',
           ),
         ),
       );
     } else {
       await _recorder.start();
       if (_recorder.recording) setState(() => _follow = true);
+      if (kIsWeb && _recorder.recording && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 8),
+            content: Text(
+              'Version web : gardez la page ouverte et l\'écran allumé, '
+              'sinon le navigateur arrête le GPS.',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -2072,7 +2097,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ],
             ),
-          if (f == WeatherField.snowDepth)
+          if (f == WeatherField.snowDepth && !kIsWeb)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: FilterChip(

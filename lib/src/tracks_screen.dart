@@ -1,12 +1,10 @@
-import 'dart:io';
-
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'gpx.dart';
+import 'track_store.dart';
 import 'map_screen.dart' show formatDuration;
-import 'tracking.dart';
 
 /// Liste des traces GPX enregistrées : afficher, partager, supprimer.
 class TracksScreen extends StatefulWidget {
@@ -18,7 +16,7 @@ class TracksScreen extends StatefulWidget {
 
 class _TrackEntry {
   _TrackEntry(this.file, this.points) : stats = TrackStats(points);
-  final File file;
+  final StoredTrack file;
   final List<TrackPoint> points;
   final TrackStats stats;
 }
@@ -28,39 +26,44 @@ class _TracksScreenState extends State<TracksScreen> {
   String? _dir;
 
   Future<List<_TrackEntry>> _load() async {
-    _dir = (await TrackRecorder.tracksDirectory()).path;
-    final files = await TrackRecorder.listTracks();
-    return [
-      for (final f in files) _TrackEntry(f, parseGpx(await f.readAsString())),
-    ];
+    _dir = await tracksLocation();
+    final files = await listTracks();
+    return [for (final f in files) _TrackEntry(f, parseGpx(await f.read()))];
   }
 
   void _reload() => setState(() => _future = _load());
 
-  Future<void> _share(File f) async {
+  Future<void> _share(StoredTrack f) async {
     try {
-      await SharePlus.instance.share(ShareParams(
-          files: [XFile(f.path, mimeType: 'application/gpx+xml')],
-          subject: f.uri.pathSegments.last));
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [await f.toXFile()],
+          fileNameOverrides: [f.name],
+          subject: f.name,
+        ),
+      );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Partage indisponible ici. Fichier : ${f.path}')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Partage indisponible ici (${f.name}).')),
+      );
     }
   }
 
-  Future<void> _delete(File f) async {
+  Future<void> _delete(StoredTrack f) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Supprimer cette trace ?'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Annuler')),
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Annuler'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Supprimer')),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Supprimer'),
+          ),
         ],
       ),
     );
@@ -84,43 +87,57 @@ class _TracksScreenState extends State<TracksScreen> {
                 : const Center(child: CircularProgressIndicator());
           }
           final items = snap.data!;
-          return Column(children: [
-            if (_dir != null)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: SelectableText('Dossier : $_dir',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ),
-            if (items.isEmpty)
-              const Expanded(
-                  child: Center(child: Text('Aucune trace pour l\'instant.'))),
-            Expanded(
-              child: ListView(children: [
-                for (final e in items)
-                  ListTile(
-                    leading: const Icon(Icons.route),
-                    title: Text(e.points.isEmpty
-                        ? e.file.uri.pathSegments.last
-                        : df.format(e.points.first.time.toLocal())),
-                    subtitle: Text(
-                        '${(e.stats.distanceMeters / 1000).toStringAsFixed(2)} km · '
-                        '${formatDuration(e.stats.duration)} · '
-                        '+${e.stats.ascent.round()} m · ${e.points.length} pts'),
-                    onTap: () => Navigator.pop(context, e.points),
-                    trailing: PopupMenuButton<String>(
-                      onSelected: (v) =>
-                          v == 'share' ? _share(e.file) : _delete(e.file),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                            value: 'share', child: Text('Partager le GPX')),
-                        PopupMenuItem(
-                            value: 'delete', child: Text('Supprimer')),
-                      ],
-                    ),
+          return Column(
+            children: [
+              if (_dir != null)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SelectableText(
+                    _dir!,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-              ]),
-            ),
-          ]);
+                ),
+              if (items.isEmpty)
+                const Expanded(
+                  child: Center(child: Text('Aucune trace pour l\'instant.')),
+                ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    for (final e in items)
+                      ListTile(
+                        leading: const Icon(Icons.route),
+                        title: Text(
+                          e.points.isEmpty
+                              ? e.file.name
+                              : df.format(e.points.first.time.toLocal()),
+                        ),
+                        subtitle: Text(
+                          '${(e.stats.distanceMeters / 1000).toStringAsFixed(2)} km · '
+                          '${formatDuration(e.stats.duration)} · '
+                          '+${e.stats.ascent.round()} m · ${e.points.length} pts',
+                        ),
+                        onTap: () => Navigator.pop(context, e.points),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (v) =>
+                              v == 'share' ? _share(e.file) : _delete(e.file),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'share',
+                              child: Text('Partager le GPX'),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Supprimer'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
         },
       ),
     );

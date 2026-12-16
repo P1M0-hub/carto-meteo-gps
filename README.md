@@ -32,6 +32,19 @@ Fonctions communes :
 - **Android** : sur le téléphone, ouvrir cette page, télécharger `carto-meteo-gps.apk`, l'ouvrir, autoriser « installer des applis inconnues » pour le navigateur, puis Installer. Une nouvelle version s'installe par-dessus l'ancienne.
 - **Windows** : télécharger `carto-meteo-gps-windows.zip`, décompresser, lancer `carto_meteo_gps.exe`.
 
+## Version web (iPhone, Windows, Mac)
+
+Spot s'ouvre aussi dans un navigateur, sans rien installer : https://p1m0-hub.github.io/spot-versions/
+Elle est mise à jour en même temps que l'APK, par le workflow « Publier une version ».
+
+Ce qui change par rapport à l'appli Android :
+- les traces sont gardées dans le navigateur de l'appareil (les partager en GPX pour les conserver) ; l'enregistrement s'arrête si la page est fermée ou l'écran éteint ;
+- pas de cartes hors ligne ni de mises à jour dans l'appli (le site est toujours à jour) ;
+- pas de sorties ski de rando ni de stations SLF : Camptocamp, Skitour et l'API des stations SLF refusent les appels depuis un site web ;
+- pas de clé Windy ni Skitour intégrées (elles seraient lisibles par tous) : pour les webcams, chacun saisit sa clé Windy dans Paramètres > Comptes.
+
+**Sur votre propre hébergement** : télécharger `spot-web.zip` dans la Release de la version (dépôt spot-versions), le décompresser tel quel dans un dossier du site, à la racine ou dans un sous-dossier (par exemple `https://exemple.fr/spot/`). Rien à régler : les chemins sont relatifs. Le site doit être en **HTTPS**, sinon le navigateur refuse le GPS.
+
 ## Installer et lancer (pour développer)
 
 1. Installer Flutter : https://docs.flutter.dev/get-started/install (version 3.50 ou plus récente). Pour Android, installer aussi Android Studio.

@@ -9,6 +9,9 @@ import 'spot_brand.dart';
 const spotDownloadUrl =
     'https://github.com/P1M0-hub/spot-versions/releases/latest/download/spot.apk';
 
+/// Version web (iPhone, Windows, Mac…), publiée sur GitHub Pages.
+const spotWebUrl = 'https://p1m0-hub.github.io/spot-versions/';
+
 /// Ouvre le partage Android (mail, copie, WhatsApp…) avec le lien de Spot.
 Future<void> shareSpot(BuildContext context) async {
   final box = context.findRenderObject() as RenderBox?;
@@ -17,7 +20,8 @@ Future<void> shareSpot(BuildContext context) async {
       subject: 'Spot',
       text:
           'Spot : cartes, météo, neige et vent en montagne.\n'
-          'Télécharger l\'appli Android : $spotDownloadUrl',
+          'Télécharger l\'appli Android : $spotDownloadUrl\n'
+          'Ou l\'ouvrir dans le navigateur (iPhone, ordinateur) : $spotWebUrl',
       sharePositionOrigin: box == null
           ? null
           : box.localToGlobal(Offset.zero) & box.size,

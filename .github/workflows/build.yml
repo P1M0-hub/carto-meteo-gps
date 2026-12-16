@@ -72,8 +72,31 @@ jobs:
           name: carto-meteo-gps-windows
           path: carto-meteo-gps-windows.zip
 
+  # Version web (navigateur : iPhone, Windows, Mac…). Construite ici pour
+  # vérifier qu'elle compile ; elle n'est mise en ligne que par « Publier une
+  # version ». Jamais de clés Windy ni Skitour : elles seraient lisibles par tous.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release --no-web-resources-cdn
+      # Chemins relatifs : le dossier marche à la racine d'un site comme dans
+      # un sous-dossier (https://exemple.fr/spot/).
+      - run: |
+          sed -i 's#<base href="/">#<base href="./">#' build/web/index.html
+          cd build/web && zip -qr "$GITHUB_WORKSPACE/spot-web.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spot-web
+          path: spot-web.zip
+
   release:
-    needs: [android, windows]
+    needs: [android, windows, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -90,6 +113,8 @@ jobs:
             Version de test construite automatiquement.
             - Android : télécharger carto-meteo-gps.apk sur le téléphone puis l'ouvrir.
             - Windows : décompresser carto-meteo-gps-windows.zip puis lancer carto_meteo_gps.exe.
+            - Web : spot-web.zip, à décompresser sur un hébergement en HTTPS.
           files: |
             carto-meteo-gps.apk
             carto-meteo-gps-windows.zip
+            spot-web.zip
