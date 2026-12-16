@@ -96,9 +96,10 @@ jobs:
           fi
           echo "$SPOT_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/spot-release.jks"
           echo "SPOT_KEYSTORE_PATH=$RUNNER_TEMP/spot-release.jks" >> "$GITHUB_ENV"
-      - run: flutter build apk --release --dart-define=WINDY_KEY="$WINDY_KEY"
+      - run: flutter build apk --release --dart-define=WINDY_KEY="$WINDY_KEY" --dart-define=SKITOUR_KEY="$SKITOUR_KEY"
         env:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
+          SKITOUR_KEY: ${{ secrets.SKITOUR_API_KEY }}
           SPOT_KEYSTORE_PASSWORD: ${{ secrets.SPOT_KEYSTORE_PASSWORD }}
       - name: Vérifier la signature (clé de version)
         run: |

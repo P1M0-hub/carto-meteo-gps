@@ -21,6 +21,10 @@ const _api = 'https://api.camptocamp.org';
 /// Camptocamp demande un User-Agent propre à l'application.
 const outingsUserAgent = 'Spot/2 (appli Android carto-meteo-gps)';
 
+/// Clé de l'API Skitour (traces), fournie au build par le secret du dépôt
+/// SKITOUR_API_KEY (--dart-define=SKITOUR_KEY=...), jamais dans le code.
+const skitourKey = String.fromEnvironment('SKITOUR_KEY');
+
 /// Nombre de jours de sorties affichés (aujourd'hui compris).
 const outingsDays = 7;
 
