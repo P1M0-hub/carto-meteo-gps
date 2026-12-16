@@ -777,6 +777,7 @@ Future<List<double>> _snowNow(List<LatLng> pts) async {
 Future<List<double>> _snowNormal(List<LatLng> pts, DateTime day) async {
   final sums = List<double>.filled(pts.length, 0);
   final counts = List<int>.filled(pts.length, 0);
+  Object? firstError;
   final years = await Future.wait([
     for (final y in relativeSnowYears)
       () async {
@@ -800,13 +801,17 @@ Future<List<double>> _snowNormal(List<LatLng> pts, DateTime day) async {
             source: 'Open-Meteo (archives)',
           );
           return j is List ? j : [j];
-        } catch (_) {
+        } catch (e) {
+          firstError ??= e;
           return null;
         }
       }(),
   ]);
   if (years.every((y) => y == null)) {
-    throw Exception('Archives Open-Meteo indisponibles.');
+    // On donne la vraie raison (souvent : quota gratuit d'Open-Meteo atteint,
+    // chaque point × 10 hivers compte comme une demande).
+    final why = '$firstError'.replaceFirst('Exception: ', '');
+    throw Exception('Archives Open-Meteo indisponibles ($why).');
   }
   for (final list in years) {
     if (list == null) continue;
