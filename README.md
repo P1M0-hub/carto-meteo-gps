@@ -40,10 +40,19 @@ Elle est mise à jour en même temps que l'APK, par le workflow « Publier une v
 Ce qui change par rapport à l'appli Android :
 - les traces sont gardées dans le navigateur de l'appareil (les partager en GPX pour les conserver) ; l'enregistrement s'arrête si la page est fermée ou l'écran éteint ;
 - pas de cartes hors ligne ni de mises à jour dans l'appli (le site est toujours à jour) ;
-- pas de sorties ski de rando ni de stations SLF : Camptocamp, Skitour et l'API des stations SLF refusent les appels depuis un site web ;
-- pas de clé Windy ni Skitour intégrées (elles seraient lisibles par tous) : pour les webcams, chacun saisit sa clé Windy dans Paramètres > Comptes.
+- sur GitHub Pages, pas de sorties ski de rando ni de stations SLF : Camptocamp, Skitour et l'API des stations SLF refusent les appels depuis un site web (voir « Avec le serveur PHP » ci-dessous) ;
+- pas de clé Windy ni Skitour intégrées (elles seraient lisibles par tous) : pour les webcams, chacun saisit sa clé Windy dans Paramètres > Comptes, sauf avec le serveur PHP.
 
 **Sur votre propre hébergement** : télécharger `spot-web.zip` dans la Release de la version (dépôt spot-versions), le décompresser tel quel dans un dossier du site, à la racine ou dans un sous-dossier (par exemple `https://exemple.fr/spot/`). Rien à régler : les chemins sont relatifs. Le site doit être en **HTTPS**, sinon le navigateur refuse le GPS.
+
+### Avec le serveur PHP (webcams, sorties, stations de neige)
+
+`spot-web-serveur.zip` (même Release) contient le site et un petit serveur PHP dans `api/` (code dans `server/`). Il relaie Camptocamp, Skitour, Windy et les stations SLF, garde les clés Skitour et Windy dans `api/config.php` (jamais envoyées au navigateur) et met les réponses en cache : SQLite par défaut (aucune base à créer), MySQL en option, fichiers en dernier recours. Le cache ménage le quota Skitour (1000 appels/jour, garde-fou réglable) et, si une source tombe en panne, sert la dernière réponse connue.
+
+- Prérequis : hébergement HTTPS avec PHP 8.1 ou plus (offre mutualisée OVH, o2switch… suffisante).
+- Installation : voir `INSTALLER.txt` dans le zip (copier `config.exemple.php` en `config.php`, y coller les clés, tout envoyer par FTP, ouvrir `…/api/` pour vérifier).
+- La version web cherche le serveur à `api/index.php` à côté d'elle. Sans réponse (GitHub Pages), elle reste comme avant. Pour un serveur ailleurs : `--dart-define=SPOT_API=https://…/api/index.php` et l'adresse du site dans `allowed_origins` de `config.php`.
+- Ce n'est pas un relais ouvert : seuls les points d'accès utiles à Spot, avec leurs paramètres, sont transmis.
 
 ## Installer et lancer (pour développer)
 

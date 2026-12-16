@@ -1,0 +1,40 @@
+SPOT — VERSION WEB AVEC SERVEUR (webcams, sorties ski de rando, stations de neige)
+=================================================================================
+
+Il faut un hébergement web en HTTPS avec PHP 8.1 ou plus récent (OVH, o2switch,
+Infomaniak, Ionos… les offres mutualisées conviennent). Aucune base de données à
+créer : le cache se range tout seul dans un petit fichier SQLite.
+
+1. Décompresser ce zip sur votre ordinateur.
+
+2. Dans le dossier « api », copier « config.exemple.php » et nommer la copie
+   « config.php ». L'ouvrir avec un éditeur de texte (Bloc-notes, TextEdit) et
+   coller entre les apostrophes :
+     - la clé Skitour   →  'skitour_key' => 'VOTRE-CLÉ',
+     - la clé Windy     →  'windy_key'   => 'VOTRE-CLÉ',
+   Enregistrer. (Sans clé : les sorties Camptocamp et les stations de neige
+   marchent quand même ; il manque alors les traces Skitour et les webcams.)
+
+3. Envoyer TOUT le contenu du dossier sur l'hébergement avec FileZilla (ou le
+   gestionnaire de fichiers de l'hébergeur), par exemple dans un dossier
+   « spot » : on obtient https://votre-site.fr/spot/
+   Bien envoyer aussi les fichiers cachés « .htaccess » (FileZilla : menu
+   Serveur > Forcer l'affichage des fichiers cachés).
+
+4. Vérifier : ouvrir https://votre-site.fr/spot/api/ dans le navigateur. Une
+   page « Spot. serveur » s'affiche avec des coches vertes. Cliquer sur
+   « Tester les sources » : Camptocamp, SLF, Skitour et Windy doivent répondre.
+
+5. Ouvrir https://votre-site.fr/spot/ : dans le volet du point jaune (mode
+   Neige), « Sorties ski de rando » et « Webcams » sont disponibles sans rien
+   saisir, et la hauteur de neige affiche les stations SLF.
+
+Mise à jour : envoyer les nouveaux fichiers par-dessus. Le fichier config.php
+n'est pas dans le zip, il n'est donc jamais écrasé.
+
+Base MySQL plutôt que SQLite (facultatif) : créer une base chez l'hébergeur puis
+remplir 'db_dsn', 'db_user' et 'db_password' dans config.php (exemple dans le
+fichier). La table se crée toute seule.
+
+En cas de souci : la page https://votre-site.fr/spot/api/ indique ce qui manque
+(version de PHP, dossier api/data non modifiable, clé refusée…).

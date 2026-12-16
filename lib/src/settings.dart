@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'spot_server.dart';
+
 /// Les deux modes de Spot, choisis sur l'écran d'accueil.
 enum SpotMode {
   neige('Neige'),
@@ -18,6 +20,10 @@ final windyKey = ValueNotifier<String>('');
 /// Jamais dans la version web : la clé y serait lisible par tous. Chacun y
 /// saisit alors sa propre clé dans Paramètres > Comptes.
 const _builtInWindyKey = kIsWeb ? '' : String.fromEnvironment('WINDY_KEY');
+
+/// Vrai s'il faut une clé pour voir les webcams : aucune saisie ni intégrée,
+/// et pas de serveur Spot qui ait la sienne.
+bool get windyKeyNeeded => windyKey.value.isEmpty && !serverHas('webcams');
 
 Future<void> loadSettings() async {
   final p = await SharedPreferences.getInstance();

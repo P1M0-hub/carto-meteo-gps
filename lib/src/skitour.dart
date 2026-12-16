@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import 'spot_server.dart';
+
 /// Sorties et traces GPS de Skitour (https://skitour.fr/api).
 ///
 /// L'API demande une clé par application (en-tête « cle »), limitée à
@@ -259,7 +261,9 @@ class SkitourApi {
   final http.Client _client;
   final DateTime Function() _now;
 
-  bool get enabled => key.isNotEmpty;
+  /// Sans clé (version web), les appels passent par le serveur Spot s'il
+  /// a la sienne.
+  bool get enabled => key.isNotEmpty || serverHas('skitour');
 
   List<SkitourOuting>? _feed;
   int _feedDays = 0;
@@ -268,10 +272,13 @@ class SkitourApi {
   final _details = <String, SkitourOuting>{};
 
   Future<dynamic> _get(String path, [Map<String, String>? q]) async {
+    final viaServer = key.isEmpty;
     final res = await _client
         .get(
-          Uri.parse('$_base/api$path').replace(queryParameters: q),
-          headers: {'cle': key},
+          viaServer
+              ? serverUri('skitour', {'path': path, ...?q})
+              : Uri.parse('$_base/api$path').replace(queryParameters: q),
+          headers: viaServer ? null : {'cle': key},
         )
         .timeout(const Duration(seconds: 25));
     if (res.statusCode != 200) {

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'spot_server.dart';
 import 'weather.dart';
 
 /// Données du mode Neige : risque d'avalanche (EAWS), webcams (Windy),
@@ -335,19 +336,24 @@ Future<List<Webcam>> fetchWebcams({
   required LatLng northEast,
   required String apiKey,
 }) async {
-  if (apiKey.isEmpty) throw WindyKeyMissing();
+  // Sans clé personnelle : via le serveur Spot (version web), qui a la sienne.
+  final viaServer = apiKey.isEmpty && serverHas('webcams');
+  if (apiKey.isEmpty && !viaServer) throw WindyKeyMissing();
   String f(double v) => v.toStringAsFixed(4);
-  final uri = Uri.https('api.windy.com', '/webcams/api/v3/webcams', {
-    'bbox':
-        '${f(northEast.latitude)},${f(northEast.longitude)},'
-        '${f(southWest.latitude)},${f(southWest.longitude)}',
-    'limit': '50',
-    'include': 'images,location',
-    'lang': 'fr',
-  });
+  final bbox =
+      '${f(northEast.latitude)},${f(northEast.longitude)},'
+      '${f(southWest.latitude)},${f(southWest.longitude)}';
+  final uri = viaServer
+      ? serverUri('windy', {'bbox': bbox})
+      : Uri.https('api.windy.com', '/webcams/api/v3/webcams', {
+          'bbox': bbox,
+          'limit': '50',
+          'include': 'images,location',
+          'lang': 'fr',
+        });
   final j = await _getJson(
     uri,
-    headers: {'x-windy-api-key': apiKey},
+    headers: viaServer ? null : {'x-windy-api-key': apiKey},
     source: 'Windy',
   );
   final list = j is List ? j : ((j as Map)['webcams'] as List? ?? const []);
