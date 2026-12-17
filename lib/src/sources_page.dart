@@ -37,10 +37,18 @@ class SourcesPage extends StatelessWidget {
       'grille de 1,1 km',
     ],
     [
-      'Neige relative',
-      'Aujourd\'hui : ECMWF IFS ; normale : ERA5-Land, moyenne sur 10 ans',
-      'ECMWF / Copernicus',
-      'environ 9 km',
+      'Neige relative (Suisse)',
+      'Carte officielle du SLF : modèle de neige recalé sur ~440 stations, '
+          'comparé à la moyenne 1991–2020 du même jour',
+      'SLF (CC BY 4.0)',
+      'grille de 1 km',
+    ],
+    [
+      'Neige relative (ailleurs)',
+      'Aujourd\'hui : ICON-CH2 ou ICON-D2 ; normale : ERA5-Land, '
+          '10 hivers de 1991 à 2020 ; rien sous 10 cm de normale',
+      'MétéoSuisse, DWD / Copernicus',
+      'un point tous les ~5 km',
     ],
     [
       'Risque d\'avalanche',
@@ -68,7 +76,7 @@ class SourcesPage extends StatelessWidget {
       'hier, aujourd\'hui, demain',
     ],
     ['Hauteur de neige', '1 h', 'environ 2 jours'],
-    ['Neige relative', '24 h', 'aujourd\'hui'],
+    ['Neige relative', '1 h (SLF : 1 fois par jour)', 'aujourd\'hui'],
     [
       'Neige fraîche',
       '24 h (cumul du jour)',
@@ -113,7 +121,7 @@ class SourcesPage extends StatelessWidget {
           _table(_pas, const [1.6, 1.2, 1.2]),
           note(
             'Les couches se rechargent quand on déplace ou ouvre la carte. '
-            'La hauteur de neige est gardée 1 h, la neige relative 1 jour. '
+            'La hauteur de neige est gardée 1 h, la neige relative 1 h (ses normales restent sur le téléphone). '
             'Les modèles sont recalculés plusieurs fois par jour par leurs '
             'organismes, le bulletin d\'avalanche une fois par jour.',
           ),

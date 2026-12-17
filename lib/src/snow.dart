@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'weather.dart';
 
@@ -652,47 +653,98 @@ Future<WeatherGrid> fetchDailyGrid({
 }
 
 // ---------------------------------------------------------------------------
-// Hauteur de neige relative : hauteur du jour comparée à la moyenne des
-// 10 dernières années à la même date.
+// Hauteur de neige relative : hauteur du jour comparée à la normale du même
+// jour, comme la carte du SLF.
 //
-// - Hauteur du jour : ECMWF IFS (9 km), à défaut le meilleur modèle
-//   d'Open-Meteo.
-// - Moyenne : réanalyse ERA5-Land (9 km), même date, à midi, sur 10 ans
-//   (archive Open-Meteo). Les deux sources ont une maille proche : leurs
-//   altitudes de terrain se ressemblent, la comparaison reste cohérente.
+// - En Suisse : carte officielle du SLF (voir slf_relative.dart).
+// - Ailleurs, même principe avec ce qui est ouvert :
+//   - hauteur du jour : ICON-CH2 (2 km), à défaut ICON-D2 (2,2 km), à défaut
+//     le meilleur modèle d'Open-Meteo, à l'heure en cours ;
+//   - normale : réanalyse ERA5-Land, à midi, le même jour sur 10 hivers
+//     répartis sur 1991–2020 (la période de référence du SLF) ;
+//   - comme le SLF : pas de couleur où la normale est sous 10 cm, 0 % (rouge)
+//     là où il n'y a plus de neige.
+//   Comparé à la carte SLF sur le Valais le 14/12/2026 : 69 % des cases dans
+//   la bonne classe ou la voisine, contre 41 % avec l'ancienne méthode
+//   (ECMWF IFS 9 km / ERA5-Land 10 dernières années). CERRA (5,5 km) comme
+//   normale donnait 45 % : écarté.
 
-const relativeSnowYears = 10;
-const _relStep = 0.1; // ≈ maille d'ERA5-Land
-const _relMaxPoints = 30;
-const _relSteps = [1, 2, 4, 8, 16, 32];
+/// Hivers de la normale : 1992, 1995, … 2019.
+const relativeSnowYears = [
+  1992,
+  1995,
+  1998,
+  2001,
+  2004,
+  2007,
+  2010,
+  2013,
+  2016,
+  2019,
+];
+const _relStep = 0.05; // un point tous les ~5 km
+const _relMaxPoints = 120;
+const _relSteps = [1, 2, 4, 8, 16];
+const _relNowModels = ['meteoswiss_icon_ch2', 'icon_d2', 'best_match'];
 
 const relativeSnowModel = WeatherModel(
   'relative',
-  'ECMWF IFS / ERA5-Land',
-  'hauteur du jour / moyenne des 10 dernières années',
+  'SLF (Suisse) · ICON / ERA5-Land ailleurs',
+  'hauteur du jour / moyenne 1991–2020 du même jour',
 );
 
-/// Pourcentage de la normale. NaN quand il n'y a de neige ni aujourd'hui ni
-/// d'habitude (rien à dessiner).
+/// Pourcentage de la normale, ou NaN si rien à dessiner : comme le SLF, pas
+/// de valeur quand la normale est sous 10 cm.
 double relativeSnowPercent(double nowM, double normalM) {
   if (nowM.isNaN || normalM.isNaN) return double.nan;
-  // Pas de neige aujourd'hui : pas de couleur (le rouge est réservé aux
-  // petits pourcentages).
-  if (nowM < 0.01) return double.nan;
-  if (normalM < 0.05) return 200;
-  return nowM / normalM * 100;
+  if (normalM < 0.10) return double.nan;
+  return math.max(0, nowM) / normalM * 100;
 }
 
 final _relCache = <String, double>{};
-String? _relCacheDay;
+String? _relCacheHour;
 
-Future<List<double>> _snowNow(List<LatLng> pts, String model) async {
+/// Normales déjà lues, gardées sur le téléphone (elles ne changent pas) :
+/// clé « case|période de 5 jours ».
+Map<String, double>? _normals;
+const _normalsKey = 'relativeSnowNormals';
+
+Future<Map<String, double>> _loadNormals() async {
+  if (_normals != null) return _normals!;
+  final m = <String, double>{};
+  try {
+    final p = await SharedPreferences.getInstance();
+    final j = jsonDecode(p.getString(_normalsKey) ?? '{}');
+    if (j is Map) {
+      for (final e in j.entries) {
+        if (e.value is num) m['${e.key}'] = (e.value as num).toDouble();
+      }
+    }
+  } catch (_) {}
+  return _normals = m;
+}
+
+Future<void> _saveNormals() async {
+  final m = _normals;
+  if (m == null) return;
+  // Garde au plus 20 000 valeurs (~600 Ko) : on oublie les plus anciennes.
+  while (m.length > 20000) {
+    m.remove(m.keys.first);
+  }
+  try {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_normalsKey, jsonEncode(m));
+  } catch (_) {}
+}
+
+/// Hauteur actuelle (m) : pour chaque point, le premier modèle qui répond.
+Future<List<double>> _snowNow(List<LatLng> pts) async {
   final j = await _getJson(
     Uri.https('api.open-meteo.com', '/v1/forecast', {
       'latitude': pts.map((p) => p.latitude.toStringAsFixed(3)).join(','),
       'longitude': pts.map((p) => p.longitude.toStringAsFixed(3)).join(','),
       'hourly': 'snow_depth',
-      'models': model,
+      'models': _relNowModels.join(','),
       'timezone': 'Europe/Paris',
       'forecast_days': '1',
     }),
@@ -703,12 +755,15 @@ Future<List<double>> _snowNow(List<LatLng> pts, String model) async {
   return [
     for (final item in list)
       () {
-        final v = (_hourly(item)['snow_depth'] as List?) ?? const [];
-        // Valeur de l'heure en cours, sinon la plus proche disponible.
-        for (var d = 0; d < 24; d++) {
-          for (final k in [hour - d, hour + d]) {
-            if (k >= 0 && k < v.length && v[k] is num) {
-              return (v[k] as num).toDouble();
+        final h = _hourly(item);
+        for (final m in _relNowModels) {
+          final v = (h['snow_depth_$m'] as List?) ?? const [];
+          // Valeur de l'heure en cours, sinon la plus proche disponible.
+          for (var d = 0; d < 24; d++) {
+            for (final k in [hour - d, hour + d]) {
+              if (k >= 0 && k < v.length && v[k] is num) {
+                return (v[k] as num).toDouble();
+              }
             }
           }
         }
@@ -717,18 +772,16 @@ Future<List<double>> _snowNow(List<LatLng> pts, String model) async {
   ];
 }
 
-/// Moyenne ERA5-Land à midi, à la même date, sur [relativeSnowYears] ans.
+/// Moyenne ERA5-Land à midi, le jour [day] de chacune des
+/// [relativeSnowYears].
 Future<List<double>> _snowNormal(List<LatLng> pts, DateTime day) async {
   final sums = List<double>.filled(pts.length, 0);
   final counts = List<int>.filled(pts.length, 0);
   final years = await Future.wait([
-    for (var y = 1; y <= relativeSnowYears; y++)
+    for (final y in relativeSnowYears)
       () async {
-        final d = DateTime(
-          day.year - y,
-          day.month,
-          day.month == 2 && day.day == 29 ? 28 : day.day,
-        );
+        // Hiver « 1992 » = novembre 1992 à juin 1993.
+        final d = DateTime(day.month >= 7 ? y : y + 1, day.month, day.day);
         try {
           final j = await _getJson(
             Uri.https('archive-api.open-meteo.com', '/v1/archive', {
@@ -767,36 +820,60 @@ Future<List<double>> _snowNormal(List<LatLng> pts, DateTime day) async {
   }
   return [
     for (var n = 0; n < pts.length; n++)
-      counts[n] >= relativeSnowYears ~/ 2 ? sums[n] / counts[n] : double.nan,
+      counts[n] >= relativeSnowYears.length ~/ 2
+          ? sums[n] / counts[n]
+          : double.nan,
   ];
 }
 
+/// Milieu de la période de 5 jours qui contient [d] (les normales changent
+/// peu d'un jour à l'autre : une lecture sert 5 jours).
+DateTime _pentad(DateTime d) {
+  final doy = d.difference(DateTime(d.year)).inDays;
+  final mid = (doy ~/ 5) * 5 + 2;
+  final r = DateTime(2001).add(Duration(days: mid.clamp(0, 364)));
+  return DateTime(2001, r.month, r.day == 29 && r.month == 2 ? 28 : r.day);
+}
+
+/// Grille hors Suisse. [skip] : cases à laisser vides (la Suisse, couverte
+/// par la carte du SLF).
 Future<WeatherGrid> fetchRelativeSnowGrid({
   required LatLng southWest,
   required LatLng northEast,
+  bool Function(LatLng)? skip,
 }) async {
   int? step;
+  final today = DateTime.now();
   for (final k in _relSteps) {
     final s = _relStep * k;
-    final rows =
-        (northEast.latitude / s).floor() - (southWest.latitude / s).floor() + 1;
-    final cols =
-        (northEast.longitude / s).floor() -
-        (southWest.longitude / s).floor() +
-        1;
-    if (rows * cols <= _relMaxPoints) {
+    var n = 0;
+    for (
+      var i = (southWest.latitude / s).floor();
+      i <= (northEast.latitude / s).floor();
+      i++
+    ) {
+      for (
+        var j = (southWest.longitude / s).floor();
+        j <= (northEast.longitude / s).floor();
+        j++
+      ) {
+        if (skip == null || !skip(LatLng((i + 0.5) * s, (j + 0.5) * s))) n++;
+      }
+    }
+    if (n <= _relMaxPoints) {
       step = k;
       break;
     }
   }
   if (step == null) throw TooManyPoints();
   final s = _relStep * step;
-  final today = DateTime.now();
-  final day = _date(today);
-  if (_relCacheDay != day) {
+  // La hauteur du jour est relue toutes les heures.
+  final hourKey = '${_date(today)} ${today.hour}';
+  if (_relCacheHour != hourKey) {
     _relCache.clear();
-    _relCacheDay = day;
+    _relCacheHour = hourKey;
   }
+  final period = _date(_pentad(today)).substring(5);
   final keys = <String>[];
   final centers = <String, LatLng>{};
   for (
@@ -809,27 +886,55 @@ Future<WeatherGrid> fetchRelativeSnowGrid({
       j <= (northEast.longitude / s).floor();
       j++
     ) {
+      final c = LatLng((i + 0.5) * s, (j + 0.5) * s);
+      if (skip != null && skip(c)) continue;
       final key = '$step:$i,$j';
       keys.add(key);
-      centers[key] = LatLng((i + 0.5) * s, (j + 0.5) * s);
+      centers[key] = c;
     }
   }
   final missing = keys.where((k) => !_relCache.containsKey(k)).toList();
   if (missing.isNotEmpty) {
-    final pts = [for (final k in missing) centers[k]!];
-    final results = await Future.wait([
-      _snowNow(pts, 'ecmwf_ifs').catchError((_) => <double>[]),
-      _snowNormal(pts, today),
-    ]);
-    var now = results[0];
-    if (now.length < pts.length || now.every((v) => v.isNaN)) {
-      now = await _snowNow(pts, 'best_match');
+    final normals = await _loadNormals();
+    final needNormal = [
+      for (final k in missing)
+        if (!normals.containsKey('$k|$period')) k,
+    ];
+    const batch = 100;
+    Future<void> fetchNormals() async {
+      for (var b = 0; b < needNormal.length; b += batch) {
+        final part = needNormal.sublist(
+          b,
+          math.min(b + batch, needNormal.length),
+        );
+        final v = await _snowNormal([
+          for (final k in part) centers[k]!,
+        ], _pentad(today));
+        for (var n = 0; n < part.length; n++) {
+          // NaN n'est pas gardé en JSON : -1 = pas de normale.
+          normals['${part[n]}|$period'] = v[n].isNaN ? -1 : v[n];
+        }
+      }
+      if (needNormal.isNotEmpty) await _saveNormals();
     }
-    final normal = results[1];
-    for (var n = 0; n < missing.length; n++) {
-      _relCache[missing[n]] = relativeSnowPercent(
-        n < now.length ? now[n] : double.nan,
-        normal[n],
+
+    final nowValues = <String, double>{};
+    Future<void> fetchNow() async {
+      for (var b = 0; b < missing.length; b += batch) {
+        final part = missing.sublist(b, math.min(b + batch, missing.length));
+        final v = await _snowNow([for (final k in part) centers[k]!]);
+        for (var n = 0; n < part.length; n++) {
+          nowValues[part[n]] = n < v.length ? v[n] : double.nan;
+        }
+      }
+    }
+
+    await Future.wait([fetchNow(), fetchNormals()]);
+    for (final k in missing) {
+      final nm = normals['$k|$period'] ?? double.nan;
+      _relCache[k] = relativeSnowPercent(
+        nowValues[k] ?? double.nan,
+        nm < 0 ? double.nan : nm,
       );
     }
   }
