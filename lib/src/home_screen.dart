@@ -5,6 +5,7 @@ import 'map_screen.dart';
 import 'settings.dart';
 import 'spot_brand.dart';
 import 'tutorial.dart';
+import 'updates.dart';
 
 /// Écran d'accueil de Spot : fond noir et « Spot. » seul. Toucher l'écran
 /// ouvre la carte. Après 4 secondes sur l'accueil, le tuto se lance seul
@@ -22,6 +23,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Nouvelle version publiée ? On le propose une fois par lancement.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => checkForUpdateOnLaunch(context),
+    );
     if (!_tutorialDone && tutorialAutoEnabled) {
       Future<void>.delayed(const Duration(seconds: 4), _autoTutorial);
     }

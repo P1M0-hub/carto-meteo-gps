@@ -14,6 +14,7 @@ import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
 import 'offline.dart';
+import 'permissions.dart';
 import 'settings.dart';
 import 'slf_relative.dart';
 import 'slf_stations.dart';
@@ -23,6 +24,7 @@ import 'spot_brand.dart';
 import 'tracking.dart';
 import 'tracks_screen.dart';
 import 'tutorial.dart';
+import 'updates.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
@@ -149,6 +151,8 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    _recorder.explain = (kind) async =>
+        mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
     _loadPrefs();
   }
@@ -165,7 +169,8 @@ class _MapScreenState extends State<MapScreen> {
       (m) => m.name == p.getString('mode'),
       orElse: () => SpotMode.neige,
     );
-    final fieldName = p.getString('field_$_m') ?? (_neige ? '' : 'wind');
+    // Premier affichage sans aucun filtre : l'utilisateur choisit ensuite.
+    final fieldName = p.getString('field_$_m') ?? '';
     setState(() {
       _layer = allBaseLayers.firstWhere(
         (l) => l.id == id,
@@ -186,7 +191,7 @@ class _MapScreenState extends State<MapScreen> {
       );
       setSnowSource(p.getString('snowSource') ?? 'auto');
       _slfOn = p.getBool('slfStations') ?? true;
-      _slopes = p.getBool('slopes_$_m') ?? _neige;
+      _slopes = p.getBool('slopes_$_m') ?? false;
       if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
       for (final k in p.getKeys()) {
         if (k.startsWith('opacity_')) {
@@ -1443,6 +1448,22 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
+                if (updatesSupported) ...[
+                  section('Mises à jour'),
+                  FutureBuilder<String>(
+                    future: installedVersion(),
+                    builder: (_, snap) => ListTile(
+                      leading: const Icon(Icons.system_update_outlined),
+                      title: const Text('Rechercher une mise à jour'),
+                      subtitle: Text(
+                        snap.hasData
+                            ? 'Version installée : ${snap.data}'
+                            : 'Version installée : …',
+                      ),
+                      onTap: () => checkForUpdateManually(ctx),
+                    ),
+                  ),
+                ],
                 section('Comptes'),
                 ListTile(
                   leading: const Icon(Icons.videocam_outlined),

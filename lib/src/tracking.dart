@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'gpx.dart';
+import 'permissions.dart';
 import 'spot_brand.dart';
 
 /// Gère la position GPS et l'enregistrement des traces.
@@ -22,18 +23,35 @@ class TrackRecorder extends ChangeNotifier {
   StreamSubscription<Position>? _sub;
   String? error;
 
+  /// Explication affichée avant chaque fenêtre d'autorisation Android
+  /// (branchée par l'écran de carte). Renvoie true pour continuer.
+  Future<bool> Function(LocationPrompt kind)? explain;
+
   bool get following => _sub != null;
 
   /// Vérifie que la localisation est active et autorisée.
   Future<bool> ensurePermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
+      if (explain != null) {
+        if (await explain!(LocationPrompt.serviceOff)) {
+          await Geolocator.openLocationSettings();
+        }
+        return false;
+      }
       error = 'La localisation est désactivée sur cet appareil.';
       notifyListeners();
       return false;
     }
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) {
+      if (explain != null && !await explain!(LocationPrompt.ask)) return false;
       perm = await Geolocator.requestPermission();
+    }
+    if (perm == LocationPermission.deniedForever && explain != null) {
+      if (await explain!(LocationPrompt.blocked)) {
+        await Geolocator.openAppSettings();
+      }
+      return false;
     }
     if (perm == LocationPermission.denied ||
         perm == LocationPermission.deniedForever) {

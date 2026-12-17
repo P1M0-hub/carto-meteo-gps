@@ -1,0 +1,120 @@
+name: Publier une version
+
+# Deux façons de lancer :
+# - créer une étiquette « vX.Y.Z », par exemple avec Releases > Draft a new
+#   release (le texte de la Release = les nouveautés affichées dans l'appli) ;
+# - à la main : onglet Actions > « Publier une version » > Run workflow
+#   (visible une fois ce fichier présent sur la branche main).
+# Construit l'APK signé avec la clé de version et le dépose comme Release
+# « vX.Y.Z » (numéro lu dans pubspec.yaml) sur le dépôt public spot-versions.
+# L'appli installée chez les utilisateurs y voit alors la mise à jour.
+
+on:
+  push:
+    tags: ['v*', 'V*']
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Nouveautés, en français (affichées dans l'appli)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASES_REPO: P1M0-hub/spot-versions
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lire le numéro de version
+        id: version
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Version à publier : $V"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "${GITHUB_REF_NAME,,}" != "v$V" ]; then
+            echo "::error::L'étiquette $GITHUB_REF_NAME ne correspond pas à pubspec.yaml (v$V)."
+            exit 1
+          fi
+      - name: Préparer les notes de version
+        env:
+          NOTES_INPUT: ${{ inputs.notes }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            # Étiquette créée depuis « Draft a new release » : les notes sont
+            # le texte de cette Release. Sinon, le message de l'étiquette annotée.
+            if gh release view "$GITHUB_REF_NAME" --json body --jq .body > notes.md 2>/dev/null \
+               && [ -s notes.md ] && [ "$(tr -d '[:space:]' < notes.md)" != "" ]; then
+              :
+            else
+              git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+              if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = "tag" ]; then
+                git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md
+              else
+                echo "Nouvelle version de Spot." > notes.md
+              fi
+            fi
+          else
+            printf '%s\n' "$NOTES_INPUT" > notes.md
+          fi
+          cat notes.md
+      - name: Vérifier que cette version n'est pas déjà publiée
+        env:
+          GH_TOKEN: ${{ secrets.SPOT_RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret SPOT_RELEASES_TOKEN absent."; exit 1
+          fi
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$RELEASES_REPO/releases/tags/v${{ steps.version.outputs.version }}")
+          if [ "$CODE" = "200" ]; then
+            echo "::error::v${{ steps.version.outputs.version }} est déjà publiée : augmenter la version dans pubspec.yaml."
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test
+      - name: Préparer la clé de signature
+        env:
+          SPOT_KEYSTORE_BASE64: ${{ secrets.SPOT_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SPOT_KEYSTORE_BASE64" ]; then
+            echo "::error::Secret SPOT_KEYSTORE_BASE64 absent : publication impossible sans la clé de version."
+            exit 1
+          fi
+          echo "$SPOT_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/spot-release.jks"
+          echo "SPOT_KEYSTORE_PATH=$RUNNER_TEMP/spot-release.jks" >> "$GITHUB_ENV"
+      - run: flutter build apk --release --dart-define=WINDY_KEY="$WINDY_KEY"
+        env:
+          WINDY_KEY: ${{ secrets.WINDY_KEY }}
+          SPOT_KEYSTORE_PASSWORD: ${{ secrets.SPOT_KEYSTORE_PASSWORD }}
+      - name: Vérifier la signature (clé de version)
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          CERTS=$("$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)
+          echo "$CERTS" | grep SHA-256
+          echo "$CERTS" | grep -qi 'd3cf6da24fb6a35fe9a672053de9a632122c52b91afa7cd3fcb9c668edc4cef2' \
+            || { echo "::error::L'APK n'est pas signé avec la clé de version de Spot."; exit 1; }
+          cp build/app/outputs/flutter-apk/app-release.apk spot.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ env.RELEASES_REPO }}
+          token: ${{ secrets.SPOT_RELEASES_TOKEN }}
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: main
+          name: Spot ${{ steps.version.outputs.version }}
+          body_path: notes.md
+          make_latest: true
+          files: spot.apk
