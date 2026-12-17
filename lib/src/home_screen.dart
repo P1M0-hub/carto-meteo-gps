@@ -4,13 +4,39 @@ import 'package:material_ui/material_ui.dart';
 import 'map_screen.dart';
 import 'settings.dart';
 import 'spot_brand.dart';
+import 'tutorial.dart';
 
 /// Écran d'accueil de Spot : fond noir et « Spot. » seul. Toucher l'écran
-/// ouvre la carte.
-class HomeScreen extends StatelessWidget {
+/// ouvre la carte. Après 4 secondes sur l'accueil, le tuto se lance seul
+/// (une fois par lancement de l'app, tant qu'il est activé).
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  static bool _tutorialDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_tutorialDone && tutorialAutoEnabled) {
+      Future<void>.delayed(const Duration(seconds: 4), _autoTutorial);
+    }
+  }
+
+  Future<void> _autoTutorial() async {
+    if (!mounted || _tutorialDone || !tutorialAutoEnabled) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    _tutorialDone = true;
+    await countTutorialAutoPlay();
+    if (mounted) await showTutorial(context);
+  }
+
   void _open(BuildContext context) {
+    _tutorialDone = true;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         pageBuilder: (_, _, _) => const MapScreen(),

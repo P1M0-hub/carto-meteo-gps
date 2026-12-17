@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'src/home_screen.dart';
 import 'src/offline.dart';
 import 'src/settings.dart';
+import 'src/tutorial.dart';
 import 'src/weather.dart';
 
 Future<void> main() async {
@@ -11,6 +12,7 @@ Future<void> main() async {
   await initializeDateFormatting('fr_FR');
   await loadSelectedModel();
   await loadSettings();
+  await loadTutorialSettings();
   await initOffline();
   runApp(const CartoApp());
 }
