@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'geocoding.dart';
 import 'gpx.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
@@ -162,6 +163,9 @@ class _MapScreenState extends State<MapScreen> {
   String? _avaError;
 
   LatLng? _weatherPoint;
+
+  /// Ville cherchée avec la loupe : point bleu, météogramme au toucher.
+  Place? _place;
   List<TrackPoint>? _shownTrack;
   bool _follow = false;
   Timer? _clock;
@@ -351,7 +355,24 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  void _showWeather(LatLng point) {
+  /// Loupe : cherche une ville, la marque d'un point bleu et cadre la carte
+  /// sur 100 km autour d'elle.
+  Future<void> _searchPlace() async {
+    final p = await showPlaceSearch(context);
+    if (p == null || !mounted) return;
+    setState(() => _place = p);
+    const d = Distance();
+    _map.fitCamera(
+      CameraFit.coordinates(
+        coordinates: [
+          for (final bearing in [0.0, 90.0, 180.0, 270.0])
+            d.offset(p.point, 100000, bearing),
+        ],
+      ),
+    );
+  }
+
+  void _showWeather(LatLng point, {String? title}) {
     setState(() => _weatherPoint = point);
     Navigator.of(context)
         .push(
@@ -362,7 +383,7 @@ class _MapScreenState extends State<MapScreen> {
                 FadeTransition(opacity: anim, child: child),
             pageBuilder: (_, _, _) => Theme(
               data: _darkTheme(),
-              child: WeatherPage(point: point),
+              child: WeatherPage(point: point, title: title),
             ),
           ),
         )
@@ -1810,6 +1831,24 @@ class _MapScreenState extends State<MapScreen> {
   /// source ou le modèle utilisé.
   Widget _legendBand(BuildContext context, SpotLayout spot, Size size) {
     final rows = <Widget>[
+      if (_place case final pl?)
+        _bandRow(
+          title: pl.name,
+          source: pl.detail,
+          onClose: () => setState(() => _place = null),
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.show_chart, size: 18),
+            label: const Text(
+              'Toucher le point bleu ouvre le météogramme',
+              style: TextStyle(fontSize: 12),
+            ),
+            onPressed: () => _showWeather(pl.point, title: pl.name),
+          ),
+        ),
       if (_wField != null) _gridRow(),
       if (_avalanche) _avalancheRow(),
       if (_slopes)
@@ -1876,11 +1915,33 @@ class _MapScreenState extends State<MapScreen> {
                 if (i > 0) const Divider(height: 6),
                 rows[i],
               ],
-              Text(
-                _attribution(),
-                style: const TextStyle(fontSize: 9, color: Colors.black54),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.search),
+                    tooltip: 'Chercher une ville',
+                    color: const Color(0xFF1565C0),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    onPressed: _searchPlace,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      _attribution(),
+                      style: const TextStyle(
+                        fontSize: 9,
+                        color: Colors.black54,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2476,6 +2537,59 @@ class _MapScreenState extends State<MapScreen> {
                             border: Border.all(color: Colors.white, width: 3),
                             boxShadow: const [
                               BoxShadow(blurRadius: 4, color: Colors.black26),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (_place case final pl?)
+                      Marker(
+                        point: pl.point,
+                        width: 120,
+                        height: 52,
+                        child: GestureDetector(
+                          onTap: () => _showWeather(pl.point, title: pl.name),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1565C0),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 4,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      blurRadius: 5,
+                                      color: Colors.black38,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  pl.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0D47A1),
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),

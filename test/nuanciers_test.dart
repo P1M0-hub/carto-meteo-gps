@@ -160,7 +160,11 @@ void main() {
           final day = t.hour >= 8 && t.hour < 17;
           final rain =
               1.6 * math.exp(-math.pow((i - 23) / 4, 2)) +
-              0.6 * math.exp(-math.pow((i - 47) / 3, 2));
+              0.6 * math.exp(-math.pow((i - 47) / 3, 2)) +
+              1.4 * math.exp(-math.pow((i - 72) / 5, 2));
+          // Pluie qui tourne à la neige quand l'isotherme descend.
+          final fl = 2400 - 1700 * math.exp(-math.pow((i - 75) / 14, 2));
+          final snowCm = i > 64 ? rain * 0.9 * math.min(1, (i - 64) / 6) : 0.0;
           return HourlyWeather(
             time: t,
             temperature:
@@ -173,8 +177,10 @@ void main() {
             windSpeed: 12 + 8 * math.sin(i / 9) + rnd.nextDouble() * 3,
             windDirection: (200 + 60 * math.sin(i / 20)) % 360,
             windGusts: 25 + 12 * math.sin(i / 9) + rnd.nextDouble() * 6,
-            freezingLevel: 1800,
+            freezingLevel: fl,
             snowDepth: 0.4,
+            snowfall: rain < 0.15 ? 0 : snowCm,
+            fromFallback: i >= 41,
             isDay: day,
             sunshine: day
                 ? math.max(0, 60 - rain * 60 - rnd.nextDouble() * 15)
@@ -221,6 +227,7 @@ void main() {
                   for (var d = 0; d < 5; d++)
                     DateTime(2026, 12, 12 + d, 16, 38 + d ~/ 2),
                 ],
+                fallbackName: 'Automatique',
               ),
             ),
           ),

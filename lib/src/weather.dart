@@ -127,6 +127,8 @@ class HourlyWeather {
     this.isDay,
     this.sunshine = double.nan,
     this.cloudLevels = const [],
+    this.snowfall = double.nan,
+    this.fromFallback = false,
   });
   final DateTime time;
   final double temperature;
@@ -150,8 +152,56 @@ class HourlyWeather {
   /// Nébulosité (%) par niveau d'altitude, dans l'ordre de [cloudLevelsKm].
   final List<double> cloudLevels;
 
+  /// Neige tombée dans l'heure (cm de neige fraîche), si le modèle la donne.
+  final double snowfall;
+
+  /// Heure prise dans la prévision Open-Meteo (« Automatique ») pour
+  /// compléter un modèle plus court que 5 jours.
+  final bool fromFallback;
+
   /// Vrai si le modèle donne au moins la température à cette heure.
   bool get hasData => !temperature.isNaN;
+
+  /// Part des précipitations de l'heure tombée en neige (0 à 1).
+  /// D'après la neige fraîche du modèle (1 cm ≈ 0,7 mm d'eau) ; à défaut,
+  /// d'après le code météo, puis la température.
+  double get snowShare {
+    final p = precipitation;
+    if (p.isNaN || p <= 0) return 0;
+    if (!snowfall.isNaN) return math.min(1, snowfall * 0.7 / p);
+    final c = weatherCode;
+    if (c != null) {
+      if ((c >= 71 && c <= 77) || c == 85 || c == 86) return 1;
+      if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95) return 0;
+    }
+    if (temperature.isNaN) return 0;
+    return temperature <= 0 ? 1 : (temperature >= 2 ? 0 : 1 - temperature / 2);
+  }
+
+  /// Précipitations de l'heure tombées en neige (mm d'eau).
+  double get snowWater =>
+      precipitation.isNaN ? double.nan : precipitation * snowShare;
+
+  HourlyWeather copyWith({double? freezingLevel, bool? fromFallback}) =>
+      HourlyWeather(
+        time: time,
+        temperature: temperature,
+        apparentTemperature: apparentTemperature,
+        precipProbability: precipProbability,
+        precipitation: precipitation,
+        weatherCode: weatherCode,
+        cloudCover: cloudCover,
+        windSpeed: windSpeed,
+        windDirection: windDirection,
+        windGusts: windGusts,
+        freezingLevel: freezingLevel ?? this.freezingLevel,
+        snowDepth: snowDepth,
+        isDay: isDay,
+        sunshine: sunshine,
+        cloudLevels: cloudLevels,
+        snowfall: snowfall,
+        fromFallback: fromFallback ?? this.fromFallback,
+      );
 }
 
 class DailyWeather {
@@ -179,7 +229,20 @@ class PointWeather {
     required this.daily,
     this.sunrises = const [],
     this.sunsets = const [],
+    this.fallbackModel,
   });
+
+  /// Modèle qui complète la prévision au-delà de l'échéance de [model]
+  /// (ou qui fournit l'isotherme 0 °C quand [model] ne la donne pas).
+  final WeatherModel? fallbackModel;
+
+  /// Première heure prise dans [fallbackModel], s'il y en a.
+  DateTime? get fallbackFrom {
+    for (final x in hours) {
+      if (x.fromFallback) return x.time;
+    }
+    return null;
+  }
 
   /// Heures de lever et de coucher du soleil, jour par jour.
   final List<DateTime> sunrises;
@@ -227,6 +290,7 @@ final _hourlyVars = [
   'wind_gusts_10m',
   'freezing_level_height',
   'snow_depth',
+  'snowfall',
   'is_day',
   'sunshine_duration',
 ].join(',');
@@ -289,6 +353,7 @@ PointWeather parsePointWeather(
   final wg = _col(h, 'wind_gusts_10m', _d, n);
   final fl = _col(h, 'freezing_level_height', _d, n);
   final sd = _col(h, 'snow_depth', _d, n);
+  final sf = _col(h, 'snowfall', _d, n);
   final day = _col(h, 'is_day', (v) => v is num ? v != 0 : null, n);
   final sun = _col(h, 'sunshine_duration', _d, n);
   final low = _col(h, 'cloud_cover_low', _d, n);
@@ -319,11 +384,29 @@ PointWeather parsePointWeather(
       isDay: day[i],
       sunshine: sun[i].isNaN ? double.nan : sun[i] / 60,
       cloudLevels: _cloudLevelsAt(levels, low, mid, high, i),
+      snowfall: sf[i],
     );
     if (hw.hasData) hours.add(hw);
   }
 
-  // Résumé par jour, calculé à partir des heures.
+  final d = j['daily'] as Map<String, dynamic>? ?? const {};
+  List<DateTime> times0(String k) => [
+    for (final v in (d[k] as List?) ?? const [])
+      if (v is String) ?DateTime.tryParse(v),
+  ];
+
+  return PointWeather(
+    model: model,
+    elevation: (j['elevation'] as num?)?.toDouble(),
+    hours: hours,
+    daily: dailyFromHours(hours),
+    sunrises: times0('sunrise'),
+    sunsets: times0('sunset'),
+  );
+}
+
+/// Résumé par jour, calculé à partir des heures.
+List<DailyWeather> dailyFromHours(List<HourlyWeather> hours) {
   final byDay = <String, List<HourlyWeather>>{};
   for (final x in hours) {
     final k = '${x.time.year}-${x.time.month}-${x.time.day}';
@@ -360,20 +443,55 @@ PointWeather parsePointWeather(
       ),
     );
   }
+  return daily;
+}
 
-  final d = j['daily'] as Map<String, dynamic>? ?? const {};
-  List<DateTime> times0(String k) => [
-    for (final v in (d[k] as List?) ?? const [])
-      if (v is String) ?DateTime.tryParse(v),
+/// Modèle qui complète les prévisions trop courtes : le choix automatique
+/// d'Open-Meteo, qui va toujours à 5 jours.
+WeatherModel get fallbackWeatherModel => weatherModels.first;
+
+/// Vrai si [w] ne couvre pas 5 jours ou ne donne pas l'isotherme 0 °C.
+bool needsFallback(PointWeather w, {DateTime? now}) {
+  if (w.model.id == fallbackWeatherModel.id || w.hours.isEmpty) return false;
+  final t0 = now ?? DateTime.now();
+  final end = DateTime(t0.year, t0.month, t0.day + 5);
+  return w.hours.last.time.isBefore(end.subtract(const Duration(hours: 2))) ||
+      w.hours.any((x) => x.freezingLevel.isNaN);
+}
+
+/// Complète [main] avec [fb] : les heures après la fin de [main], et
+/// l'isotherme 0 °C quand [main] ne la donne pas.
+PointWeather mergeWithFallback(PointWeather main, PointWeather fb) {
+  final byTime = {for (final x in fb.hours) x.time: x};
+  final hours = [
+    for (final x in main.hours)
+      x.freezingLevel.isNaN && byTime[x.time] != null
+          ? x.copyWith(freezingLevel: byTime[x.time]!.freezingLevel)
+          : x,
   ];
-
+  final last = main.hours.isEmpty ? null : main.hours.last.time;
+  var added = false;
+  for (final x in fb.hours) {
+    if (last == null || x.time.isAfter(last)) {
+      hours.add(x.copyWith(fromFallback: true));
+      added = true;
+    }
+  }
+  final usedFl =
+      main.hours.any((x) => x.freezingLevel.isNaN) &&
+      fb.hours.any((x) => !x.freezingLevel.isNaN);
   return PointWeather(
-    model: model,
-    elevation: (j['elevation'] as num?)?.toDouble(),
+    model: main.model,
+    elevation: main.elevation,
     hours: hours,
-    daily: daily,
-    sunrises: times0('sunrise'),
-    sunsets: times0('sunset'),
+    daily: dailyFromHours(hours),
+    sunrises: main.sunrises.length >= fb.sunrises.length
+        ? main.sunrises
+        : fb.sunrises,
+    sunsets: main.sunsets.length >= fb.sunsets.length
+        ? main.sunsets
+        : fb.sunsets,
+    fallbackModel: added || usedFl ? fb.model : null,
   );
 }
 
@@ -400,7 +518,18 @@ Future<PointWeather> fetchWeather(
       'Choisissez un autre modèle.',
     );
   }
-  return w;
+  if (!needsFallback(w)) return w;
+  // Modèle trop court (AROME, ICON-CH1…) : on complète jusqu'à 5 jours.
+  try {
+    final fb = await fetchWeather(
+      p,
+      model: fallbackWeatherModel,
+      client: client,
+    );
+    return mergeWithFallback(w, fb);
+  } catch (_) {
+    return w; // sans réseau ou refus : la prévision du modèle seule
+  }
 }
 
 // ---------------------------------------------------------------------------

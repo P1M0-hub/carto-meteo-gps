@@ -7,7 +7,8 @@ import 'weather.dart';
 import 'weather_layers.dart' show colorFor;
 
 /// Météogramme sur toute l'échéance (5 jours) en 4 bandeaux :
-/// température, soleil, nuages par altitude et pluie, vent en nœuds.
+/// température, soleil, nuages par altitude avec la pluie, la neige et
+/// l'isotherme 0 °C, vent en nœuds.
 class Meteogram extends StatelessWidget {
   const Meteogram({
     super.key,
@@ -15,11 +16,15 @@ class Meteogram extends StatelessWidget {
     this.sunrises = const [],
     this.sunsets = const [],
     this.pxPerHour = 7,
+    this.fallbackName,
   });
   final List<HourlyWeather> hours;
   final List<DateTime> sunrises;
   final List<DateTime> sunsets;
   final double pxPerHour;
+
+  /// Nom du modèle qui complète la fin du météogramme, s'il y en a un.
+  final String? fallbackName;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +52,7 @@ class Meteogram extends StatelessWidget {
                   pxPerHour,
                   sunrises: sunrises,
                   sunsets: sunsets,
+                  fallbackName: fallbackName,
                 ),
               ),
             ),
@@ -107,6 +113,15 @@ class _MeteogramKey extends StatelessWidget {
               ),
           ],
         ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 14, height: 11, color: MeteogramPainter.snowColor),
+            const SizedBox(width: 4),
+            const Text('Neige', style: style),
+          ],
+        ),
+        dot(MeteogramPainter.freezingColor, 'Isotherme 0 °C', line: true),
         dot(MeteogramPainter.sunColor, 'Soleil'),
         dot(MeteogramPainter.windColor, 'Vent moyen', line: true),
         dot(MeteogramPainter.gustColor, 'Rafales', line: true),
@@ -145,12 +160,14 @@ class MeteogramPainter extends CustomPainter {
     this.px, {
     this.sunrises = const [],
     this.sunsets = const [],
+    this.fallbackName,
     DateTime? now,
   }) : now = now ?? DateTime.now();
   final List<HourlyWeather> h;
   final double px;
   final List<DateTime> sunrises;
   final List<DateTime> sunsets;
+  final String? fallbackName;
   final DateTime now;
 
   static const left = 34.0;
@@ -168,6 +185,10 @@ class MeteogramPainter extends CustomPainter {
   static const sunColor = Color(0xFFF2B800);
   static const windColor = Color(0xFF4FB3F7);
   static const gustColor = Color(0xFF14968C);
+
+  /// Neige : fuchsia, absent du nuancier de la pluie.
+  static const snowColor = Color(0xFFE6007E);
+  static const freezingColor = Color(0xFF0D47A1);
   static const kmhPerKnot = 1.852;
 
   void _text(
@@ -178,6 +199,7 @@ class MeteogramPainter extends CustomPainter {
     Color color = Colors.black87,
     bool center = true,
     FontWeight weight = FontWeight.normal,
+    Color? background,
   }) {
     final tp = TextPainter(
       text: TextSpan(
@@ -191,7 +213,30 @@ class MeteogramPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    tp.paint(c, at - Offset(center ? tp.width / 2 : 0, tp.height / 2));
+    final o = at - Offset(center ? tp.width / 2 : 0, tp.height / 2);
+    if (background != null) {
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(o.dx - 3, o.dy - 1, tp.width + 6, tp.height + 2),
+          const Radius.circular(3),
+        ),
+        Paint()..color = background,
+      );
+    }
+    tp.paint(c, o);
+  }
+
+  /// Petit flocon (6 branches), dessiné : la police n'a pas le caractère.
+  void _flake(Canvas c, Offset o, double r, Color color) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    for (var k = 0; k < 3; k++) {
+      final a = k * math.pi / 3 + math.pi / 2;
+      final d = Offset(math.cos(a) * r, math.sin(a) * r);
+      c.drawLine(o - d, o + d, p);
+    }
   }
 
   /// Abscisse d'un instant.
@@ -279,6 +324,32 @@ class MeteogramPainter extends CustomPainter {
 
     for (final (top, ph) in panels) {
       c.drawRect(Rect.fromLTRB(left, top, right, top + ph), frame);
+    }
+
+    // Début des heures prises dans un autre modèle (prévision complétée).
+    final fi = h.indexWhere((e) => e.fromFallback);
+    if (fi > 0) {
+      final xf = left + fi * px;
+      c.drawRect(
+        Rect.fromLTRB(xf, headerH - 2, right, headerH),
+        Paint()..color = const Color(0xFF7E57C2),
+      );
+      final fp = Paint()
+        ..color = const Color(0xFF7E57C2)
+        ..strokeWidth = 1.4;
+      for (final (top, ph) in panels) {
+        c.drawLine(Offset(xf, top), Offset(xf, top + ph), fp);
+      }
+      _text(
+        c,
+        'suite : ${fallbackName ?? 'Open-Meteo'}',
+        Offset(xf + 4, tempTop + 8),
+        size: 9,
+        color: const Color(0xFF5E35B1),
+        center: false,
+        weight: FontWeight.bold,
+        background: const Color(0xCCFFFFFF),
+      );
     }
 
     // Maintenant : trait pointillé.
@@ -501,11 +572,7 @@ class MeteogramPainter extends CustomPainter {
       }
       if (snow) {
         for (final dx in [-4.0, 1.0, 6.0]) {
-          c.drawCircle(
-            co + Offset(dx, 12),
-            1.6,
-            Paint()..color = const Color(0xFF5882C1),
-          );
+          c.drawCircle(co + Offset(dx, 12), 1.6, Paint()..color = snowColor);
         }
       }
       if (storm) {
@@ -655,24 +722,129 @@ class MeteogramPainter extends CustomPainter {
 
     // Pluie en barres, nuancier des précipitations.
     final rains = h.map((e) => e.precipitation).where((v) => !v.isNaN);
+    // (pluie + neige : la hauteur de la barre est le total de l'heure)
     final rMax = math.max(
       4.0,
       rains.isEmpty ? 0.0 : (rains.reduce(math.max)).ceilToDouble(),
     );
     double yR(double r) => cloudTop + cloudH * (1 - r / rMax);
+    // Pluie en bas (nuancier de la pluie), neige au-dessus en fuchsia.
+    final snowPaint = Paint()..color = snowColor;
     for (var i = 0; i < n; i++) {
       final r = h[i].precipitation;
-      final col = colorFor(WeatherField.precipitation, r);
-      if (col == null) continue;
-      c.drawRect(
-        Rect.fromLTRB(
-          left + i * px + 0.8,
-          yR(math.min(r, rMax)),
-          left + (i + 1) * px - 0.8,
-          cloudTop + cloudH,
-        ),
-        Paint()..color = col,
+      if (r.isNaN || r < 0.1) continue;
+      final snow = h[i].snowWater;
+      final rain = math.max(0.0, r - (snow.isNaN ? 0 : snow));
+      final x0 = left + i * px + 0.8;
+      final x1 = left + (i + 1) * px - 0.8;
+      final yRain = yR(math.min(rain, rMax));
+      final col = colorFor(WeatherField.precipitation, rain);
+      if (rain > 0 && col != null) {
+        c.drawRect(
+          Rect.fromLTRB(x0, yRain, x1, cloudTop + cloudH),
+          Paint()..color = col,
+        );
+      }
+      if (!snow.isNaN && snow >= 0.05) {
+        c.drawRect(
+          Rect.fromLTRB(x0, yR(math.min(r, rMax)), x1, yRain),
+          snowPaint,
+        );
+      }
+    }
+
+    // Isotherme 0 °C, sur l'échelle d'altitude (km) du bandeau.
+    final fl = Path();
+    var flStarted = false;
+    int? flFirst;
+    for (var i = 0; i < n; i++) {
+      final m = h[i].freezingLevel;
+      if (m.isNaN) {
+        flStarted = false;
+        continue;
+      }
+      final y = yA(math.min(maxKm, math.max(0, m / 1000)));
+      if (!flStarted) {
+        fl.moveTo(x(i), y);
+        flStarted = true;
+      } else {
+        fl.lineTo(x(i), y);
+      }
+      flFirst ??= i;
+    }
+    c.save();
+    c.clipRect(Rect.fromLTRB(left, cloudTop, right, cloudTop + cloudH));
+    c.drawPath(
+      fl,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5
+        ..strokeJoin = StrokeJoin.round,
+    );
+    c.drawPath(
+      fl,
+      Paint()
+        ..color = freezingColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeJoin = StrokeJoin.round,
+    );
+    c.restore();
+    // Altitude de l'isotherme écrite vers midi chaque jour.
+    for (var i = 0; i < n; i++) {
+      if (h[i].time.hour != 13) continue;
+      final m = h[i].freezingLevel;
+      if (m.isNaN) continue;
+      final y = yA(math.min(maxKm, math.max(0, m / 1000)));
+      _text(
+        c,
+        '${(m / 100).round() * 100} m',
+        Offset(x(i), y < cloudTop + 12 ? y + 9 : y - 9),
+        size: 9.5,
+        color: freezingColor,
+        weight: FontWeight.bold,
+        background: const Color(0xDDFFFFFF),
       );
+    }
+    if (flFirst == null) {
+      _text(
+        c,
+        'isotherme 0 °C non fournie',
+        Offset(left + 6, cloudTop + 9),
+        size: 9,
+        color: Colors.black54,
+        center: false,
+      );
+    }
+
+    // Neige fraîche de chaque jour, en haut du bandeau.
+    var a = 0;
+    for (var i = 1; i <= n; i++) {
+      if (i < n && h[i].time.day == h[a].time.day) continue;
+      var cm = 0.0;
+      for (var k = a; k < i; k++) {
+        final w = h[k];
+        if (!w.snowfall.isNaN) {
+          cm += w.snowfall;
+        } else if (!w.snowWater.isNaN) {
+          cm += w.snowWater / 0.7;
+        }
+      }
+      if (cm >= 0.5 && i - a >= 5) {
+        final mid = (x(a) + x(i - 1)) / 2;
+        _text(
+          c,
+          '${cm < 1.5 ? '1' : cm.round()} cm',
+          Offset(mid + 6, cloudTop + 10),
+          size: 11,
+          color: snowColor,
+          weight: FontWeight.bold,
+          background: const Color(0xDDFFFFFF),
+        );
+        _flake(c, Offset(mid - 20, cloudTop + 10), 5, snowColor);
+      }
+      a = i;
     }
     for (final r in [0.0, rMax / 2, rMax]) {
       _text(
@@ -780,5 +952,5 @@ class MeteogramPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant MeteogramPainter old) =>
-      old.h != h || old.px != px;
+      old.h != h || old.px != px || old.fallbackName != fallbackName;
 }
