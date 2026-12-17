@@ -38,13 +38,7 @@ import 'weather_sheet.dart';
 const _ua = 'ch.francois.carto_meteo_gps';
 
 /// Couleurs officielles de l'échelle européenne du risque d'avalanche.
-const avalancheColors = {
-  1: Color(0xFFCCFF66),
-  2: Color(0xFFFFFF00),
-  3: Color(0xFFFF9900),
-  4: Color(0xFFFF0000),
-  5: Color(0xFF8B0000),
-};
+const avalancheColors = avalancheLevelColors;
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -373,7 +367,7 @@ class _MapScreenState extends State<MapScreen> {
                 FadeTransition(opacity: anim, child: child),
             pageBuilder: (_, _, _) => Theme(
               data: _darkTheme(),
-              child: WeatherPage(point: point, title: title),
+              child: WeatherPage(point: point, title: title, avalanche: _ava),
             ),
           ),
         )

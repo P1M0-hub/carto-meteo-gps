@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' show Color;
 
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -99,6 +100,15 @@ class AvalancheData {
     return null;
   }
 }
+
+/// Couleurs officielles de l'échelle européenne du risque d'avalanche.
+const avalancheLevelColors = {
+  1: Color(0xFFCCFF66),
+  2: Color(0xFFFFFF00),
+  3: Color(0xFFFF9900),
+  4: Color(0xFFFF0000),
+  5: Color(0xFF8B0000),
+};
 
 const avalancheLevelNames = {
   1: 'faible',

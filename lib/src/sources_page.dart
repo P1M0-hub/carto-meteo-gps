@@ -13,13 +13,15 @@ class SourcesPage extends StatelessWidget {
     ['Flux', 'Modèle ou source', 'Organisme', 'Maille'],
     [
       'Température, nébulosité, précipitations, vent',
-      'Modèle choisi dans le bandeau',
+      'Modèle ou pays choisi dans le bandeau ; en mode Pimotatique, le '
+          'modèle le plus précis du pays, puis le suivant',
       'voir « Modèles météo »',
       '1 à 9 km',
     ],
     [
       'Météogramme',
-      'Modèle choisi dans le météogramme',
+      'Pimotatique (par défaut) : pour chaque heure et chaque variable, le '
+          'modèle le plus précis du pays qui la donne ; ou le modèle choisi',
       'voir « Modèles météo »',
       '1 à 9 km',
     ],
@@ -35,20 +37,6 @@ class SourcesPage extends StatelessWidget {
           'ou la source choisie dans le bandeau',
       'MétéoSuisse, DWD…',
       'grille de 1,1 km',
-    ],
-    [
-      'Neige relative (Suisse)',
-      'Carte officielle du SLF : modèle de neige recalé sur ~440 stations, '
-          'comparé à la moyenne 1991–2020 du même jour',
-      'SLF (CC BY 4.0)',
-      'grille de 1 km',
-    ],
-    [
-      'Neige relative (ailleurs)',
-      'Aujourd\'hui : ICON-CH2 ou ICON-D2 ; normale : ERA5-Land, '
-          '10 hivers de 1991 à 2020 ; rien sous 10 cm de normale',
-      'MétéoSuisse, DWD / Copernicus',
-      'un point tous les ~5 km',
     ],
     [
       'Risque d\'avalanche',
@@ -101,7 +89,6 @@ class SourcesPage extends StatelessWidget {
       'hier, aujourd\'hui, demain',
     ],
     ['Hauteur de neige', '1 h', 'environ 2 jours'],
-    ['Neige relative', '1 h (SLF : 1 fois par jour)', 'aujourd\'hui'],
     [
       'Neige fraîche',
       '24 h (cumul du jour)',
@@ -150,16 +137,27 @@ class SourcesPage extends StatelessWidget {
           section('Pas de temps et périodes'),
           _table(_pas, const [1.6, 1.2, 1.2]),
           note(
-            'Les couches se rechargent quand on déplace ou ouvre la carte. '
-            'La hauteur de neige est gardée 1 h, la neige relative 1 h (ses normales restent sur le téléphone). '
             'Les modèles sont recalculés plusieurs fois par jour par leurs '
-            'organismes, le bulletin d\'avalanche une fois par jour.',
+            'organismes (toutes les 1 à 12 h selon le modèle), le bulletin '
+            'd\'avalanche une fois par jour. Spot garde sur le téléphone '
+            'toutes les données météo déjà chargées et ne les redemande qu\'à '
+            'la sortie d\'un nouveau calcul du modèle (1 h pour Open-Meteo '
+            'auto). La grille des couches est fixe : déplacer la carte ne '
+            'recharge que les nouveaux points.',
           ),
           section('Modèles météo'),
           _table(
             [
               const ['Modèle', 'Organisme, maille, échéance'],
               for (final m in weatherModels) [m.name, m.detail],
+            ],
+            const [0.8, 2.2],
+          ),
+          section('Mode Pimotatique : modèles par pays'),
+          _table(
+            [
+              const ['Pays', 'Du plus précis au moins précis'],
+              for (final c in modelCountries) [c.name, c.model.detail],
             ],
             const [0.8, 2.2],
           ),

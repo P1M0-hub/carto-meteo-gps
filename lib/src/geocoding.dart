@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +64,64 @@ Future<List<Place>> searchPlaces(String query, {http.Client? client}) async {
     return parsePlaces(
       jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
     );
+  } finally {
+    if (client == null) c.close();
+  }
+}
+
+/// Nom du lieu le plus proche (village, ville, lieu-dit ou sommet) d'après
+/// OpenStreetMap (Nominatim), ou null.
+String? parseReverse(Map<String, dynamic> j) {
+  final a = (j['address'] as Map?) ?? const {};
+  for (final k in const [
+    'peak',
+    'hamlet',
+    'locality',
+    'isolated_dwelling',
+    'village',
+    'town',
+    'city',
+    'municipality',
+    'county',
+  ]) {
+    if (a[k] case final String v when v.isNotEmpty) {
+      final city = a['village'] ?? a['town'] ?? a['city'];
+      return city is String && city != v ? '$v ($city)' : v;
+    }
+  }
+  final n = j['name'];
+  return n is String && n.isNotEmpty ? n : null;
+}
+
+final _reverseCache = <String, String?>{};
+
+Future<String?> reverseGeocode(LatLng p, {http.Client? client}) async {
+  final key =
+      '${p.latitude.toStringAsFixed(3)},${p.longitude.toStringAsFixed(3)}';
+  if (_reverseCache.containsKey(key)) return _reverseCache[key];
+  final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
+    'format': 'jsonv2',
+    'lat': p.latitude.toStringAsFixed(5),
+    'lon': p.longitude.toStringAsFixed(5),
+    'zoom': '14',
+    'accept-language': 'fr',
+  });
+  final c = client ?? http.Client();
+  try {
+    final res = await c
+        .get(
+          uri,
+          headers: kIsWeb
+              ? null
+              : {'User-Agent': 'Spot (ch.francois.carto_meteo_gps)'},
+        )
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) return null;
+    final j = jsonDecode(utf8.decode(res.bodyBytes));
+    final name = j is Map<String, dynamic> ? parseReverse(j) : null;
+    return _reverseCache[key] = name;
+  } catch (_) {
+    return null;
   } finally {
     if (client == null) c.close();
   }
