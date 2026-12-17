@@ -91,8 +91,11 @@ class ModelChip extends StatelessWidget {
 /// Page météo d'un point, plein écran sur fond noir. Le point jaune (logo)
 /// reste à sa place en bas à droite et ramène à la carte.
 class WeatherPage extends StatefulWidget {
-  const WeatherPage({super.key, required this.point});
+  const WeatherPage({super.key, required this.point, this.title});
   final LatLng point;
+
+  /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
+  final String? title;
 
   @override
   State<WeatherPage> createState() => _WeatherPageState();
@@ -130,11 +133,17 @@ class _WeatherPageState extends State<WeatherPage> {
                       const SpotSmall(size: 26),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          '${widget.point.latitude.toStringAsFixed(4)}, '
-                          '${widget.point.longitude.toStringAsFixed(4)}',
-                          style: t.bodySmall,
-                        ),
+                        child: widget.title != null
+                            ? Text(
+                                widget.title!,
+                                style: t.titleMedium,
+                                overflow: TextOverflow.ellipsis,
+                              )
+                            : Text(
+                                '${widget.point.latitude.toStringAsFixed(4)}, '
+                                '${widget.point.longitude.toStringAsFixed(4)}',
+                                style: t.bodySmall,
+                              ),
                       ),
                       ModelChip(onChanged: _reload),
                     ],
@@ -256,7 +265,22 @@ class _WeatherPageState extends State<WeatherPage> {
           style: t.titleSmall,
         ),
         const SizedBox(height: 6),
-        Meteogram(hours: w.hours, sunrises: w.sunrises, sunsets: w.sunsets),
+        if (w.fallbackFrom != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              '${w.model.name} s\'arrête le '
+              '${DateFormat('EEE d à HH', 'fr_FR').format(w.fallbackFrom!)} h : '
+              'la suite vient de ${w.fallbackModel!.name} (Open-Meteo).',
+              style: t.bodySmall?.copyWith(color: Colors.purple.shade200),
+            ),
+          ),
+        Meteogram(
+          hours: w.hours,
+          sunrises: w.sunrises,
+          sunsets: w.sunsets,
+          fallbackName: w.fallbackModel?.name,
+        ),
         const SizedBox(height: 8),
         Text('Prochains jours', style: t.titleSmall),
         for (final d in w.daily)
@@ -282,7 +306,8 @@ class _WeatherPageState extends State<WeatherPage> {
         Align(
           alignment: Alignment.centerRight,
           child: Text(
-            'Données : Open-Meteo.com (CC BY 4.0) · ${w.model.name}',
+            'Données : Open-Meteo.com (CC BY 4.0) · ${w.model.name}'
+            '${w.fallbackModel == null ? '' : ' + ${w.fallbackModel!.name}'}',
             style: t.labelSmall,
           ),
         ),
