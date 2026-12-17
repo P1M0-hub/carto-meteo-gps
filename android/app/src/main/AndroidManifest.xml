@@ -9,7 +9,8 @@
     <application
         android:label="Spot"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_spot"
+        android:roundIcon="@mipmap/ic_spot">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -47,6 +48,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Ouvrir les bulletins d'avalanche dans le navigateur. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 </manifest>

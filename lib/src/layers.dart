@@ -50,6 +50,28 @@ final List<BaseLayer> allBaseLayers = [
     maxNativeZoom: 17,
   ),
   BaseLayer(
+    id: 'swisstopo_hiver',
+    name: 'Swisstopo – carte d\'hiver',
+    urlTemplate: _swisstopo('ch.swisstopo.pixelkarte-farbe-winter', 'jpeg'),
+    attribution: '© swisstopo',
+    maxNativeZoom: 18,
+  ),
+  // basemap.at (Autriche), CC BY 4.0. Ordre z/y/x propre à ce service.
+  const BaseLayer(
+    id: 'basemap_at',
+    name: 'basemap.at – Autriche',
+    urlTemplate: 'https://mapsneu.wien.gv.at/basemap/geolandbasemap/normal/google3857/{z}/{y}/{x}.png',
+    attribution: '© basemap.at (CC BY 4.0)',
+    maxNativeZoom: 19,
+  ),
+  const BaseLayer(
+    id: 'basemap_at_relief',
+    name: 'basemap.at – relief (Autriche)',
+    urlTemplate: 'https://mapsneu.wien.gv.at/basemap/bmapgelaende/grau/google3857/{z}/{y}/{x}.jpeg',
+    attribution: '© basemap.at (CC BY 4.0)',
+    maxNativeZoom: 17,
+  ),
+  BaseLayer(
     id: 'ign_plan',
     name: 'IGN – Plan IGN',
     urlTemplate: _ign('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'),
@@ -65,11 +87,54 @@ final List<BaseLayer> allBaseLayers = [
   ),
 ];
 
-/// Surcouche transparente : chemins de randonnée suisses.
-final String swissHikingOverlay = _swisstopo(
-  'ch.swisstopo.swisstlm3d-wanderwege',
-  'png',
-);
+/// Surcouche transparente proposée sous un fond de carte.
+class MapOverlay {
+  const MapOverlay(this.id, this.name, this.urlTemplate, this.maxNativeZoom);
+  final String id;
+  final String name;
+  final String urlTemplate;
+  final int maxNativeZoom;
+}
+
+/// Surcouches swisstopo (Suisse), affichées sur les fonds swisstopo.
+final List<MapOverlay> swissOverlays = [
+  MapOverlay(
+    'ch_chemins',
+    'Les chemins',
+    _swisstopo('ch.swisstopo.swisstlm3d-wanderwege', 'png'),
+    18,
+  ),
+  MapOverlay(
+    'ch_remontees',
+    'Les remontées mécaniques',
+    _swisstopo('ch.swisstopo.bahnen-winter', 'png'),
+    18,
+  ),
+  MapOverlay(
+    'ch_skirando',
+    'Les itinéraires de ski de rando',
+    _swisstopo('ch.swisstopo-karto.skitouren', 'png'),
+    17,
+  ),
+];
+
+/// Surcouche des chemins balisés (Waymarked Trails, données OSM, CC BY-SA),
+/// affichée sur OpenTopoMap.
+const List<MapOverlay> openTopoOverlays = [
+  MapOverlay(
+    'otm_chemins',
+    'Les chemins balisés',
+    'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
+    18,
+  ),
+];
+
+/// Surcouches proposées pour un fond donné.
+List<MapOverlay> overlaysFor(String baseId) => baseId.startsWith('swiss')
+    ? swissOverlays
+    : baseId == 'opentopomap'
+    ? openTopoOverlays
+    : const [];
 
 /// Surcouches des pentes (transparentes), gratuites :
 /// - IGN : pentes > 30° en zone de montagne (France), zoom max 16.

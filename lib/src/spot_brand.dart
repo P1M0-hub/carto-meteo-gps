@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,10 +9,99 @@ import 'package:material_ui/material_ui.dart';
 /// la carte et la page des options : c'est le bouton des options.
 
 const spotYellow = Color(0xFFFFD400);
+
+/// Orangé du bas des rayons du logo.
+const spotOrange = Color(0xFFFF8A00);
 const spotFont = 'SpotDisplay';
 
 /// Diamètre du point noir central, en fraction du point jaune.
 const spotCoreRatio = 0.32;
+
+/// Arrondi des coins du logo, en fraction de son côté.
+const spotCornerRatio = 0.2;
+
+/// Le logo de Spot (« I16 ») : soleil à 16 rayons jaunes sur fond noir,
+/// disque jaune et cœur noir, dans un carré aux coins arrondis.
+class SpotLogo extends StatelessWidget {
+  const SpotLogo({
+    super.key,
+    required this.size,
+    this.tint = spotYellow,
+    this.mono = false,
+  });
+  final double size;
+  final Color tint;
+
+  /// Version sobre en gris clair, sans dégradé (bouton des réglages des
+  /// cartes).
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _SpotLogoPainter(mono ? const Color(0xFFBDBDBD) : tint, mono),
+  );
+}
+
+class _SpotLogoPainter extends CustomPainter {
+  _SpotLogoPainter(this.tint, this.mono);
+  final Color tint;
+  final bool mono;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    // Centre un peu décalé vers le bas à gauche.
+    final c = Offset(s * 0.44, s * 0.56);
+    final rect = Offset.zero & size;
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(s * spotCornerRatio)),
+    );
+    canvas.drawRect(rect, Paint()..color = Colors.black);
+    final yellow = Paint()
+      ..color = tint
+      ..isAntiAlias = true;
+    // 16 rayons en coins, centrés sur la verticale, qui sortent du carré.
+    const n = 16;
+    const half = math.pi / (2 * n);
+    final far = s;
+    final rays = Path();
+    for (var i = 0; i < n; i++) {
+      final a = -math.pi / 2 + i * 2 * math.pi / n;
+      rays
+        ..moveTo(c.dx, c.dy)
+        ..lineTo(
+          c.dx + far * math.cos(a - half),
+          c.dy + far * math.sin(a - half),
+        )
+        ..lineTo(
+          c.dx + far * math.cos(a + half),
+          c.dy + far * math.sin(a + half),
+        )
+        ..close();
+    }
+    // Rayons dégradés : jaunes en haut, orangés en bas (éclaircis avec
+    // le reste pendant l'éclat : tint.b vaut 0 pour le jaune pur).
+    canvas.drawPath(
+      rays,
+      Paint()
+        ..shader = ui.Gradient.linear(Offset(0, s * 0.3), Offset(0, s), [
+          tint,
+          mono ? tint : Color.lerp(spotOrange, Colors.white, tint.b)!,
+        ]),
+    );
+    // Anneau noir qui détache le disque des rayons.
+    canvas.drawCircle(c, s * 0.19, Paint()..color = Colors.black);
+    canvas.drawCircle(c, s * 0.175, yellow);
+    canvas.drawCircle(c, s * 0.055, Paint()..color = Colors.black);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SpotLogoPainter old) =>
+      old.tint != tint || old.mono != mono;
+}
 
 /// Proportions de la maquette (écran de référence de 1080 px de large).
 const _margin = 16 / 1080; // marge de chaque côté
@@ -44,10 +134,7 @@ TextSpan _spot(double fontSize, {Paint? sPaint, Color? rest}) => TextSpan(
   children: [
     TextSpan(
       text: 'S',
-      style: TextStyle(
-        letterSpacing: fontSize * _sStroke,
-        foreground: sPaint,
-      ),
+      style: TextStyle(letterSpacing: fontSize * _sStroke, foreground: sPaint),
     ),
     TextSpan(
       text: 'pot',
@@ -188,10 +275,8 @@ class _SpotDotState extends State<SpotDot> with SingleTickerProviderStateMixin {
           child: Container(
             width: d.width,
             height: d.height,
-            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: Color.lerp(spotYellow, Colors.white, 0.35 * glow),
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(d.width * spotCornerRatio),
               border: widget.outlined
                   ? Border.all(color: Colors.black, width: 2.5)
                   : null,
@@ -206,14 +291,9 @@ class _SpotDotState extends State<SpotDot> with SingleTickerProviderStateMixin {
                   ),
               ],
             ),
-            // Point noir au centre : le logo de Spot.
-            child: Container(
-              width: d.width * spotCoreRatio,
-              height: d.width * spotCoreRatio,
-              decoration: const BoxDecoration(
-                color: Colors.black,
-                shape: BoxShape.circle,
-              ),
+            child: SpotLogo(
+              size: d.width,
+              tint: Color.lerp(spotYellow, Colors.white, 0.35 * glow)!,
             ),
           ),
         );
@@ -267,23 +347,7 @@ class SpotSmall extends StatelessWidget {
             baseline: TextBaseline.alphabetic,
             child: Padding(
               padding: EdgeInsets.only(left: size * _dotGap),
-              child: Container(
-                width: size * _dotRadius * 2,
-                height: size * _dotRadius * 2,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: spotYellow,
-                  shape: BoxShape.circle,
-                ),
-                child: Container(
-                  width: size * _dotRadius * 2 * spotCoreRatio,
-                  height: size * _dotRadius * 2 * spotCoreRatio,
-                  decoration: const BoxDecoration(
-                    color: Colors.black,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
+              child: SpotLogo(size: size * _dotRadius * 2),
             ),
           ),
         ],

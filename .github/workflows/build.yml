@@ -24,7 +24,10 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --release
+      # Clé Windy (webcams) : secret du dépôt WINDY_KEY, jamais dans le code.
+      - run: flutter build apk --release --dart-define=WINDY_KEY="$WINDY_KEY"
+        env:
+          WINDY_KEY: ${{ secrets.WINDY_KEY }}
       - uses: actions/upload-artifact@v4
         with:
           name: carto-meteo-gps-android
@@ -41,7 +44,9 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter build windows --release --dart-define=WINDY_KEY="$env:WINDY_KEY"
+        env:
+          WINDY_KEY: ${{ secrets.WINDY_KEY }}
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath carto-meteo-gps-windows.zip
       - uses: actions/upload-artifact@v4
         with:

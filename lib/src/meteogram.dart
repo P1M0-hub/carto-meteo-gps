@@ -6,11 +6,19 @@ import 'package:material_ui/material_ui.dart';
 import 'weather.dart';
 import 'weather_layers.dart' show colorFor;
 
-/// Météogramme : nébulosité, température, précipitations et vent heure par
-/// heure, pour toute l'échéance du modèle choisi.
+/// Météogramme sur toute l'échéance (5 jours) en 4 bandeaux :
+/// température, soleil, nuages par altitude et pluie, vent en nœuds.
 class Meteogram extends StatelessWidget {
-  const Meteogram({super.key, required this.hours, this.pxPerHour = 14});
+  const Meteogram({
+    super.key,
+    required this.hours,
+    this.sunrises = const [],
+    this.sunsets = const [],
+    this.pxPerHour = 7,
+  });
   final List<HourlyWeather> hours;
+  final List<DateTime> sunrises;
+  final List<DateTime> sunsets;
   final double pxPerHour;
 
   @override
@@ -18,65 +26,149 @@ class Meteogram extends StatelessWidget {
     if (hours.length < 2) {
       return const Text('Pas assez de données pour le météogramme.');
     }
-    final width = hours.length * pxPerHour + 80;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 270,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: CustomPaint(
-              size: Size(width, 270),
-              painter: _MeteogramPainter(hours, pxPerHour),
+    final width = hours.length * pxPerHour + MeteogramPainter.left * 2;
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: MeteogramPainter.totalHeight,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: CustomPaint(
+                size: Size(width, MeteogramPainter.totalHeight),
+                painter: MeteogramPainter(
+                  hours,
+                  pxPerHour,
+                  sunrises: sunrises,
+                  sunsets: sunsets,
+                ),
+              ),
             ),
           ),
+          const SizedBox(height: 6),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: _MeteogramKey(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MeteogramKey extends StatelessWidget {
+  const _MeteogramKey();
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(fontSize: 11, color: Colors.black87);
+    Widget dot(Color c, String t, {bool line = false}) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: line ? 14 : 11,
+          height: line ? 3 : 11,
+          decoration: BoxDecoration(
+            color: c,
+            shape: line ? BoxShape.rectangle : BoxShape.circle,
+          ),
         ),
-        const SizedBox(height: 4),
-        const Wrap(
-          spacing: 12,
-          runSpacing: 2,
+        const SizedBox(width: 4),
+        Text(t, style: style),
+      ],
+    );
+    return Wrap(
+      spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final (v, t) in const [
+          (0.17, '10–25 %'),
+          (0.37, '25–50 %'),
+          (0.62, '50–75 %'),
+          (0.82, '75–100 %'),
+        ])
+          dot(_cloudGray(v), t),
+        Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            _Key(color: Color(0xFFD32F2F), text: 'Température °C'),
-            _Key(color: Color(0xFF1E88E5), text: 'Pluie/neige mm'),
-            _Key(color: Color(0xFF90A4AE), text: 'Nuages'),
-            _Key(
-              color: Color(0xFF6D4C41),
-              text: 'Vent km/h (flèche = vers où il va)',
-            ),
+            const Text('Pluie ', style: style),
+            for (final v in const [0.5, 1.5, 3.0, 5.0, 8.0, 15.0, 30.0])
+              Container(
+                width: 9,
+                height: 11,
+                color: colorFor(WeatherField.precipitation, v),
+              ),
           ],
         ),
+        dot(MeteogramPainter.sunColor, 'Soleil'),
+        dot(MeteogramPainter.windColor, 'Vent moyen', line: true),
+        dot(MeteogramPainter.gustColor, 'Rafales', line: true),
       ],
     );
   }
 }
 
-class _Key extends StatelessWidget {
-  const _Key({required this.color, required this.text});
-  final Color color;
-  final String text;
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(width: 10, height: 10, color: color),
-      const SizedBox(width: 4),
-      Text(text, style: const TextStyle(fontSize: 11)),
-    ],
-  );
+/// Gris des nuages : plus foncé = plus couvert ([v] entre 0 et 1).
+Color _cloudGray(double v) {
+  final g = (232 - 170 * v.clamp(0, 1)).round();
+  return Color.fromARGB(255, g, g, g);
 }
 
-class _MeteogramPainter extends CustomPainter {
-  _MeteogramPainter(this.h, this.px);
+/// Remplissage sous la courbe de température, par tranches de 2 °C :
+/// verts au-dessus de 0, bleus clairs en dessous.
+Color _tempBand(double t) {
+  if (t < 0) {
+    const blues = [Color(0xFFBDEFFA), Color(0xFF9EE4F5), Color(0xFF7FD8F0)];
+    return blues[math.min(2, (-t - 1) ~/ 2)];
+  }
+  const greens = [
+    Color(0xFF00E676),
+    Color(0xFF00D56C),
+    Color(0xFF00C462),
+    Color(0xFF00B058),
+    Color(0xFF009C4E),
+    Color(0xFF008844),
+  ];
+  return greens[math.min(5, t ~/ 2)];
+}
+
+class MeteogramPainter extends CustomPainter {
+  MeteogramPainter(
+    this.h,
+    this.px, {
+    this.sunrises = const [],
+    this.sunsets = const [],
+    DateTime? now,
+  }) : now = now ?? DateTime.now();
   final List<HourlyWeather> h;
   final double px;
+  final List<DateTime> sunrises;
+  final List<DateTime> sunsets;
+  final DateTime now;
 
-  static const left = 36.0;
-  static const cloudTop = 18.0;
-  static const cloudH = 14.0;
-  static const plotTop = 42.0;
-  static const plotH = 150.0;
-  static const windTop = plotTop + plotH + 8;
+  static const left = 34.0;
+  static const headerH = 34.0;
+  static const tempTop = headerH;
+  static const tempH = 130.0;
+  static const sunTop = tempTop + tempH + 34;
+  static const sunH = 46.0;
+  static const cloudTop = sunTop + sunH + 22;
+  static const cloudH = 120.0;
+  static const windTop = cloudTop + cloudH + 22;
+  static const windH = 104.0;
+  static const totalHeight = windTop + windH + 18;
+
+  static const sunColor = Color(0xFFF2B800);
+  static const windColor = Color(0xFF4FB3F7);
+  static const gustColor = Color(0xFF14968C);
+  static const kmhPerKnot = 1.852;
 
   void _text(
     Canvas c,
@@ -90,192 +182,603 @@ class _MeteogramPainter extends CustomPainter {
     final tp = TextPainter(
       text: TextSpan(
         text: s,
-        style: TextStyle(fontSize: size, color: color, fontWeight: weight),
+        style: TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: size,
+          color: color,
+          fontWeight: weight,
+        ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(c, at - Offset(center ? tp.width / 2 : 0, tp.height / 2));
   }
 
+  /// Abscisse d'un instant.
+  double _xt(DateTime t) =>
+      left + (t.difference(h.first.time).inMinutes / 60) * px + px / 2;
+
   @override
   void paint(Canvas c, Size size) {
     final n = h.length;
-    double x(int i) => left + i * px + px / 2;
+    double x(num i) => left + i * px + px / 2;
+    final right = left + n * px;
+    final panels = [
+      (tempTop, tempH),
+      (sunTop, sunH),
+      (cloudTop, cloudH),
+      (windTop, windH),
+    ];
 
-    // Températures : échelle arrondie à 5 °C.
-    final temps = h.map((e) => e.temperature).where((v) => !v.isNaN);
-    var tMin = (temps.reduce(math.min) / 5).floor() * 5.0;
-    var tMax = (temps.reduce(math.max) / 5).ceil() * 5.0;
-    if (tMax - tMin < 10) tMax = tMin + 10;
-    double yT(double t) => plotTop + plotH * (1 - (t - tMin) / (tMax - tMin));
-
-    final rains = h.map((e) => e.precipitation).where((v) => !v.isNaN);
-    final rMax = math.max(2.0, rains.isEmpty ? 0.0 : rains.reduce(math.max));
-    double yR(double r) => plotTop + plotH * (1 - r / rMax);
-
-    final grid = Paint()
-      ..color = Colors.black12
-      ..strokeWidth = 1;
-    final dayLine = Paint()
+    // Fonds blancs, journée en jaune pâle, cadres.
+    final frame = Paint()
       ..color = Colors.black38
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-
-    // Grille horizontale + axe température.
-    for (var t = tMin; t <= tMax; t += 5) {
-      c.drawLine(
-        Offset(left, yT(t)),
-        Offset(left + n * px, yT(t)),
-        t == 0
-            ? (Paint()
-                ..color = Colors.blue.shade200
-                ..strokeWidth = 1.5)
-            : grid,
-      );
-      _text(
-        c,
-        '${t.round()}°',
-        Offset(left - 14, yT(t)),
-        color: const Color(0xFFD32F2F),
-      );
-    }
-    // Axe pluie à droite.
-    for (final r in [0.0, rMax / 2, rMax]) {
-      _text(
-        c,
-        r.toStringAsFixed(r < 10 ? 1 : 0),
-        Offset(left + n * px + 16, yR(r)),
-        color: const Color(0xFF1E88E5),
-      );
+    final dayPaint = Paint()..color = const Color(0x22FFD400);
+    for (final (top, ph) in panels) {
+      int? from;
+      for (var i = 0; i <= n; i++) {
+        final d = i < n && _isDay(i);
+        if (d && from == null) from = i;
+        if (!d && from != null) {
+          c.drawRect(
+            Rect.fromLTRB(left + from * px, top, left + i * px, top + ph),
+            dayPaint,
+          );
+          from = null;
+        }
+      }
     }
 
-    // Jours et heures.
-    final dayFmt = DateFormat('EEE d MMM', 'fr_FR');
+    // Jours : séparateurs, noms, heures.
+    final dayName = DateFormat('EEEE', 'fr_FR');
+    final dayDate = DateFormat('dd.MM', 'fr_FR');
+    final sep = Paint()
+      ..color = Colors.black45
+      ..strokeWidth = 1;
+    var dayStart = 0;
+    void dayLabel(int a, int b) {
+      if (b - a < 5) return;
+      final mid = (x(a) + x(b)) / 2;
+      _text(c, dayName.format(h[a].time), Offset(mid, 9), size: 11.5);
+      _text(c, dayDate.format(h[a].time), Offset(mid, 23), size: 11);
+    }
+
     for (var i = 0; i < n; i++) {
       final t = h[i].time;
-      final x0 = left + i * px;
-      // Libellé du jour (pas pour un premier jour trop court).
-      if (t.hour == 0 || (i == 0 && t.hour <= 17)) {
-        if (t.hour == 0) {
-          c.drawLine(Offset(x0, 0), Offset(x0, windTop + 40), dayLine);
+      if (i > 0 && t.day != h[i - 1].time.day) {
+        final x0 = left + i * px;
+        for (final (top, ph) in panels) {
+          c.drawLine(Offset(x0, top), Offset(x0, top + ph), sep);
         }
-        _text(
-          c,
-          dayFmt.format(t),
-          Offset(x0 + 4, 6),
-          center: false,
-          weight: FontWeight.bold,
-        );
+        dayLabel(dayStart, i);
+        dayStart = i;
       }
       if (t.hour % 6 == 0) {
-        _text(
-          c,
-          '${t.hour}h',
-          Offset(x(i), plotTop + plotH + 2),
-          size: 9,
-          color: Colors.black54,
-        );
+        final label = t.hour == 0
+            ? DateFormat('EEE', 'fr_FR').format(t)
+            : t.hour.toString().padLeft(2, '0');
+        for (final (top, ph) in panels) {
+          _text(
+            c,
+            label,
+            Offset(x(i), top + ph + 7),
+            size: 8.5,
+            color: Colors.black54,
+          );
+        }
       }
     }
+    dayLabel(dayStart, n - 1);
 
-    // Bande de nébulosité.
-    for (var i = 0; i < n; i++) {
-      final cc = h[i].cloudCover;
-      if (cc.isNaN) continue;
-      c.drawRect(
-        Rect.fromLTWH(left + i * px, cloudTop, px, cloudH),
-        Paint()
-          ..color = Color.lerp(
-            const Color(0xFFFFF8E1),
-            const Color(0xFF546E7A),
-            cc / 100,
-          )!,
-      );
-    }
-    _text(c, 'nuages', Offset(left - 18, cloudTop + cloudH / 2), size: 8);
+    _paintTemperature(c, x, right);
+    _paintSun(c, x, right);
+    _paintClouds(c, x, right);
+    _paintWind(c, x, right);
 
-    // Barres de précipitations.
-    final rainPaint = Paint()..color = const Color(0xCC1E88E5);
-    for (var i = 0; i < n; i++) {
-      final r = h[i].precipitation;
-      if (r.isNaN || r <= 0) continue;
-      c.drawRect(
-        Rect.fromLTRB(
-          left + i * px + 1,
-          yR(r),
-          left + (i + 1) * px - 1,
-          plotTop + plotH,
-        ),
-        rainPaint,
-      );
+    for (final (top, ph) in panels) {
+      c.drawRect(Rect.fromLTRB(left, top, right, top + ph), frame);
     }
 
-    // Courbe de température.
-    final path = Path();
+    // Maintenant : trait pointillé.
+    final xn = _xt(now);
+    if (xn > left && xn < right) {
+      final dash = Paint()
+        ..color = Colors.black
+        ..strokeWidth = 1.4;
+      for (final (top, ph) in panels) {
+        for (var y = top; y < top + ph; y += 7) {
+          c.drawLine(
+            Offset(xn, y),
+            Offset(xn, math.min(y + 4, top + ph)),
+            dash,
+          );
+        }
+      }
+    }
+  }
+
+  bool _isDay(int i) {
+    final d = h[i].isDay;
+    if (d != null) return d;
+    final t = h[i].time.add(const Duration(minutes: 30));
+    for (var k = 0; k < sunrises.length && k < sunsets.length; k++) {
+      if (t.isAfter(sunrises[k]) && t.isBefore(sunsets[k])) return true;
+    }
+    return sunrises.isEmpty && t.hour >= 8 && t.hour < 17;
+  }
+
+  // ------------------------------------------------------------ Température
+
+  void _paintTemperature(Canvas c, double Function(num) x, double right) {
+    final n = h.length;
+    final temps = h.map((e) => e.temperature).where((v) => !v.isNaN);
+    if (temps.isEmpty) return;
+    var tMin = (temps.reduce(math.min) / 2).floor() * 2.0 - 2;
+    var tMax = (temps.reduce(math.max) / 2).ceil() * 2.0 + 6;
+    if (tMax - tMin < 12) tMax = tMin + 12;
+    double yT(double t) => tempTop + tempH * (1 - (t - tMin) / (tMax - tMin));
+
+    // Remplissage sous la courbe, par tranches de 2 °C.
+    final curve = Path();
+    final under = Path()..moveTo(x(0), tempTop + tempH);
     var started = false;
     for (var i = 0; i < n; i++) {
       final t = h[i].temperature;
-      if (t.isNaN) {
-        started = false;
-        continue;
-      }
+      if (t.isNaN) continue;
       if (!started) {
-        path.moveTo(x(i), yT(t));
+        curve.moveTo(x(i), yT(t));
         started = true;
       } else {
-        path.lineTo(x(i), yT(t));
+        curve.lineTo(x(i), yT(t));
+      }
+      under.lineTo(x(i), yT(t));
+    }
+    under
+      ..lineTo(x(n - 1), tempTop + tempH)
+      ..close();
+    c.save();
+    c.clipPath(under);
+    for (var t = tMin; t < tMax; t += 2) {
+      c.drawRect(
+        Rect.fromLTRB(left, yT(t + 2), right, yT(t)),
+        Paint()..color = _tempBand(t),
+      );
+    }
+    c.restore();
+
+    // Axe et ligne du 0 °C.
+    for (var t = (tMin / 5).ceil() * 5.0; t <= tMax; t += 5) {
+      _text(c, '${t.round()}', Offset(left - 12, yT(t)), size: 9.5);
+      if (t == 0) {
+        final p = Paint()
+          ..color = const Color(0xFF1E88E5)
+          ..strokeWidth = 1;
+        for (var xx = left; xx < right; xx += 6) {
+          c.drawLine(Offset(xx, yT(0)), Offset(xx + 3, yT(0)), p);
+        }
       }
     }
+    _text(
+      c,
+      '°C',
+      Offset(left - 12, tempTop - 6),
+      size: 9,
+      color: Colors.black54,
+    );
+
     c.drawPath(
-      path,
+      curve,
       Paint()
         ..color = const Color(0xFFD32F2F)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
+        ..strokeWidth = 3
+        ..strokeJoin = StrokeJoin.round,
     );
 
-    // Vent : une flèche toutes les 3 heures.
-    for (var i = 0; i < n; i++) {
-      if (h[i].time.hour % 3 != 0) continue;
-      final s = h[i].windSpeed;
-      final d = h[i].windDirection;
-      if (s.isNaN) continue;
-      final col = colorFor(WeatherField.wind, s) ?? Colors.brown;
-      if (!d.isNaN) {
-        c.save();
-        c.translate(x(i), windTop + 10);
-        c.rotate((d + 180) * math.pi / 180);
-        final arrow = Path()
-          ..moveTo(0, -8)
-          ..lineTo(5, 6)
-          ..lineTo(0, 3)
-          ..lineTo(-5, 6)
-          ..close();
-        c.drawPath(arrow, Paint()..color = col);
-        c.restore();
-      }
-      _text(c, '${s.round()}', Offset(x(i), windTop + 26), size: 9);
-      final g = h[i].windGusts;
-      if (!g.isNaN && g - s >= 15) {
+    // Min et max de chaque jour.
+    var a = 0;
+    for (var i = 1; i <= n; i++) {
+      if (i < n && h[i].time.day == h[a].time.day) continue;
+      final idx = [
+        for (var k = a; k < i; k++)
+          if (!h[k].temperature.isNaN) k,
+      ];
+      if (idx.length >= 6) {
+        final hi = idx.reduce(
+          (p, q) => h[p].temperature >= h[q].temperature ? p : q,
+        );
+        final lo = idx.reduce(
+          (p, q) => h[p].temperature <= h[q].temperature ? p : q,
+        );
         _text(
           c,
-          '${g.round()}',
-          Offset(x(i), windTop + 38),
-          size: 8,
-          color: Colors.red.shade700,
+          '${h[hi].temperature.round()}',
+          Offset(x(hi), yT(h[hi].temperature) - 9),
+          size: 11,
+          weight: FontWeight.bold,
+        );
+        _text(
+          c,
+          '${h[lo].temperature.round()}',
+          Offset(x(lo), yT(h[lo].temperature) + 10),
+          size: 11,
+          weight: FontWeight.bold,
+        );
+      }
+      a = i;
+    }
+
+    // Pictos du ciel toutes les 6 heures, au-dessus de la courbe.
+    for (var i = 0; i < n; i++) {
+      if (h[i].time.hour % 6 != 2) continue;
+      final t = h[i].temperature;
+      if (t.isNaN) continue;
+      // Au-dessus du plus haut point de la courbe alentour (et du max écrit).
+      var near = t;
+      for (var k = math.max(0, i - 3); k <= math.min(n - 1, i + 3); k++) {
+        if (!h[k].temperature.isNaN) near = math.max(near, h[k].temperature);
+      }
+      final y = math.max(tempTop + 13, yT(near) - 36);
+      _paintSky(c, Offset(x(i), y), h[i], _isDay(i));
+    }
+  }
+
+  void _paintSky(Canvas c, Offset o, HourlyWeather w, bool day) {
+    final code = w.weatherCode;
+    final cc = w.cloudCover;
+    final cloudy = (code != null && code >= 2) || (!cc.isNaN && cc >= 40);
+    final overcast =
+        code == 3 || (code != null && code >= 45) || (!cc.isNaN && cc >= 85);
+    final rain =
+        code != null &&
+        ((code >= 51 && code <= 67) ||
+            (code >= 80 && code <= 82) ||
+            code >= 95);
+    final snow =
+        code != null &&
+        ((code >= 71 && code <= 77) || code == 85 || code == 86);
+    final storm = code != null && code >= 95;
+
+    if (!overcast) {
+      final so = cloudy ? o + const Offset(-4, -4) : o;
+      if (day) {
+        final ray = Paint()
+          ..color = sunColor
+          ..strokeWidth = 1.6;
+        for (var k = 0; k < 8; k++) {
+          final a = k * math.pi / 4;
+          c.drawLine(
+            so + Offset(math.cos(a) * 8, math.sin(a) * 8),
+            so + Offset(math.cos(a) * 11, math.sin(a) * 11),
+            ray,
+          );
+        }
+        c.drawCircle(so, 6, Paint()..color = const Color(0xFFFFD400));
+      } else {
+        final moon = Path()
+          ..addOval(Rect.fromCircle(center: so, radius: 7))
+          ..fillType = PathFillType.evenOdd;
+        final cut = Path()
+          ..addOval(
+            Rect.fromCircle(center: so + const Offset(4, -3), radius: 6),
+          );
+        final crescent = Path.combine(PathOperation.difference, moon, cut);
+        c.drawPath(crescent, Paint()..color = Colors.white);
+        c.drawPath(
+          crescent,
+          Paint()
+            ..color = Colors.black87
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
         );
       }
     }
-    _text(c, 'vent', Offset(left - 18, windTop + 10), size: 8);
+    if (cloudy || overcast || rain || snow) {
+      final co = o + const Offset(3, 3);
+      final fill = Paint()
+        ..color = overcast ? const Color(0xFFCFD8DC) : Colors.white;
+      final line = Paint()
+        ..color = const Color(0xFF546E7A)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2;
+      final cloud = Path()
+        ..addOval(Rect.fromCircle(center: co + const Offset(-6, 2), radius: 5))
+        ..addOval(Rect.fromCircle(center: co + const Offset(1, -2), radius: 7))
+        ..addOval(Rect.fromCircle(center: co + const Offset(7, 2), radius: 5))
+        ..addRect(Rect.fromLTRB(co.dx - 6, co.dy + 1, co.dx + 7, co.dy + 7));
+      final merged = Path.combine(PathOperation.union, cloud, Path());
+      c.drawPath(merged, fill);
+      c.drawPath(merged, line);
+      if (rain) {
+        final drop = Paint()
+          ..color = const Color(0xFF2A00FA)
+          ..strokeWidth = 1.6;
+        for (final dx in [-4.0, 1.0, 6.0]) {
+          c.drawLine(co + Offset(dx, 10), co + Offset(dx - 2, 15), drop);
+        }
+      }
+      if (snow) {
+        for (final dx in [-4.0, 1.0, 6.0]) {
+          c.drawCircle(
+            co + Offset(dx, 12),
+            1.6,
+            Paint()..color = const Color(0xFF5882C1),
+          );
+        }
+      }
+      if (storm) {
+        final bolt = Path()
+          ..moveTo(co.dx + 1, co.dy + 7)
+          ..lineTo(co.dx - 2, co.dy + 13)
+          ..lineTo(co.dx + 1, co.dy + 13)
+          ..lineTo(co.dx - 1, co.dy + 18)
+          ..lineTo(co.dx + 4, co.dy + 11)
+          ..lineTo(co.dx + 1, co.dy + 11)
+          ..close();
+        c.drawPath(bolt, Paint()..color = const Color(0xFFFFB300));
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ Soleil
+
+  void _paintSun(Canvas c, double Function(num) x, double right) {
+    final n = h.length;
+    double yS(double m) => sunTop + sunH * (1 - m / 60);
+    final grid = Paint()
+      ..color = Colors.black12
+      ..strokeWidth = 1;
+    c.drawLine(Offset(left, yS(30)), Offset(right, yS(30)), grid);
+    for (final m in [0, 30, 60]) {
+      _text(c, '$m', Offset(left - 12, yS(m.toDouble())), size: 9);
+    }
     _text(
       c,
-      'rafales',
-      Offset(left - 18, windTop + 38),
-      size: 7,
-      color: Colors.red.shade700,
+      'soleil',
+      Offset(2, sunTop - 9),
+      size: 8.5,
+      color: Colors.black54,
+      center: false,
+    );
+    final bar = Paint()..color = sunColor;
+    for (var i = 0; i < n; i++) {
+      final m = h[i].sunshine;
+      if (m.isNaN || m < 1) continue;
+      c.drawRect(
+        Rect.fromLTRB(
+          left + i * px + 0.6,
+          yS(math.min(60, m)),
+          left + (i + 1) * px - 0.6,
+          sunTop + sunH,
+        ),
+        bar,
+      );
+    }
+    // Lever et coucher.
+    final hm = DateFormat('HH:mm');
+    final last = h.last.time;
+    const brown = Color(0xFF7A5A00);
+    // Petit triangle (lever vers le haut, coucher vers le bas) et l'heure.
+    void mark(DateTime t, bool up) {
+      final xx = _xt(t);
+      if (t.isBefore(h.first.time) || t.isAfter(last) || xx < left + 30) {
+        return;
+      }
+      const y = sunTop - 8;
+      final tri = Path()
+        ..moveTo(xx - 18, up ? y + 4 : y - 4)
+        ..lineTo(xx - 14, up ? y - 4 : y + 4)
+        ..lineTo(xx - 10, up ? y + 4 : y - 4)
+        ..close();
+      c.drawPath(tri, Paint()..color = brown);
+      _text(
+        c,
+        hm.format(t),
+        Offset(xx - 7, y),
+        size: 9,
+        color: brown,
+        center: false,
+      );
+    }
+
+    for (final t in sunrises) {
+      mark(t, true);
+    }
+    for (final t in sunsets) {
+      mark(t, false);
+    }
+    // Total de soleil de chaque journée, écrit le soir.
+    var a = 0;
+    for (var i = 1; i <= n; i++) {
+      if (i < n && h[i].time.day == h[a].time.day) continue;
+      final ms = [for (var k = a; k < i; k++) h[k].sunshine]
+          .where((v) => !v.isNaN);
+      final evening = [
+        for (var k = a; k < i; k++)
+          if (h[k].time.hour == 20) k,
+      ];
+      if (ms.isNotEmpty && evening.isNotEmpty) {
+        final tot = ms.fold<double>(0, (p, q) => p + q).round();
+        _text(
+          c,
+          '${tot ~/ 60} h ${(tot % 60).toString().padLeft(2, '0')}',
+          Offset(x(evening.first), sunTop + sunH / 2),
+          size: 9.5,
+          color: brown,
+          weight: FontWeight.bold,
+        );
+      }
+      a = i;
+    }
+  }
+
+  // -------------------------------------------------------- Nuages et pluie
+
+  void _paintClouds(Canvas c, double Function(num) x, double right) {
+    final n = h.length;
+    const maxKm = 10.0;
+    double yA(double km) => cloudTop + cloudH * (1 - km / maxKm);
+    // Limites entre niveaux : à mi-chemin des altitudes voisines.
+    final bounds = <double>[0];
+    for (var k = 0; k < cloudLevelsKm.length - 1; k++) {
+      bounds.add((cloudLevelsKm[k] + cloudLevelsKm[k + 1]) / 2);
+    }
+    bounds.add(maxKm);
+    for (var i = 0; i < n; i++) {
+      final lv = h[i].cloudLevels;
+      for (var k = 0; k < lv.length && k < cloudLevelsKm.length; k++) {
+        final v = lv[k];
+        if (v.isNaN || v < 10) continue;
+        c.drawRect(
+          Rect.fromLTRB(
+            left + i * px,
+            yA(bounds[k + 1]),
+            left + (i + 1) * px + 0.4,
+            yA(bounds[k]),
+          ),
+          Paint()..color = _cloudGray(v / 100),
+        );
+      }
+    }
+    for (final km in [0, 2, 4, 6, 8]) {
+      _text(c, '$km', Offset(right + 9, yA(km.toDouble())), size: 9);
+    }
+    _text(
+      c,
+      'km',
+      Offset(right + 9, cloudTop - 6),
+      size: 8.5,
+      color: Colors.black54,
+    );
+
+    // Pluie en barres, nuancier des précipitations.
+    final rains = h.map((e) => e.precipitation).where((v) => !v.isNaN);
+    final rMax = math.max(
+      4.0,
+      rains.isEmpty ? 0.0 : (rains.reduce(math.max)).ceilToDouble(),
+    );
+    double yR(double r) => cloudTop + cloudH * (1 - r / rMax);
+    for (var i = 0; i < n; i++) {
+      final r = h[i].precipitation;
+      final col = colorFor(WeatherField.precipitation, r);
+      if (col == null) continue;
+      c.drawRect(
+        Rect.fromLTRB(
+          left + i * px + 0.8,
+          yR(math.min(r, rMax)),
+          left + (i + 1) * px - 0.8,
+          cloudTop + cloudH,
+        ),
+        Paint()..color = col,
+      );
+    }
+    for (final r in [0.0, rMax / 2, rMax]) {
+      _text(
+        c,
+        r == r.roundToDouble() ? '${r.round()}' : r.toStringAsFixed(1),
+        Offset(left - 12, yR(r)),
+        size: 9,
+        color: const Color(0xFF2A00FA),
+      );
+    }
+    _text(
+      c,
+      'mm/h',
+      Offset(2, cloudTop - 9),
+      size: 8.5,
+      color: const Color(0xFF2A00FA),
+      center: false,
     );
   }
 
+  // -------------------------------------------------------------------- Vent
+
+  void _paintWind(Canvas c, double Function(num) x, double right) {
+    final n = h.length;
+    double kn(double v) => v / kmhPerKnot;
+    final gusts = h.map((e) => e.windGusts).where((v) => !v.isNaN).map(kn);
+    final speeds = h.map((e) => e.windSpeed).where((v) => !v.isNaN).map(kn);
+    final top = [...gusts, ...speeds].fold<double>(10, math.max);
+    final wMax = math.max(15.0, (top / 5).ceil() * 5.0 + 5);
+    final plotTop = windTop + 22; // place pour les flèches
+    final plotH = windH - 22;
+    double yW(double v) => plotTop + plotH * (1 - v / wMax);
+    final step = wMax <= 20 ? 5 : (wMax <= 40 ? 10 : 20);
+    for (var v = 0; v <= wMax; v += step) {
+      _text(c, '$v', Offset(left - 12, yW(v.toDouble())), size: 9);
+    }
+    _text(
+      c,
+      'nœuds',
+      Offset(2, windTop - 9),
+      size: 8.5,
+      color: Colors.black54,
+      center: false,
+    );
+
+    Path line(double Function(HourlyWeather) f) {
+      final p = Path();
+      var started = false;
+      for (var i = 0; i < n; i++) {
+        final v = f(h[i]);
+        if (v.isNaN) {
+          started = false;
+          continue;
+        }
+        if (!started) {
+          p.moveTo(x(i), yW(kn(v)));
+          started = true;
+        } else {
+          p.lineTo(x(i), yW(kn(v)));
+        }
+      }
+      return p;
+    }
+
+    c.drawPath(
+      line((e) => e.windGusts),
+      Paint()
+        ..color = gustColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+    c.drawPath(
+      line((e) => e.windSpeed),
+      Paint()
+        ..color = windColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+
+    // Flèches toutes les 3 heures : vers où va le vent.
+    final ap = Paint()..color = Colors.black;
+    for (var i = 0; i < n; i++) {
+      if (h[i].time.hour % 3 != 0) continue;
+      final d = h[i].windDirection;
+      if (d.isNaN) continue;
+      c.save();
+      c.translate(x(i), windTop + 11);
+      c.rotate((d + 180) * math.pi / 180);
+      c.drawLine(
+        const Offset(0, 7),
+        const Offset(0, -3),
+        ap..strokeWidth = 1.8,
+      );
+      c.drawPath(
+        Path()
+          ..moveTo(0, -8)
+          ..lineTo(4, -1)
+          ..lineTo(-4, -1)
+          ..close(),
+        ap,
+      );
+      c.restore();
+    }
+  }
+
   @override
-  bool shouldRepaint(covariant _MeteogramPainter old) =>
+  bool shouldRepaint(covariant MeteogramPainter old) =>
       old.h != h || old.px != px;
 }

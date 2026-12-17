@@ -43,7 +43,48 @@ const weatherModels = <WeatherModel>[
     'ICON-CH2',
     'MétéoSuisse · 2 km · Suisse et Alpes · environ 5 jours',
   ),
+  WeatherModel(
+    'icon_d2',
+    'ICON-D2',
+    'DWD (Allemagne) · 2 km · Alpes et Europe centrale · environ 2 jours',
+  ),
+  WeatherModel(
+    'italia_meteo_arpae_icon_2i',
+    'ICON-2I',
+    'ItaliaMeteo / ARPAE · 2 km · Italie et Alpes · environ 3 jours',
+  ),
+  WeatherModel(
+    'geosphere_seamless',
+    'GeoSphere',
+    'GeoSphere Austria · 1 km (C-LAEF) puis ECMWF · Autriche · environ 7 jours',
+  ),
+  WeatherModel(
+    'ecmwf_ifs',
+    'ECMWF IFS',
+    'Centre européen · 9 km · toute l\'Europe · environ 15 jours',
+  ),
 ];
+
+/// Modèles proposés dans les menus (bandeau, météogramme), choisis dans
+/// les paramètres. Tous par défaut.
+final enabledModelIds = ValueNotifier<Set<String>>({
+  for (final m in weatherModels) m.id,
+});
+
+/// Modèles proposés, dans l'ordre de la liste.
+List<WeatherModel> get enabledModels => [
+  for (final m in weatherModels)
+    if (enabledModelIds.value.contains(m.id) || m == selectedModel.value) m,
+];
+
+Future<void> setModelEnabled(String id, bool on) async {
+  final s = {...enabledModelIds.value};
+  on ? s.add(id) : s.remove(id);
+  if (s.isEmpty) return; // au moins un modèle
+  enabledModelIds.value = s;
+  final p = await SharedPreferences.getInstance();
+  await p.setStringList('enabledModels', s.toList());
+}
 
 /// Modèle choisi, partagé par la fiche du point, le météogramme et les
 /// couches météo. Mémorisé entre deux lancements.
@@ -51,6 +92,11 @@ final selectedModel = ValueNotifier<WeatherModel>(weatherModels.first);
 
 Future<void> loadSelectedModel() async {
   final p = await SharedPreferences.getInstance();
+  if (p.getStringList('enabledModels') case final l?) {
+    final known = {for (final m in weatherModels) m.id};
+    final s = l.where(known.contains).toSet();
+    if (s.isNotEmpty) enabledModelIds.value = s;
+  }
   final id = p.getString('model');
   selectedModel.value = weatherModels.firstWhere(
     (m) => m.id == id,
@@ -78,6 +124,9 @@ class HourlyWeather {
     required this.windGusts,
     required this.freezingLevel,
     required this.snowDepth,
+    this.isDay,
+    this.sunshine = double.nan,
+    this.cloudLevels = const [],
   });
   final DateTime time;
   final double temperature;
@@ -91,6 +140,15 @@ class HourlyWeather {
   final double windGusts;
   final double freezingLevel;
   final double snowDepth; // en mètres
+
+  /// Jour (vrai) ou nuit, si le modèle le donne.
+  final bool? isDay;
+
+  /// Minutes de soleil dans l'heure (0 à 60).
+  final double sunshine;
+
+  /// Nébulosité (%) par niveau d'altitude, dans l'ordre de [cloudLevelsKm].
+  final List<double> cloudLevels;
 
   /// Vrai si le modèle donne au moins la température à cette heure.
   bool get hasData => !temperature.isNaN;
@@ -119,7 +177,13 @@ class PointWeather {
     required this.elevation,
     required this.hours,
     required this.daily,
+    this.sunrises = const [],
+    this.sunsets = const [],
   });
+
+  /// Heures de lever et de coucher du soleil, jour par jour.
+  final List<DateTime> sunrises;
+  final List<DateTime> sunsets;
 
   final WeatherModel model;
   final double? elevation;
@@ -143,11 +207,47 @@ List<T> _col<T>(
     ? (h[k] as List).map(f).toList()
     : List<T>.generate(n, (_) => f(null));
 
-const _hourlyVars =
-    'temperature_2m,apparent_temperature,'
-    'precipitation_probability,precipitation,weather_code,cloud_cover,'
-    'wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height,'
-    'snow_depth';
+/// Niveaux de pression du météogramme et leur altitude moyenne (km).
+const cloudPressureLevels = [1000, 925, 850, 700, 600, 500, 400, 300];
+const cloudLevelsKm = [0.1, 0.8, 1.5, 3.0, 4.2, 5.6, 7.2, 9.2];
+
+final _hourlyVars = [
+  'temperature_2m',
+  'apparent_temperature',
+  'precipitation_probability',
+  'precipitation',
+  'weather_code',
+  'cloud_cover',
+  'cloud_cover_low',
+  'cloud_cover_mid',
+  'cloud_cover_high',
+  for (final l in cloudPressureLevels) 'cloud_cover_${l}hPa',
+  'wind_speed_10m',
+  'wind_direction_10m',
+  'wind_gusts_10m',
+  'freezing_level_height',
+  'snow_depth',
+  'is_day',
+  'sunshine_duration',
+].join(',');
+
+/// Nébulosité par altitude : niveaux de pression si le modèle les donne,
+/// sinon nuages bas (0-2 km), moyens (2-6 km) et hauts (6-10 km).
+List<double> _cloudLevelsAt(
+  List<List<double>> levels,
+  List<double> low,
+  List<double> mid,
+  List<double> high,
+  int i,
+) {
+  final byLevel = [for (final l in levels) l[i]];
+  if (byLevel.any((v) => !v.isNaN)) return byLevel;
+  if (low[i].isNaN && mid[i].isNaN && high[i].isNaN) return const [];
+  return [
+    for (final km in cloudLevelsKm)
+      km < 2 ? low[i] : (km < 6 ? mid[i] : high[i]),
+  ];
+}
 
 Future<Map<String, dynamic>> _get(Uri uri, http.Client? client) async {
   final c = client ?? http.Client();
@@ -189,6 +289,14 @@ PointWeather parsePointWeather(
   final wg = _col(h, 'wind_gusts_10m', _d, n);
   final fl = _col(h, 'freezing_level_height', _d, n);
   final sd = _col(h, 'snow_depth', _d, n);
+  final day = _col(h, 'is_day', (v) => v is num ? v != 0 : null, n);
+  final sun = _col(h, 'sunshine_duration', _d, n);
+  final low = _col(h, 'cloud_cover_low', _d, n);
+  final mid = _col(h, 'cloud_cover_mid', _d, n);
+  final high = _col(h, 'cloud_cover_high', _d, n);
+  final levels = [
+    for (final l in cloudPressureLevels) _col(h, 'cloud_cover_${l}hPa', _d, n),
+  ];
 
   final start = (now ?? DateTime.now()).subtract(const Duration(hours: 1));
   final hours = <HourlyWeather>[];
@@ -208,6 +316,9 @@ PointWeather parsePointWeather(
       windGusts: wg[i],
       freezingLevel: fl[i],
       snowDepth: sd[i],
+      isDay: day[i],
+      sunshine: sun[i].isNaN ? double.nan : sun[i] / 60,
+      cloudLevels: _cloudLevelsAt(levels, low, mid, high, i),
     );
     if (hw.hasData) hours.add(hw);
   }
@@ -250,11 +361,19 @@ PointWeather parsePointWeather(
     );
   }
 
+  final d = j['daily'] as Map<String, dynamic>? ?? const {};
+  List<DateTime> times0(String k) => [
+    for (final v in (d[k] as List?) ?? const [])
+      if (v is String) ?DateTime.tryParse(v),
+  ];
+
   return PointWeather(
     model: model,
     elevation: (j['elevation'] as num?)?.toDouble(),
     hours: hours,
     daily: daily,
+    sunrises: times0('sunrise'),
+    sunsets: times0('sunset'),
   );
 }
 
@@ -268,6 +387,7 @@ Future<PointWeather> fetchWeather(
     'latitude': p.latitude.toStringAsFixed(4),
     'longitude': p.longitude.toStringAsFixed(4),
     'hourly': _hourlyVars,
+    'daily': 'sunrise,sunset',
     'models': m.id,
     'timezone': 'auto',
     'forecast_days': '5',
@@ -291,9 +411,10 @@ enum WeatherField {
   precipitation('Précipitations', 'mm/h'),
   cloudCover('Nébulosité', '%'),
   snowDepth('Hauteur de neige', 'cm'),
-  wind('Vent (flèches)', 'km/h'),
+  wind('Vent', 'km/h'),
   sunshine('Ensoleillement journalier', '%'),
-  freshSnow('Neige fraîche', 'cm/jour');
+  freshSnow('Neige fraîche', 'cm/jour'),
+  relativeSnow('Neige relative', '%');
 
   const WeatherField(this.label, this.unit);
   final String label;
@@ -301,12 +422,15 @@ enum WeatherField {
 }
 
 class GridCell {
-  GridCell(this.center, this.values, this.windDir);
+  GridCell(this.center, this.values, this.windDir, {this.layers = const []});
   final LatLng center;
 
   /// Valeur par heure (NaN si absente).
   final List<double> values;
   final List<double> windDir;
+
+  /// Nébulosité : nuages bas, moyens et hauts (%), heure par heure.
+  final List<List<double>> layers;
 }
 
 class WeatherGrid {
@@ -329,11 +453,13 @@ class WeatherGrid {
 String _varFor(WeatherField f) => switch (f) {
   WeatherField.temperature => 'temperature_2m',
   WeatherField.precipitation => 'precipitation',
-  WeatherField.cloudCover => 'cloud_cover',
+  WeatherField.cloudCover =>
+    'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high',
   WeatherField.snowDepth => 'snow_depth',
   WeatherField.wind => 'wind_speed_10m,wind_direction_10m',
   WeatherField.sunshine => 'sunshine_duration',
   WeatherField.freshSnow => 'snowfall_sum',
+  WeatherField.relativeSnow => 'snow_depth',
 };
 
 /// Récupère une grille de [cols] x [rows] points couvrant la zone visible.
@@ -383,7 +509,11 @@ Future<WeatherGrid> fetchWeatherGrid({
       ];
       times = [for (final k in keep) DateTime.parse(t[k])];
     }
-    final key = field == WeatherField.wind ? 'wind_speed_10m' : _varFor(field);
+    final key = switch (field) {
+      WeatherField.wind => 'wind_speed_10m',
+      WeatherField.cloudCover => 'cloud_cover',
+      _ => _varFor(field),
+    };
     final raw = (h[key] as List?) ?? const [];
     final dir = (h['wind_direction_10m'] as List?) ?? const [];
     double at(List l, int k) => k < l.length ? _d(l[k]) : double.nan;
@@ -391,7 +521,21 @@ Future<WeatherGrid> fetchWeatherGrid({
     if (field == WeatherField.snowDepth) {
       values = values.map((v) => v * 100).toList(); // m -> cm
     }
-    cells.add(GridCell(centers[i], values, [for (final k in keep) at(dir, k)]));
+    final layers = field != WeatherField.cloudCover
+        ? const <List<double>>[]
+        : [
+            for (final v in [
+              'cloud_cover_low',
+              'cloud_cover_mid',
+              'cloud_cover_high',
+            ])
+              [for (final k in keep) at((h[v] as List?) ?? const [], k)],
+          ];
+    cells.add(
+      GridCell(centers[i], values, [
+        for (final k in keep) at(dir, k),
+      ], layers: layers),
+    );
   }
   // Retire les heures finales sans aucune donnée (fin de l'échéance du modèle).
   var last = (times ?? const []).length;
@@ -408,6 +552,7 @@ Future<WeatherGrid> fetchWeatherGrid({
           c.center,
           c.values.sublist(0, last),
           c.windDir.sublist(0, last),
+          layers: [for (final l in c.layers) l.sublist(0, last)],
         ),
     ],
     dLat: dLat,

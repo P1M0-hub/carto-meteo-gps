@@ -27,39 +27,61 @@ const Scale temperatureScale = [
   (30, Color(0xFFB71C1C)),
 ];
 
+/// Précipitations (mm/h), échelle de type radar.
 const Scale precipitationScale = [
-  (0.1, Color(0xFFB3E5FC)),
-  (0.5, Color(0xFF4FC3F7)),
-  (1, Color(0xFF1E88E5)),
-  (2, Color(0xFF3949AB)),
-  (5, Color(0xFF8E24AA)),
-  (10, Color(0xFFD81B60)),
+  (0.2, Color(0xFF9E849A)),
+  (1, Color(0xFF2A00FA)),
+  (2, Color(0xFF2A933B)),
+  (4, Color(0xFF49FF36)),
+  (6, Color(0xFFFCFF2D)),
+  (10, Color(0xFFFACA1E)),
+  (20, Color(0xFFF87C00)),
+  (40, Color(0xFFF70C00)),
+  (60, Color(0xFFAC00DB)),
 ];
 
+/// Nébulosité : nuages bas, moyens et hauts. Plus le ciel est couvert,
+/// plus la couleur est opaque.
+const cloudLowColor = Color(0xFF5882C1);
+const cloudMidColor = Color(0xFF96A9C3);
+const cloudHighColor = Color(0xFFECF2FA);
+
+/// Utilisée seulement si le modèle ne détaille pas les trois étages.
 const Scale cloudScale = [
-  (10, Color(0xFFECEFF1)),
-  (30, Color(0xFFCFD8DC)),
-  (50, Color(0xFFB0BEC5)),
-  (70, Color(0xFF90A4AE)),
-  (90, Color(0xFF607D8B)),
+  (10, Color(0xFFECF2FA)),
+  (50, Color(0xFF96A9C3)),
+  (90, Color(0xFF5882C1)),
 ];
 
-const Scale snowScale = [
-  (1, Color(0xFFE1F5FE)),
-  (10, Color(0xFFB3E5FC)),
-  (30, Color(0xFF81D4FA)),
-  (60, Color(0xFF29B6F6)),
-  (100, Color(0xFF0288D1)),
-  (200, Color(0xFF01579B)),
+/// Couleurs de la neige (hauteur et neige fraîche), comme sur whiterisk.
+const _snowColors = [
+  Color(0xFFCDFFCD),
+  Color(0xFF99F0B2),
+  Color(0xFF53BD9F),
+  Color(0xFF3296B4),
+  Color(0xFF0670B0),
+  Color(0xFF054F8C),
+  Color(0xFF610432),
+  Color(0xFF4D020F),
 ];
 
+final Scale snowScale = [
+  for (final (i, v) in const [1, 20, 50, 80, 120, 200, 300, 400].indexed)
+    (v.toDouble(), _snowColors[i]),
+];
+
+/// Vent (km/h) : rien sous 12 km/h.
 const Scale windScale = [
-  (0, Color(0xFF66BB6A)),
-  (15, Color(0xFFC0CA33)),
-  (30, Color(0xFFFFB300)),
-  (50, Color(0xFFF4511E)),
-  (70, Color(0xFFC62828)),
-  (90, Color(0xFF6A1B9A)),
+  (0, Color(0xFFCCCCCC)),
+  (12, Color(0xFF59CC00)),
+  (24, Color(0xFF90CC00)),
+  (36, Color(0xFFC7CC00)),
+  (48, Color(0xFFCC9A00)),
+  (60, Color(0xFFCC2C00)),
+  (72, Color(0xFFCC000C)),
+  (84, Color(0xFFCC0043)),
+  (96, Color(0xFFCC007A)),
+  (108, Color(0xFFCC00B1)),
 ];
 
 const Scale sunshineScale = [
@@ -71,16 +93,24 @@ const Scale sunshineScale = [
   (90, Color(0xFFFFA000)),
 ];
 
-const Scale freshSnowScale = [
-  (1, Color(0xFFE1F5FE)),
-  (5, Color(0xFF81D4FA)),
-  (10, Color(0xFF29B6F6)),
-  (20, Color(0xFF3949AB)),
-  (30, Color(0xFF8E24AA)),
-  (50, Color(0xFFD81B60)),
+final Scale freshSnowScale = [
+  for (final (i, v) in const [1, 10, 20, 30, 40, 60, 80, 100].indexed)
+    (v.toDouble(), _snowColors[i]),
+];
+
+/// Hauteur de neige relative (% de la normale), comme sur whiterisk.
+const Scale relativeSnowScale = [
+  (0, Color(0xFFAC2720)),
+  (30, Color(0xFFFB6723)),
+  (60, Color(0xFFFDD35D)),
+  (90, Color(0xFFFFFF99)),
+  (110, Color(0xFFBCE5F0)),
+  (140, Color(0xFF65A5CD)),
+  (170, Color(0xFF386094)),
 ];
 
 Scale scaleFor(WeatherField f) => switch (f) {
+  WeatherField.relativeSnow => relativeSnowScale,
   WeatherField.freshSnow => freshSnowScale,
   WeatherField.sunshine => sunshineScale,
   WeatherField.temperature => temperatureScale,
@@ -94,8 +124,9 @@ Scale scaleFor(WeatherField f) => switch (f) {
 Color? colorFor(WeatherField f, double v) {
   if (v.isNaN) return null;
   final s = scaleFor(f);
-  if (f != WeatherField.temperature &&
-      f != WeatherField.wind &&
+  if (f == WeatherField.wind) {
+    if (v < 12) return null;
+  } else if (f != WeatherField.temperature &&
       f != WeatherField.sunshine &&
       v < s.first.$1) {
     return null;
@@ -113,12 +144,13 @@ String _fmt(WeatherField f, double v) => switch (f) {
 };
 
 /// Couches à placer dans la carte pour l'heure [hour] de la grille.
-/// [labels] : écrire la valeur au centre de chaque case.
+/// [labels] : écrire la valeur au centre de chaque case. [opacity] :
+/// transparence des couleurs (réglable dans le bandeau du bas).
 List<Widget> weatherMapLayers(
   WeatherGrid g,
   int hour, {
   bool labels = true,
-  double alpha = 0.45,
+  double opacity = 0.5,
   ui.Image? image,
 }) {
   if (g.times.isEmpty) return const [];
@@ -127,17 +159,53 @@ List<Widget> weatherMapLayers(
 
   // Rendu lissé : une image d'un pixel par case, agrandie avec un filtrage
   // qui fond les cases entre elles.
-  if (image != null && f != WeatherField.wind) {
-    return [
-      GridImageLayer(image: image, bounds: gridBounds(g)),
-      if (labels) _labelLayer(g, h),
-    ];
-  }
+  final colors = image != null
+      ? <Widget>[
+          Opacity(
+            opacity: opacity,
+            child: GridImageLayer(image: image, bounds: gridBounds(g)),
+          ),
+        ]
+      : f == WeatherField.wind
+      ? const <Widget>[]
+      : <Widget>[
+          Opacity(
+            opacity: opacity,
+            child: PolygonLayer(
+              polygons: [
+                for (final c in g.cells)
+                  if (colorFor(f, c.values[h]) case final col?)
+                    Polygon(
+                      points: [
+                        LatLng(
+                          c.center.latitude - g.dLat / 2,
+                          c.center.longitude - g.dLon / 2,
+                        ),
+                        LatLng(
+                          c.center.latitude - g.dLat / 2,
+                          c.center.longitude + g.dLon / 2,
+                        ),
+                        LatLng(
+                          c.center.latitude + g.dLat / 2,
+                          c.center.longitude + g.dLon / 2,
+                        ),
+                        LatLng(
+                          c.center.latitude + g.dLat / 2,
+                          c.center.longitude - g.dLon / 2,
+                        ),
+                      ],
+                      color: col,
+                    ),
+              ],
+            ),
+          ),
+        ];
 
   if (f == WeatherField.wind) {
-    // Flèches statiques : direction = vers où souffle le vent, couleur et
-    // taille selon la force.
+    // Couleurs en transparence, flèches par-dessus : direction = vers où
+    // souffle le vent.
     return [
+      ...colors,
       MarkerLayer(
         markers: [
           for (final c in g.cells)
@@ -153,36 +221,7 @@ List<Widget> weatherMapLayers(
     ];
   }
 
-  return [
-    PolygonLayer(
-      polygons: [
-        for (final c in g.cells)
-          if (colorFor(f, c.values[h]) case final col?)
-            Polygon(
-              points: [
-                LatLng(
-                  c.center.latitude - g.dLat / 2,
-                  c.center.longitude - g.dLon / 2,
-                ),
-                LatLng(
-                  c.center.latitude - g.dLat / 2,
-                  c.center.longitude + g.dLon / 2,
-                ),
-                LatLng(
-                  c.center.latitude + g.dLat / 2,
-                  c.center.longitude + g.dLon / 2,
-                ),
-                LatLng(
-                  c.center.latitude + g.dLat / 2,
-                  c.center.longitude - g.dLon / 2,
-                ),
-              ],
-              color: col.withValues(alpha: alpha),
-            ),
-      ],
-    ),
-    if (labels) _labelLayer(g, h),
-  ];
+  return [...colors, if (labels) _labelLayer(g, h)];
 }
 
 Widget _labelLayer(WeatherGrid g, int h) {
@@ -229,40 +268,150 @@ LatLngBounds gridBounds(WeatherGrid g) {
   );
 }
 
-/// Image de la grille pour l'heure [hour] : un pixel par case, transparent
-/// là où il n'y a rien à montrer.
-Future<ui.Image?> gridImage(WeatherGrid g, int hour, {double alpha = 0.5}) {
+/// Nébulosité d'une case : nuages hauts (blancs), puis moyens, puis bas
+/// (bleus) par-dessus ; chaque étage d'autant plus opaque qu'il est couvert.
+/// Renvoie (rouge, vert, bleu, alpha) entre 0 et 1, ou null.
+(double, double, double, double)? cloudPixel(GridCell c, int h) {
+  final ls = c.layers;
+  final List<(double, Color)> stack;
+  if (ls.length == 3 && ls.any((l) => h < l.length && !l[h].isNaN)) {
+    double v(int k) => h < ls[k].length && !ls[k][h].isNaN ? ls[k][h] : 0;
+    stack = [
+      (v(2), cloudHighColor),
+      (v(1), cloudMidColor),
+      (v(0), cloudLowColor),
+    ];
+  } else {
+    final v = c.values[h];
+    if (v.isNaN) return null;
+    stack = [(v, cloudHighColor)];
+  }
+  var r = 0.0, g = 0.0, b = 0.0, a = 0.0;
+  for (final (cov, col) in stack) {
+    final x = (cov.clamp(0, 100) / 100) * 0.9;
+    if (x <= 0) continue;
+    final na = x + a * (1 - x);
+    r = (col.r * x + r * a * (1 - x)) / na;
+    g = (col.g * x + g * a * (1 - x)) / na;
+    b = (col.b * x + b * a * (1 - x)) / na;
+    a = na;
+  }
+  return a < 0.02 ? null : (r, g, b, a);
+}
+
+/// Nébulosité arrondie par paliers de 20 %, pour des limites nettes.
+double _cloudStep(double v) => v.isNaN ? v : (v / 20).floor() * 20.0;
+
+/// Image de la grille pour l'heure [hour], transparente là où il n'y a rien
+/// à montrer. Les valeurs sont interpolées entre les cases, puis classées
+/// dans les paliers de l'échelle : les formes restent douces mais chaque
+/// couleur a une limite nette, sans fondu. [k] : pixels par case (calculé
+/// si absent).
+Future<ui.Image?> gridImage(
+  WeatherGrid g,
+  int hour, {
+  double alpha = 1,
+  int? k,
+}) {
   if (g.cells.isEmpty || g.times.isEmpty) return Future.value();
   final h = hour.clamp(0, g.times.length - 1);
   final b = gridBounds(g);
   final cols = ((b.east - b.west) / g.dLon).round();
   final rows = ((b.north - b.south) / g.dLat).round();
   if (cols <= 0 || rows <= 0 || cols * rows > 200000) return Future.value();
-  final px = Uint8List(cols * rows * 4);
+  final clouds = g.field == WeatherField.cloudCover;
+  final nv = clouds ? 4 : 1;
+  // Valeurs par case (NaN = case absente).
+  final grid = List.generate(
+    nv,
+    (_) => Float64List(cols * rows)..fillRange(0, cols * rows, double.nan),
+  );
   for (final c in g.cells) {
-    final col = colorFor(g.field, c.values[h]);
-    if (col == null) continue;
     final x = ((c.center.longitude - b.west) / g.dLon - 0.5).round();
     final y = ((b.north - c.center.latitude) / g.dLat - 0.5).round();
     if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
-    final i = (y * cols + x) * 4;
-    px[i] = (col.r * 255).round();
-    px[i + 1] = (col.g * 255).round();
-    px[i + 2] = (col.b * 255).round();
-    px[i + 3] = (alpha * 255).round();
+    final i = y * cols + x;
+    grid[0][i] = h < c.values.length ? c.values[h] : double.nan;
+    if (clouds) {
+      for (var l = 0; l < 3; l++) {
+        grid[l + 1][i] = l < c.layers.length && h < c.layers[l].length
+            ? c.layers[l][h]
+            : double.nan;
+      }
+    }
+  }
+  // Environ 900 px sur le plus grand côté, sans dépasser 1,5 Mpx.
+  final kk =
+      k ??
+      math.max(
+        1,
+        math.min(
+          (900 / math.max(cols, rows)).floor(),
+          math.sqrt(1500000 / (cols * rows)).floor(),
+        ),
+      );
+  final w = cols * kk, hh = rows * kk;
+  final px = Uint8List(w * hh * 4);
+  final v = Float64List(nv);
+  for (var py = 0; py < hh; py++) {
+    final fy = ((py + 0.5) / kk - 0.5).clamp(0.0, rows - 1.0);
+    final y0 = fy.floor(), y1 = math.min(y0 + 1, rows - 1);
+    final ty = fy - y0;
+    for (var qx = 0; qx < w; qx++) {
+      final fx = ((qx + 0.5) / kk - 0.5).clamp(0.0, cols - 1.0);
+      final x0 = fx.floor(), x1 = math.min(x0 + 1, cols - 1);
+      final tx = fx - x0;
+      // Case la plus proche : rien à montrer si elle est absente.
+      final near = (ty < 0.5 ? y0 : y1) * cols + (tx < 0.5 ? x0 : x1);
+      if (grid[0][near].isNaN && !clouds) continue;
+      for (var l = 0; l < nv; l++) {
+        final gl = grid[l];
+        var sum = 0.0, ws = 0.0;
+        void add(int i, double wt) {
+          final x = gl[i];
+          if (wt <= 0 || x.isNaN) return;
+          sum += x * wt;
+          ws += wt;
+        }
+
+        add(y0 * cols + x0, (1 - tx) * (1 - ty));
+        add(y0 * cols + x1, tx * (1 - ty));
+        add(y1 * cols + x0, (1 - tx) * ty);
+        add(y1 * cols + x1, tx * ty);
+        v[l] = ws > 0 ? sum / ws : double.nan;
+      }
+      final double r, gg, bb, a;
+      if (clouds) {
+        final cell = GridCell(
+          const LatLng(0, 0),
+          [_cloudStep(v[0])],
+          const [],
+          layers: [
+            for (var l = 1; l < 4; l++) [_cloudStep(v[l])],
+          ],
+        );
+        final p = cloudPixel(cell, 0);
+        if (p == null) continue;
+        (r, gg, bb, a) = p;
+      } else {
+        final col = colorFor(g.field, v[0]);
+        if (col == null) continue;
+        (r, gg, bb, a) = (col.r, col.g, col.b, 1.0);
+      }
+      final i = (py * w + qx) * 4;
+      px[i] = (r * 255).round();
+      px[i + 1] = (gg * 255).round();
+      px[i + 2] = (bb * 255).round();
+      px[i + 3] = (a * alpha * 255).round();
+    }
   }
   final done = Completer<ui.Image?>();
-  ui.decodeImageFromPixels(
-    px,
-    cols,
-    rows,
-    ui.PixelFormat.rgba8888,
-    done.complete,
-  );
+  ui.decodeImageFromPixels(px, w, hh, ui.PixelFormat.rgba8888, done.complete);
   return done.future;
 }
 
-/// Calque d'image lissée posé sur l'emprise [bounds].
+/// Calque d'image posé sur l'emprise [bounds], sans lissage (limites
+/// nettes entre les couleurs).
 class GridImageLayer extends StatelessWidget {
   const GridImageLayer({super.key, required this.image, required this.bounds});
   final ui.Image image;
@@ -285,7 +434,7 @@ class GridImageLayer extends StatelessWidget {
                 child: RawImage(
                   image: image,
                   fit: BoxFit.fill,
-                  filterQuality: FilterQuality.high,
+                  filterQuality: FilterQuality.none,
                 ),
               ),
             ],
@@ -395,8 +544,7 @@ class _WindArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final col = colorFor(WeatherField.wind, speed)!;
-    final size = 18 + math.min(speed, 80) / 80 * 18;
+    final size = 16 + math.min(speed, 80) / 80 * 14;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -406,7 +554,7 @@ class _WindArrow extends StatelessWidget {
           child: Icon(
             Icons.navigation,
             size: size,
-            color: col,
+            color: Colors.black87,
             shadows: const [Shadow(color: Colors.white, blurRadius: 4)],
           ),
         ),
@@ -423,33 +571,147 @@ class _WindArrow extends StatelessWidget {
   }
 }
 
-/// Légende horizontale des couleurs.
+/// Légende horizontale des couleurs : une barre continue, les valeurs
+/// écrites aux limites des paliers, l'unité au bout (comme whiterisk).
 class WeatherLegend extends StatelessWidget {
   const WeatherLegend({super.key, required this.field});
   final WeatherField field;
 
   @override
   Widget build(BuildContext context) {
+    if (field == WeatherField.cloudCover) return const CloudLegend();
     final s = scaleFor(field);
-    return Row(
+    return LegendBar(
+      colors: [for (final (_, c) in s) c],
+      labels: [for (final (v, _) in s) legendNumber(v)],
+      unit: field.unit,
+    );
+  }
+}
+
+String legendNumber(double v) =>
+    v == v.roundToDouble() ? '${v.round()}' : v.toString().replaceAll('.', ',');
+
+class LegendBar extends StatelessWidget {
+  const LegendBar({
+    super.key,
+    required this.colors,
+    required this.labels,
+    required this.unit,
+    this.segment = 26,
+    this.textColor = Colors.black87,
+  });
+  final List<Color> colors;
+  final List<String> labels;
+  final String unit;
+  final double segment;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = colors.length * segment;
+    return SizedBox(
+      width: w + 40,
+      height: 24,
+      child: CustomPaint(
+        painter: _LegendBarPainter(colors, labels, unit, segment, textColor),
+      ),
+    );
+  }
+}
+
+class _LegendBarPainter extends CustomPainter {
+  _LegendBarPainter(
+    this.colors,
+    this.labels,
+    this.unit,
+    this.segment,
+    this.textColor,
+  );
+  final List<Color> colors;
+  final List<String> labels;
+  final String unit;
+  final double segment;
+  final Color textColor;
+
+  @override
+  void paint(Canvas c, Size size) {
+    const x0 = 2.0;
+    for (var i = 0; i < colors.length; i++) {
+      c.drawRect(
+        Rect.fromLTWH(x0 + i * segment, 0, segment + 0.5, 9),
+        Paint()..color = colors[i],
+      );
+    }
+    void text(String t, double x, {bool left = false}) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: t,
+          style: TextStyle(fontSize: 9.5, color: textColor),
+        ),
+        textDirection: ui.TextDirection.ltr,
+      )..layout();
+      tp.paint(c, Offset(left ? x : x - tp.width / 2, 11));
+    }
+
+    for (var i = 0; i < labels.length; i++) {
+      text(labels[i], x0 + i * segment, left: i == 0);
+    }
+    text(unit, x0 + colors.length * segment + 6, left: true);
+  }
+
+  @override
+  bool shouldRepaint(_LegendBarPainter old) =>
+      old.colors != colors || old.labels != labels;
+}
+
+/// Légende de la nébulosité : un dégradé par étage de nuages.
+class CloudLegend extends StatelessWidget {
+  const CloudLegend({super.key, this.textColor = Colors.black87});
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(String t, Color col) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final (min, col) in s)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            color: col.withValues(alpha: 0.8),
-            child: Text(
-              min == min.roundToDouble() ? '${min.round()}' : '$min',
-              style: TextStyle(
-                fontSize: 10,
-                color: col.computeLuminance() > 0.4
-                    ? Colors.black
-                    : Colors.white,
-              ),
+        SizedBox(
+          width: 44,
+          child: Text(t, style: TextStyle(fontSize: 9.5, color: textColor)),
+        ),
+        Container(
+          width: 160,
+          height: 7,
+          margin: const EdgeInsets.symmetric(vertical: 1),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [col.withValues(alpha: 0), col.withValues(alpha: 0.9)],
+            ),
+            border: Border.all(color: Colors.black12, width: 0.5),
+          ),
+        ),
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row('Bas', cloudLowColor),
+        row('Moyen', cloudMidColor),
+        row('Élevé', cloudHighColor),
+        Padding(
+          padding: const EdgeInsets.only(left: 44),
+          child: SizedBox(
+            width: 160,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final t in ['0 %', '50 %', '100 %'])
+                  Text(t, style: TextStyle(fontSize: 9, color: textColor)),
+              ],
             ),
           ),
-        const SizedBox(width: 4),
-        Text(field.unit, style: const TextStyle(fontSize: 11)),
+        ),
       ],
     );
   }
