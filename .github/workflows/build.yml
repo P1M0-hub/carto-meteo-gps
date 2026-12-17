@@ -89,11 +89,15 @@ jobs:
       # un sous-dossier (https://exemple.fr/spot/).
       - run: |
           sed -i 's#<base href="/">#<base href="./">#' build/web/index.html
-          cd build/web && zip -qr "$GITHUB_WORKSPACE/spot-web.zip" .
+          (cd build/web && zip -qr "$GITHUB_WORKSPACE/spot-web.zip" .)
+          server/assembler.sh build/web spot-web-serveur.zip
+      - run: for f in server/api/*.php; do php -l "$f"; done
       - uses: actions/upload-artifact@v4
         with:
           name: spot-web
-          path: spot-web.zip
+          path: |
+            spot-web.zip
+            spot-web-serveur.zip
 
   release:
     needs: [android, windows, web]
@@ -114,7 +118,9 @@ jobs:
             - Android : télécharger carto-meteo-gps.apk sur le téléphone puis l'ouvrir.
             - Windows : décompresser carto-meteo-gps-windows.zip puis lancer carto_meteo_gps.exe.
             - Web : spot-web.zip, à décompresser sur un hébergement en HTTPS.
+            - Web avec serveur PHP (webcams, sorties, stations SLF) : spot-web-serveur.zip, voir INSTALLER.txt dedans.
           files: |
             carto-meteo-gps.apk
             carto-meteo-gps-windows.zip
             spot-web.zip
+            spot-web-serveur.zip

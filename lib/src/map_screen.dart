@@ -25,6 +25,7 @@ import 'slf_stations.dart';
 import 'snow.dart';
 import 'sources_page.dart';
 import 'spot_brand.dart';
+import 'spot_server.dart';
 import 'tracking.dart';
 import 'tracks_screen.dart';
 import 'tutorial.dart';
@@ -90,7 +91,7 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Stations de neige SLF sur la couche « Hauteur de neige ».
   // Version web : l'API des stations SLF refuse les appels depuis un site.
-  bool _slfOn = !kIsWeb;
+  bool _slfOn = slfAvailable;
   List<SlfStation> _slf = const [];
 
   /// Neige relative en Suisse : carte officielle du SLF (null hors saison).
@@ -212,7 +213,7 @@ class _MapScreenState extends State<MapScreen> {
         orElse: () => weatherModels.first,
       );
       setSnowSource(p.getString('snowSource') ?? 'auto');
-      _slfOn = !kIsWeb && (p.getBool('slfStations') ?? true);
+      _slfOn = slfAvailable && (p.getBool('slfStations') ?? true);
       _slopes =
           _fluxIds.contains('slopes') && (p.getBool('slopes_$_m') ?? false);
       if (p.getDouble('slopeOpacity') case final v?) _opacity['slopes'] = v;
@@ -225,7 +226,7 @@ class _MapScreenState extends State<MapScreen> {
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
-      _outings = !kIsWeb && _neige && (p.getBool('outings') ?? false);
+      _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
       _usage = {
         for (final k in p.getKeys())
           if (k.startsWith('use_${_m}_'))
@@ -1078,9 +1079,12 @@ class _MapScreenState extends State<MapScreen> {
 
   // ------------------------------------------------------------------ Flux
 
-  /// Couches proposées dans le volet, dans un ordre fixe. Version web : pas de
-  /// sorties (Camptocamp et Skitour refusent les appels depuis un site).
-  List<String> get _fluxIds => kIsWeb
+  /// Sorties : toujours dans l'appli ; dans la version web seulement avec le
+  /// serveur Spot (Camptocamp et Skitour refusent les appels depuis un site).
+  bool get _outingsAvailable => !kIsWeb || serverHas('outings');
+
+  /// Couches proposées dans le volet, dans un ordre fixe.
+  List<String> get _fluxIds => !_outingsAvailable
       ? [
           for (final id in _fluxIdsAll)
             if (id != 'outings') id,
@@ -1154,7 +1158,7 @@ class _MapScreenState extends State<MapScreen> {
       case 'avalanche':
         _setAvalanche(on);
       case 'webcams':
-        if (on && windyKey.value.isEmpty && ctx.mounted) {
+        if (on && windyKeyNeeded && ctx.mounted) {
           await showWindyKeyDialog(ctx);
         }
         _setWebcams(on);
@@ -1693,7 +1697,11 @@ class _MapScreenState extends State<MapScreen> {
                   leading: const Icon(Icons.videocam_outlined),
                   title: const Text('Clé webcams (Windy)'),
                   subtitle: Text(
-                    windyKey.value.isEmpty ? 'Non renseignée' : 'Renseignée',
+                    windyKey.value.isNotEmpty
+                        ? 'Renseignée'
+                        : serverHas('webcams')
+                        ? 'Non nécessaire : fournie par le serveur'
+                        : 'Non renseignée',
                   ),
                   onTap: () async {
                     await showWindyKeyDialog(ctx);
@@ -2115,7 +2123,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ],
             ),
-          if (f == WeatherField.snowDepth && !kIsWeb)
+          if (f == WeatherField.snowDepth && slfAvailable)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: FilterChip(
@@ -2502,7 +2510,7 @@ class _MapScreenState extends State<MapScreen> {
                         label: const Text('Trace affichée'),
                         onDeleted: () => setState(() => _shownTrack = null),
                       ),
-                    if (_webcams && windyKey.value.isEmpty)
+                    if (_webcams && windyKeyNeeded)
                       ActionChip(
                         avatar: const Icon(Icons.videocam, size: 18),
                         label: const Text('Clé Windy à saisir'),

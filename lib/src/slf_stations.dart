@@ -1,7 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+
+import 'spot_server.dart';
 
 /// Stations automatiques IMIS du SLF (Suisse) : hauteur de neige mesurée.
 /// API publique measurement-api.slf.ch, données CC BY 4.0.
@@ -77,6 +80,11 @@ List<SlfStation> parseSlf(List<dynamic> stations, List<dynamic> daily) {
 List<SlfStation>? _cache;
 DateTime? _cacheAt;
 
+/// Vrai si les stations peuvent être chargées : toujours dans l'appli, et
+/// dans la version web seulement via le serveur Spot (l'API du SLF n'envoie
+/// pas d'en-têtes CORS).
+bool get slfAvailable => !kIsWeb || serverHas('slf');
+
 /// Stations avec leurs 7 derniers jours (gardées 1 h en mémoire).
 Future<List<SlfStation>> fetchSlfStations({http.Client? client}) async {
   if (_cache != null &&
@@ -84,10 +92,11 @@ Future<List<SlfStation>> fetchSlfStations({http.Client? client}) async {
     return _cache!;
   }
   final c = client ?? http.Client();
-  Future<List<dynamic>> get(String path) async {
-    final res = await c
-        .get(Uri.parse('$_api/$path'))
-        .timeout(const Duration(seconds: 25));
+  Future<List<dynamic>> get(String path, [Map<String, String>? q]) async {
+    final uri = serverHas('slf')
+        ? serverUri('slf', {'path': path, ...?q})
+        : Uri.parse('$_api/$path').replace(queryParameters: q);
+    final res = await c.get(uri).timeout(const Duration(seconds: 25));
     if (res.statusCode != 200) {
       throw Exception('SLF a répondu ${res.statusCode}');
     }
@@ -97,7 +106,7 @@ Future<List<SlfStation>> fetchSlfStations({http.Client? client}) async {
 
   final r = await Future.wait([
     get('stations'),
-    get('daily-snow?period_in_days=7'),
+    get('daily-snow', {'period_in_days': '7'}),
   ]);
   _cache = parseSlf(r[0], r[1]);
   _cacheAt = DateTime.now();

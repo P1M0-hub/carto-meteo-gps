@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 import 'skitour.dart';
+import 'spot_server.dart';
 
 /// Sorties récentes de ski de randonnée.
 ///
@@ -27,7 +28,8 @@ const outingsUserAgent = 'Spot/2 (appli Android carto-meteo-gps)';
 /// Clé de l'API Skitour (traces et détails), fournie au build par le secret du dépôt
 /// SKITOUR_API_KEY (--dart-define=SKITOUR_KEY=...), jamais dans le code.
 ///
-/// Jamais dans la version web : la clé y serait lisible par tous.
+/// Jamais dans la version web : la clé y serait lisible par tous. Le
+/// serveur Spot, s'il est installé, la garde de son côté (voir server/).
 const skitourKey = kIsWeb ? '' : String.fromEnvironment('SKITOUR_KEY');
 
 /// Accès partagé à l'API Skitour (le cache vit le temps de l'appli).
@@ -342,10 +344,14 @@ Future<OutingsResult> fetchOutings({
     today: today ?? DateTime.now(),
   );
   Future<Map> get(String path, Map<String, String> params) async {
+    // Version web : via le serveur Spot (Camptocamp refuse les sites tiers).
+    final viaServer = serverHas('outings');
     final res = await c
         .get(
-          Uri.parse('$_api$path').replace(queryParameters: params),
-          headers: {'User-Agent': outingsUserAgent},
+          viaServer
+              ? serverUri('c2c', {'path': path, ...params})
+              : Uri.parse('$_api$path').replace(queryParameters: params),
+          headers: viaServer ? null : {'User-Agent': outingsUserAgent},
         )
         .timeout(const Duration(seconds: 25));
     if (res.statusCode != 200) {

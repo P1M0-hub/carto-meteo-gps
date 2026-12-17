@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'src/home_screen.dart';
 import 'src/offline.dart';
 import 'src/settings.dart';
+import 'src/spot_server.dart';
 import 'src/tutorial.dart';
 import 'src/weather.dart';
 
@@ -14,6 +15,7 @@ Future<void> main() async {
   await loadSettings();
   await loadTutorialSettings();
   await initOffline();
+  await detectServer();
   runApp(const CartoApp());
 }
 
