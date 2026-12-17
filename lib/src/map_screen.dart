@@ -339,11 +339,9 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  /// Loupe : cherche une ville, la marque d'un point bleu et cadre la carte
-  /// sur 100 km autour d'elle.
-  Future<void> _searchPlace() async {
-    final p = await showPlaceSearch(context);
-    if (p == null || !mounted) return;
+  /// Ville choisie dans la barre de recherche : la marque d'un point bleu
+  /// et cadre la carte sur 100 km autour d'elle.
+  void _searchPlace(Place p) {
     setState(() => _place = p);
     const d = Distance();
     _map.fitCamera(
@@ -1791,6 +1789,11 @@ class _MapScreenState extends State<MapScreen> {
 
   // ---------------------------------------------------------------- Bandeau
 
+  static const _searchBarHeight = 44.0;
+
+  /// Hauteur de la ligne d'attribution sous la barre de recherche.
+  static const _attributionHeight = 13.0;
+
   /// Bandeau du bas : une ligne par flux affiché, avec sa légende et la
   /// source ou le modèle utilisé.
   Widget _legendBand(BuildContext context, SpotLayout spot, Size size) {
@@ -1850,6 +1853,20 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
     ];
+    // Espace sous l'attribution pour que la barre de recherche soit centrée
+    // sur le logo soleil (téléphone, clavier fermé).
+    final bottomPad = 2 + MediaQuery.paddingOf(context).bottom;
+    final alignGap =
+        _isWide(size) || MediaQuery.viewInsetsOf(context).bottom > 0
+        ? 0.0
+        : math.max(
+            0.0,
+            size.height -
+                spot.dot.center.dy -
+                bottomPad -
+                _attributionHeight -
+                _searchBarHeight / 2,
+          );
     // Le point jaune (logo) est intégré au bandeau, à droite : le bandeau
     // monte au moins jusqu'à lui et le contenu s'arrête avant.
     return Material(
@@ -1868,7 +1885,7 @@ class _MapScreenState extends State<MapScreen> {
             10,
             4,
             size.width - spot.dot.left + 10,
-            2 + MediaQuery.paddingOf(context).bottom,
+            bottomPad,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1879,34 +1896,26 @@ class _MapScreenState extends State<MapScreen> {
                 if (i > 0) const Divider(height: 6),
                 rows[i],
               ],
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.search),
-                    tooltip: 'Chercher une ville',
-                    color: const Color(0xFF1565C0),
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    onPressed: _searchPlace,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      _attribution(),
-                      style: const TextStyle(
-                        fontSize: 9,
-                        color: Colors.black54,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+              // Barre de recherche des villes, sur la même ligne que le
+              // logo soleil (centrée sur lui quand c'est possible).
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: PlaceSearchBar(
+                  place: _place,
+                  onSelected: _searchPlace,
+                  height: _searchBarHeight,
+                ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 2, 0, 0),
+                child: Text(
+                  _attribution(),
+                  style: const TextStyle(fontSize: 9, color: Colors.black54),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              SizedBox(height: alignGap),
             ],
           ),
         ),

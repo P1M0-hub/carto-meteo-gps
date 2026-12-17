@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'spot_brand.dart';
+
 /// Recherche de ville (ou de lieu habité) par son nom, via l'API de
 /// géocodage d'Open-Meteo (gratuite, sans clé, comme la météo).
 class Place {
@@ -127,23 +129,84 @@ Future<String?> reverseGeocode(LatLng p, {http.Client? client}) async {
   }
 }
 
-/// Boîte de recherche : on tape un nom, on touche un résultat.
-Future<Place?> showPlaceSearch(BuildContext context) =>
-    showDialog<Place>(context: context, builder: (_) => const _PlaceSearch());
+/// Barre de recherche des villes, dans le bandeau sous la carte : barre
+/// noire, loupe soleil à gauche, champ cerclé de jaune → orange. Le lieu
+/// choisi reste écrit dans le champ ; toucher le champ sélectionne tout son
+/// texte, et la première lettre tapée remplace l'ancien lieu. Les résultats
+/// s'affichent au-dessus de la barre.
+class PlaceSearchBar extends StatefulWidget {
+  const PlaceSearchBar({
+    super.key,
+    required this.place,
+    required this.onSelected,
+    this.height = 44,
+  });
 
-class _PlaceSearch extends StatefulWidget {
-  const _PlaceSearch();
+  /// Lieu affiché dans le champ (null : champ vide).
+  final Place? place;
+  final ValueChanged<Place> onSelected;
+  final double height;
 
   @override
-  State<_PlaceSearch> createState() => _PlaceSearchState();
+  State<PlaceSearchBar> createState() => _PlaceSearchBarState();
 }
 
-class _PlaceSearchState extends State<_PlaceSearch> {
+class _PlaceSearchBarState extends State<PlaceSearchBar> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.place?.name ?? '',
+  );
+  final FocusNode _focus = FocusNode();
   Timer? _debounce;
   List<Place> _results = const [];
   String? _error;
   bool _busy = false;
   int _seq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_focusChanged);
+  }
+
+  @override
+  void didUpdateWidget(PlaceSearchBar old) {
+    super.didUpdateWidget(old);
+    if (old.place != widget.place && !_focus.hasFocus) _restore();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _focus.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  /// Remet dans le champ le nom du lieu choisi (ou rien).
+  void _restore() => _ctrl.text = widget.place?.name ?? '';
+
+  void _selectAll() => _ctrl.selection = TextSelection(
+    baseOffset: 0,
+    extentOffset: _ctrl.text.length,
+  );
+
+  void _focusChanged() {
+    if (_focus.hasFocus) {
+      // Après le toucher, qui place lui-même le curseur.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _focus.hasFocus) _selectAll();
+      });
+    } else {
+      _debounce?.cancel();
+      _seq++;
+      setState(() {
+        _results = const [];
+        _error = null;
+        _busy = false;
+      });
+      _restore();
+    }
+  }
 
   void _changed(String q) {
     _debounce?.cancel();
@@ -152,6 +215,14 @@ class _PlaceSearchState extends State<_PlaceSearch> {
 
   Future<void> _search(String q) async {
     final seq = ++_seq;
+    if (q.trim().length < 2) {
+      setState(() {
+        _results = const [];
+        _error = null;
+        _busy = false;
+      });
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -161,9 +232,7 @@ class _PlaceSearchState extends State<_PlaceSearch> {
       if (!mounted || seq != _seq) return;
       setState(() {
         _results = r;
-        _error = r.isEmpty && q.trim().length >= 2
-            ? 'Aucun lieu trouvé.'
-            : null;
+        _error = r.isEmpty ? 'Aucun lieu trouvé.' : null;
       });
     } catch (e) {
       if (!mounted || seq != _seq) return;
@@ -173,76 +242,142 @@ class _PlaceSearchState extends State<_PlaceSearch> {
     }
   }
 
-  @override
-  void dispose() {
+  void _pick(Place p) {
+    _ctrl.text = p.name;
+    _focus.unfocus();
+    widget.onSelected(p);
+  }
+
+  Future<void> _submitted(String q) async {
     _debounce?.cancel();
-    super.dispose();
+    if (_results.isEmpty) await _search(q);
+    if (mounted && _results.isNotEmpty) _pick(_results.first);
+  }
+
+  Widget _resultList() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      constraints: const BoxConstraints(maxHeight: 230),
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: _error != null
+          ? Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: Colors.white70),
+              ),
+            )
+          : ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              children: [
+                for (final p in _results)
+                  ListTile(
+                    dense: true,
+                    title: Text(
+                      p.name,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: Text(
+                      [
+                        if (p.detail.isNotEmpty) p.detail,
+                        if (p.elevation != null) '${p.elevation!.round()} m',
+                      ].join(' · '),
+                      style: const TextStyle(color: spotYellow),
+                    ),
+                    onTap: () => _pick(p),
+                  ),
+              ],
+            ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Chercher une ville'),
-      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final h = widget.height;
+    final showList = _focus.hasFocus && (_results.isNotEmpty || _error != null);
+    final field = Container(
+      // Trait jaune → orange autour du champ noir.
+      padding: const EdgeInsets.all(2),
+      decoration: const ShapeDecoration(
+        shape: StadiumBorder(),
+        gradient: LinearGradient(colors: [spotYellow, spotOrange]),
+      ),
+      child: Container(
+        decoration: const ShapeDecoration(
+          shape: StadiumBorder(),
+          color: Colors.black,
+        ),
+        padding: EdgeInsets.symmetric(horizontal: h * 0.32),
+        alignment: Alignment.centerLeft,
+        child: Row(
           children: [
-            TextField(
-              autofocus: true,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Ex. Chamonix, Briançon, Zermatt',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _busy
-                    ? const Padding(
-                        padding: EdgeInsets.all(14),
-                        child: SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : null,
-              ),
-              onChanged: _changed,
-              onSubmitted: (q) {
-                _debounce?.cancel();
-                _search(q);
-              },
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(_error!),
-              ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final p in _results)
-                    ListTile(
-                      leading: const Icon(Icons.location_city),
-                      title: Text(p.name),
-                      subtitle: Text(
-                        [
-                          if (p.detail.isNotEmpty) p.detail,
-                          if (p.elevation != null) '${p.elevation!.round()} m',
-                        ].join(' · '),
-                      ),
-                      onTap: () => Navigator.pop(context, p),
-                    ),
-                ],
+            Expanded(
+              child: TextField(
+                controller: _ctrl,
+                focusNode: _focus,
+                textInputAction: TextInputAction.search,
+                cursorColor: spotYellow,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: h * 0.34,
+                  fontWeight: FontWeight.w600,
+                ),
+                decoration: InputDecoration.collapsed(
+                  hintText: 'Chercher une ville',
+                  hintStyle: TextStyle(
+                    color: const Color(0xFF8A8A8A),
+                    fontSize: h * 0.34,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onChanged: _changed,
+                onSubmitted: _submitted,
+                onTapOutside: (_) => _focus.unfocus(),
               ),
             ),
+            if (_busy)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: spotYellow,
+                ),
+              ),
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Annuler'),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showList) _resultList(),
+        Container(
+          height: h,
+          padding: EdgeInsets.fromLTRB(h * 0.12, h * 0.1, h * 0.1, h * 0.1),
+          decoration: const ShapeDecoration(
+            shape: StadiumBorder(),
+            color: Colors.black,
+          ),
+          child: Row(
+            children: [
+              GestureDetector(
+                onTap: () => _focus.requestFocus(),
+                child: SpotSearchIcon(size: h * 0.8),
+              ),
+              SizedBox(width: h * 0.08),
+              Expanded(child: field),
+            ],
+          ),
         ),
       ],
     );
