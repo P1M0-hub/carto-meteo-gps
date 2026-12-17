@@ -12,12 +12,14 @@ Future<bool> showModelPicker(BuildContext context) async {
   await showDialog<void>(
     context: context,
     builder: (ctx) => SimpleDialog(
-      title: const Text('Modèle météo'),
+      title: Text(
+        modelMode.value == ModelMode.pimo ? 'Pays (Pimotatique)' : 'Modèle météo',
+      ),
       children: [
         RadioGroup<String>(
           groupValue: selectedModel.value.id,
           onChanged: (id) {
-            setSelectedModel(weatherModels.firstWhere((m) => m.id == id));
+            setSelectedModel(modelById(id!));
             Navigator.pop(ctx);
           },
           child: Column(
@@ -38,11 +40,78 @@ Future<bool> showModelPicker(BuildContext context) async {
   return selectedModel.value != before;
 }
 
+/// Fenêtre de choix du mode : Données brutes, Automatique, Pimotatique.
+/// Renvoie vrai si le modèle courant a changé.
+Future<bool> showModelModePicker(BuildContext context) async {
+  final before = selectedModel.value.id;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Choix des modèles'),
+      children: [
+        RadioGroup<ModelMode>(
+          groupValue: modelMode.value,
+          onChanged: (m) async {
+            if (m != null) await setModelMode(m);
+            if (ctx.mounted) Navigator.pop(ctx);
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final m in ModelMode.values)
+                RadioListTile<ModelMode>(
+                  value: m,
+                  title: Text(m.label),
+                  subtitle: Text(m.detail),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+  return selectedModel.value.id != before;
+}
+
+/// Fenêtre de choix des pays proposés en mode Pimotatique.
+Future<void> showCountriesPicker(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (ctx) => AlertDialog(
+    title: const Text('Pays utilisés'),
+    contentPadding: const EdgeInsets.only(top: 12),
+    content: SizedBox(
+      width: double.maxFinite,
+      child: ValueListenableBuilder<Set<String>>(
+        valueListenable: enabledCountries,
+        builder: (_, on, _) => ListView(
+          shrinkWrap: true,
+          children: [
+            for (final c in modelCountries)
+              CheckboxListTile(
+                value: on.contains(c.code),
+                title: Text(c.name),
+                subtitle: Text(c.model.detail),
+                onChanged: (v) => setCountryEnabled(c.code, v ?? false),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+    ],
+  ),
+);
+
 /// Fenêtre de choix des modèles proposés dans les menus.
 Future<void> showEnabledModelsPicker(BuildContext context) => showDialog<void>(
   context: context,
   builder: (ctx) => AlertDialog(
-    title: const Text('Modèles proposés'),
+    title: Text(
+      modelMode.value == ModelMode.auto
+          ? 'Modèles compilés'
+          : 'Modèles proposés',
+    ),
     contentPadding: const EdgeInsets.only(top: 12),
     content: SizedBox(
       width: double.maxFinite,

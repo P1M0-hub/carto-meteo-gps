@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/home_screen.dart';
 import 'src/offline.dart';
+import 'src/om_cache.dart';
 import 'src/settings.dart';
 import 'src/spot_server.dart';
 import 'src/tutorial.dart';
@@ -12,6 +13,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('fr_FR');
   await loadSelectedModel();
+  loadOmCache(); // mémoire tampon Open-Meteo, lue en arrière-plan
   await loadSettings();
   await loadTutorialSettings();
   await initOffline();

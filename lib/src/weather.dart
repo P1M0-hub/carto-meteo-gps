@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -6,76 +5,242 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'om_cache.dart';
+
 /// Météo via Open-Meteo (gratuit, sans clé, usage non commercial).
 
 /// Modèles proposés. L'identifiant est la valeur du paramètre `models`
 /// d'Open-Meteo.
 class WeatherModel {
-  const WeatherModel(this.id, this.name, this.detail);
+  const WeatherModel(
+    this.id,
+    this.name,
+    this.detail, {
+    this.km = 99,
+    this.chain = const [],
+  });
   final String id;
   final String name;
   final String detail;
+
+  /// Maille du modèle (km), pour classer du plus précis au moins précis.
+  final double km;
+
+  /// Modèles compilés (mode Pimotatique ou Automatique), du plus précis au
+  /// moins précis. Vide pour un modèle simple.
+  final List<String> chain;
+
+  bool get isCompiled => chain.isNotEmpty;
+
+  /// Modèles à demander à Open-Meteo.
+  List<String> get requestModels => isCompiled ? chain : [id];
 }
 
 const weatherModels = <WeatherModel>[
   WeatherModel(
     'best_match',
-    'Automatique',
+    'Open-Meteo auto',
     'Open-Meteo choisit le meilleur modèle selon le lieu',
-  ),
-  WeatherModel(
-    'meteofrance_arome_france',
-    'AROME',
-    'Météo-France · France et alentours · environ 2 jours',
+    km: 50,
   ),
   WeatherModel(
     'meteofrance_arome_france_hd',
     'AROME HD',
-    'Météo-France · 1,5 km · environ 2 jours · moins de variables',
+    'Météo-France · 1,3 km · environ 2 jours · moins de variables',
+    km: 1.3,
+  ),
+  WeatherModel(
+    'meteofrance_arome_france',
+    'AROME',
+    'Météo-France · 2,5 km · France et alentours · environ 2 jours',
+    km: 2.5,
+  ),
+  WeatherModel(
+    'meteofrance_arpege_europe',
+    'ARPEGE',
+    'Météo-France · 11 km · Europe · environ 4 jours',
+    km: 11,
   ),
   WeatherModel(
     'meteoswiss_icon_ch1',
     'ICON-CH1',
     'MétéoSuisse · 1 km · Suisse et Alpes · environ 33 h',
+    km: 1,
   ),
   WeatherModel(
     'meteoswiss_icon_ch2',
     'ICON-CH2',
     'MétéoSuisse · 2 km · Suisse et Alpes · environ 5 jours',
+    km: 2,
   ),
   WeatherModel(
     'icon_d2',
     'ICON-D2',
     'DWD (Allemagne) · 2 km · Alpes et Europe centrale · environ 2 jours',
+    km: 2.2,
+  ),
+  WeatherModel(
+    'icon_eu',
+    'ICON-EU',
+    'DWD (Allemagne) · 7 km · Europe · environ 5 jours',
+    km: 7,
   ),
   WeatherModel(
     'italia_meteo_arpae_icon_2i',
     'ICON-2I',
     'ItaliaMeteo / ARPAE · 2 km · Italie et Alpes · environ 3 jours',
+    km: 2.2,
   ),
   WeatherModel(
     'geosphere_seamless',
     'GeoSphere',
     'GeoSphere Austria · 1 km (C-LAEF) puis ECMWF · Autriche · environ 7 jours',
+    km: 1,
+  ),
+  WeatherModel(
+    'metno_nordic',
+    'MET Nordic',
+    'MET Norway · 1 km · Norvège, Suède, Finlande · environ 2,5 jours',
+    km: 1,
   ),
   WeatherModel(
     'ecmwf_ifs',
     'ECMWF IFS',
     'Centre européen · 9 km · toute l\'Europe · environ 15 jours',
+    km: 9,
+  ),
+  WeatherModel(
+    'ecmwf_aifs025_single',
+    'ECMWF AIFS',
+    'Centre européen, modèle IA · 25 km · monde · environ 15 jours',
+    km: 25,
   ),
 ];
 
-/// Modèles proposés dans les menus (bandeau, météogramme), choisis dans
-/// les paramètres. Tous par défaut.
+// ---------------------------------------------------------------------------
+// Modes de choix des modèles.
+
+/// Données brutes : un modèle, complété par Open-Meteo. Automatique : les
+/// modèles cochés, compilés du plus précis au moins précis. Pimotatique :
+/// les modèles du pays choisi, compilés de la même façon.
+enum ModelMode {
+  raw('Données brutes', 'Un modèle au choix, complété par Open-Meteo'),
+  auto(
+    'Automatique',
+    'Les modèles cochés, du plus précis au moins précis',
+  ),
+  pimo(
+    'Pimotatique',
+    'Les modèles du pays choisi, du plus précis au moins précis',
+  );
+
+  const ModelMode(this.label, this.detail);
+  final String label;
+  final String detail;
+}
+
+/// Pays du mode Pimotatique : modèles du plus précis au moins précis.
+class ModelCountry {
+  const ModelCountry(this.code, this.name, this.chain);
+  final String code;
+  final String name;
+  final List<String> chain;
+
+  WeatherModel get model => WeatherModel(
+    'pimo_$code',
+    'Pimotatique $name',
+    chain.map((id) => modelById(id).name).join(' → '),
+    km: modelById(chain.first).km,
+    chain: chain,
+  );
+}
+
+const modelCountries = <ModelCountry>[
+  ModelCountry('fr', 'France', [
+    'meteofrance_arome_france_hd',
+    'meteofrance_arome_france',
+    'meteofrance_arpege_europe',
+    'ecmwf_ifs',
+  ]),
+  ModelCountry('ch', 'Suisse', [
+    'meteoswiss_icon_ch1',
+    'meteoswiss_icon_ch2',
+    'ecmwf_ifs',
+  ]),
+  ModelCountry('it', 'Italie', [
+    'italia_meteo_arpae_icon_2i',
+    'icon_eu',
+    'ecmwf_ifs',
+  ]),
+  ModelCountry('at', 'Autriche', [
+    'geosphere_seamless',
+    'icon_d2',
+    'icon_eu',
+    'ecmwf_ifs',
+  ]),
+  ModelCountry('no', 'Norvège', ['metno_nordic', 'icon_eu', 'ecmwf_ifs']),
+];
+
+/// Modèle simple ou compilé d'après son identifiant (Open-Meteo auto si
+/// inconnu).
+WeatherModel modelById(String id) {
+  for (final m in weatherModels) {
+    if (m.id == id) return m;
+  }
+  for (final c in modelCountries) {
+    if ('pimo_${c.code}' == id) return c.model;
+  }
+  if (id == autoModelId) return autoModel;
+  return weatherModels.first;
+}
+
+const autoModelId = 'auto_compiled';
+
+/// Mode Automatique : les modèles cochés, du plus précis au moins précis,
+/// Open-Meteo auto en dernier pour combler ce qui manque.
+WeatherModel get autoModel {
+  final ids = [
+    for (final m in weatherModels)
+      if (m.id != 'best_match' && enabledModelIds.value.contains(m.id)) m,
+  ]..sort((a, b) => a.km.compareTo(b.km));
+  final chain = [for (final m in ids) m.id, 'best_match'];
+  return WeatherModel(
+    autoModelId,
+    'Automatique',
+    '${ids.length} modèles cochés, du plus précis au moins précis',
+    km: ids.isEmpty ? 50 : ids.first.km,
+    chain: chain,
+  );
+}
+
+final modelMode = ValueNotifier<ModelMode>(ModelMode.pimo);
+
+/// Pays proposés en mode Pimotatique (cochés dans les paramètres).
+final enabledCountries = ValueNotifier<Set<String>>({
+  for (final c in modelCountries) c.code,
+});
+
+/// Modèles (simples) cochés : proposés en mode Données brutes, compilés en
+/// mode Automatique. Tous par défaut.
 final enabledModelIds = ValueNotifier<Set<String>>({
   for (final m in weatherModels) m.id,
 });
 
-/// Modèles proposés, dans l'ordre de la liste.
-List<WeatherModel> get enabledModels => [
-  for (final m in weatherModels)
-    if (enabledModelIds.value.contains(m.id) || m == selectedModel.value) m,
-];
+/// Choix proposés dans les menus (bandeau, météogramme) selon le mode.
+List<WeatherModel> get enabledModels => switch (modelMode.value) {
+  ModelMode.pimo => [
+    for (final c in modelCountries)
+      if (enabledCountries.value.contains(c.code) ||
+          selectedModel.value.id == 'pimo_${c.code}')
+        c.model,
+  ],
+  ModelMode.auto => [autoModel],
+  ModelMode.raw => [
+    for (final m in weatherModels)
+      if (enabledModelIds.value.contains(m.id) || m.id == selectedModel.value.id)
+        m,
+  ],
+};
 
 Future<void> setModelEnabled(String id, bool on) async {
   final s = {...enabledModelIds.value};
@@ -84,30 +249,82 @@ Future<void> setModelEnabled(String id, bool on) async {
   enabledModelIds.value = s;
   final p = await SharedPreferences.getInstance();
   await p.setStringList('enabledModels', s.toList());
+  if (modelMode.value == ModelMode.auto) selectedModel.value = autoModel;
+}
+
+Future<void> setCountryEnabled(String code, bool on) async {
+  final s = {...enabledCountries.value};
+  on ? s.add(code) : s.remove(code);
+  if (s.isEmpty) return; // au moins un pays
+  enabledCountries.value = s;
+  final p = await SharedPreferences.getInstance();
+  await p.setStringList('enabledCountries', s.toList());
+  final cur = selectedModel.value.id;
+  if (modelMode.value == ModelMode.pimo &&
+      cur.startsWith('pimo_') &&
+      !s.contains(cur.substring(5))) {
+    await setSelectedModel(enabledModels.first);
+  }
+}
+
+/// Change de mode et choisit un modèle cohérent avec ce mode.
+Future<void> setModelMode(ModelMode mode) async {
+  modelMode.value = mode;
+  final p = await SharedPreferences.getInstance();
+  await p.setString('modelMode', mode.name);
+  final last = p.getString('model_${mode.name}');
+  final choices = enabledModels;
+  final m = choices.firstWhere(
+    (m) => m.id == last,
+    orElse: () => choices.first,
+  );
+  await setSelectedModel(m);
 }
 
 /// Modèle choisi, partagé par la fiche du point, le météogramme et les
 /// couches météo. Mémorisé entre deux lancements.
-final selectedModel = ValueNotifier<WeatherModel>(weatherModels.first);
+final selectedModel = ValueNotifier<WeatherModel>(modelCountries.first.model);
 
 Future<void> loadSelectedModel() async {
   final p = await SharedPreferences.getInstance();
   if (p.getStringList('enabledModels') case final l?) {
     final known = {for (final m in weatherModels) m.id};
     final s = l.where(known.contains).toSet();
+    // Les nouveaux modèles sont cochés d'office.
+    for (final m in const [
+      'meteofrance_arpege_europe',
+      'icon_eu',
+      'ecmwf_aifs025_single',
+      'metno_nordic',
+    ]) {
+      if (!(p.getBool('seen_$m') ?? false)) {
+        s.add(m);
+        await p.setBool('seen_$m', true);
+      }
+    }
     if (s.isNotEmpty) enabledModelIds.value = s;
   }
-  final id = p.getString('model');
-  selectedModel.value = weatherModels.firstWhere(
+  if (p.getStringList('enabledCountries') case final l?) {
+    final known = {for (final c in modelCountries) c.code};
+    final s = l.where(known.contains).toSet();
+    if (s.isNotEmpty) enabledCountries.value = s;
+  }
+  modelMode.value = ModelMode.values.firstWhere(
+    (m) => m.name == p.getString('modelMode'),
+    orElse: () => ModelMode.pimo,
+  );
+  final id = p.getString('model_${modelMode.value.name}');
+  final choices = enabledModels;
+  selectedModel.value = choices.firstWhere(
     (m) => m.id == id,
-    orElse: () => weatherModels.first,
+    orElse: () => choices.first,
   );
 }
 
 Future<void> setSelectedModel(WeatherModel m) async {
   selectedModel.value = m;
   final p = await SharedPreferences.getInstance();
-  await p.setString('model', m.id);
+  await p.setString('model_${modelMode.value.name}', m.id);
 }
 
 class HourlyWeather {
@@ -128,7 +345,10 @@ class HourlyWeather {
     this.sunshine = double.nan,
     this.cloudLevels = const [],
     this.snowfall = double.nan,
+    this.rain = double.nan,
+    this.showers = double.nan,
     this.fromFallback = false,
+    this.source,
   });
   final DateTime time;
   final double temperature;
@@ -155,9 +375,15 @@ class HourlyWeather {
   /// Neige tombée dans l'heure (cm de neige fraîche), si le modèle la donne.
   final double snowfall;
 
-  /// Heure prise dans la prévision Open-Meteo (« Automatique ») pour
-  /// compléter un modèle plus court que 5 jours.
+  /// Pluie continue et averses de l'heure (mm), si le modèle les sépare.
+  final double rain;
+  final double showers;
+
+  /// Heure prise dans un autre modèle que le premier (prévision complétée).
   final bool fromFallback;
+
+  /// Nom du modèle qui fournit cette heure (sa température).
+  final String? source;
 
   /// Vrai si le modèle donne au moins la température à cette heure.
   bool get hasData => !temperature.isNaN;
@@ -182,7 +408,24 @@ class HourlyWeather {
   double get snowWater =>
       precipitation.isNaN ? double.nan : precipitation * snowShare;
 
-  HourlyWeather copyWith({double? freezingLevel, bool? fromFallback}) =>
+  /// Pluie continue (mm) : la pluie du modèle, ou à défaut les
+  /// précipitations qui ne sont ni neige ni averses.
+  double get rainWater {
+    if (precipitation.isNaN) return double.nan;
+    if (!rain.isNaN) return rain;
+    final sh = showers.isNaN ? 0.0 : showers;
+    final sn = snowWater.isNaN ? 0.0 : snowWater;
+    return math.max(0, precipitation - sh - sn);
+  }
+
+  /// Averses (mm), 0 si le modèle ne les donne pas à part.
+  double get showerWater => showers.isNaN ? 0 : showers;
+
+  HourlyWeather copyWith({
+    double? freezingLevel,
+    bool? fromFallback,
+    String? source,
+  }) =>
       HourlyWeather(
         time: time,
         temperature: temperature,
@@ -200,7 +443,10 @@ class HourlyWeather {
         sunshine: sunshine,
         cloudLevels: cloudLevels,
         snowfall: snowfall,
+        rain: rain,
+        showers: showers,
         fromFallback: fromFallback ?? this.fromFallback,
+        source: source ?? this.source,
       );
 }
 
@@ -257,6 +503,16 @@ class PointWeather {
   final List<DailyWeather> daily;
 
   HourlyWeather? get now => hours.isEmpty ? null : hours.first;
+
+  /// Modèles utilisés, dans l'ordre : (première heure, nom du modèle).
+  List<(DateTime, String)> get segments {
+    final out = <(DateTime, String)>[];
+    for (final x in hours) {
+      final s = x.source ?? model.name;
+      if (out.isEmpty || out.last.$2 != s) out.add((x.time, s));
+    }
+    return out;
+  }
 }
 
 double _d(dynamic v) => (v as num?)?.toDouble() ?? double.nan;
@@ -291,6 +547,8 @@ final _hourlyVars = [
   'freezing_level_height',
   'snow_depth',
   'snowfall',
+  'rain',
+  'showers',
   'is_day',
   'sunshine_duration',
 ].join(',');
@@ -311,26 +569,6 @@ List<double> _cloudLevelsAt(
     for (final km in cloudLevelsKm)
       km < 2 ? low[i] : (km < 6 ? mid[i] : high[i]),
   ];
-}
-
-Future<Map<String, dynamic>> _get(Uri uri, http.Client? client) async {
-  final c = client ?? http.Client();
-  try {
-    final res = await c.get(uri).timeout(const Duration(seconds: 20));
-    if (res.statusCode == 429) {
-      throw Exception('Open-Meteo : trop de demandes, réessayez plus tard');
-    }
-    if (res.statusCode != 200) {
-      String reason = '';
-      try {
-        reason = (jsonDecode(res.body) as Map)['reason']?.toString() ?? '';
-      } catch (_) {}
-      throw Exception('Open-Meteo a répondu ${res.statusCode} $reason');
-    }
-    return {'_': jsonDecode(res.body)};
-  } finally {
-    if (client == null) c.close();
-  }
 }
 
 /// Transforme la réponse JSON d'Open-Meteo pour un point.
@@ -354,6 +592,8 @@ PointWeather parsePointWeather(
   final fl = _col(h, 'freezing_level_height', _d, n);
   final sd = _col(h, 'snow_depth', _d, n);
   final sf = _col(h, 'snowfall', _d, n);
+  final rn = _col(h, 'rain', _d, n);
+  final sh = _col(h, 'showers', _d, n);
   final day = _col(h, 'is_day', (v) => v is num ? v != 0 : null, n);
   final sun = _col(h, 'sunshine_duration', _d, n);
   final low = _col(h, 'cloud_cover_low', _d, n);
@@ -385,6 +625,9 @@ PointWeather parsePointWeather(
       sunshine: sun[i].isNaN ? double.nan : sun[i] / 60,
       cloudLevels: _cloudLevelsAt(levels, low, mid, high, i),
       snowfall: sf[i],
+      rain: rn[i],
+      showers: sh[i],
+      source: model.name,
     );
     if (hw.hasData) hours.add(hw);
   }
@@ -495,22 +738,170 @@ PointWeather mergeWithFallback(PointWeather main, PointWeather fb) {
   );
 }
 
+/// Paramètres de la requête d'un point (météogramme, fiche).
+Map<String, String> get _pointParams => {
+  'hourly': _hourlyVars,
+  'daily': 'sunrise,sunset',
+  'timezone': 'auto',
+  'forecast_days': '5',
+};
+
+/// Réponse Open-Meteo à plusieurs modèles : chaque variable porte le
+/// suffixe `_<modèle>`. Renvoie une réponse par modèle, sans suffixe.
+Map<String, Map<String, dynamic>> splitModels(
+  Map<String, dynamic> j,
+  List<String> models,
+) {
+  if (models.length == 1) return {models.first: j};
+  // Les identifiants les plus longs d'abord (arome_france_hd avant
+  // arome_france).
+  final byLength = [...models]..sort((a, b) => b.length.compareTo(a.length));
+  Map<String, Map<String, dynamic>> part(Map<String, dynamic>? src) {
+    final out = {
+      for (final m in models) m: <String, dynamic>{'time': src?['time']},
+    };
+    if (src == null) return out;
+    for (final e in src.entries) {
+      if (e.key == 'time') continue;
+      final m = byLength.where((m) => e.key.endsWith('_$m')).firstOrNull;
+      if (m == null) {
+        // Variable commune à tous les modèles.
+        for (final o in out.values) {
+          o.putIfAbsent(e.key, () => e.value);
+        }
+      } else {
+        out[m]![e.key.substring(0, e.key.length - m.length - 1)] = e.value;
+      }
+    }
+    return out;
+  }
+
+  final hourly = part(j['hourly'] as Map<String, dynamic>?);
+  final daily = part(j['daily'] as Map<String, dynamic>?);
+  return {
+    for (final m in models)
+      m: {
+        'elevation': j['elevation'],
+        'hourly': hourly[m],
+        'daily': daily[m],
+      },
+  };
+}
+
+double _first(Iterable<double> vs) =>
+    vs.firstWhere((v) => !v.isNaN, orElse: () => double.nan);
+
+/// Compile plusieurs prévisions, de la plus précise à la moins précise :
+/// pour chaque heure et chaque variable, la valeur du premier modèle qui la
+/// donne.
+PointWeather mergeChain(WeatherModel model, List<PointWeather> ws) {
+  final times = <DateTime>{
+    for (final w in ws)
+      for (final x in w.hours) x.time,
+  }.toList()..sort();
+  final byTime = [
+    for (final w in ws) {for (final x in w.hours) x.time: x},
+  ];
+  final first = ws.isEmpty ? null : ws.first.model.name;
+  final hours = <HourlyWeather>[];
+  for (final t in times) {
+    final xs = [for (final m in byTime) ?m[t]];
+    double f(double Function(HourlyWeather) g) => _first(xs.map(g));
+    final src = xs.firstWhere(
+      (x) => !x.temperature.isNaN,
+      orElse: () => xs.first,
+    );
+    hours.add(
+      HourlyWeather(
+        time: t,
+        temperature: f((x) => x.temperature),
+        apparentTemperature: f((x) => x.apparentTemperature),
+        precipProbability: f((x) => x.precipProbability),
+        precipitation: f((x) => x.precipitation),
+        weatherCode: xs.map((x) => x.weatherCode).nonNulls.firstOrNull,
+        cloudCover: f((x) => x.cloudCover),
+        windSpeed: f((x) => x.windSpeed),
+        windDirection: f((x) => x.windDirection),
+        windGusts: f((x) => x.windGusts),
+        freezingLevel: f((x) => x.freezingLevel),
+        snowDepth: f((x) => x.snowDepth),
+        isDay: xs.map((x) => x.isDay).nonNulls.firstOrNull,
+        sunshine: f((x) => x.sunshine),
+        cloudLevels: xs
+            .map((x) => x.cloudLevels)
+            .firstWhere(
+              (l) => l.any((v) => !v.isNaN),
+              orElse: () => const [],
+            ),
+        snowfall: f((x) => x.snowfall),
+        // Pluie et averses du même modèle que les précipitations.
+        rain: xs
+            .firstWhere(
+              (x) => !x.precipitation.isNaN,
+              orElse: () => src,
+            )
+            .rain,
+        showers: xs
+            .firstWhere(
+              (x) => !x.precipitation.isNaN,
+              orElse: () => src,
+            )
+            .showers,
+        source: src.source,
+        fromFallback: src.source != first,
+      ),
+    );
+  }
+  final sr = ws.map((w) => w.sunrises).fold<List<DateTime>>(
+    const [],
+    (a, b) => b.length > a.length ? b : a,
+  );
+  final ss = ws.map((w) => w.sunsets).fold<List<DateTime>>(
+    const [],
+    (a, b) => b.length > a.length ? b : a,
+  );
+  return PointWeather(
+    model: model,
+    elevation: ws.map((w) => w.elevation).nonNulls.firstOrNull,
+    hours: [
+      for (final x in hours)
+        if (x.hasData) x,
+    ],
+    daily: dailyFromHours(hours.where((x) => x.hasData).toList()),
+    sunrises: sr,
+    sunsets: ss,
+  );
+}
+
 Future<PointWeather> fetchWeather(
   LatLng p, {
   WeatherModel? model,
   http.Client? client,
 }) async {
   final m = model ?? selectedModel.value;
-  final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
-    'latitude': p.latitude.toStringAsFixed(4),
-    'longitude': p.longitude.toStringAsFixed(4),
-    'hourly': _hourlyVars,
-    'daily': 'sunrise,sunset',
-    'models': m.id,
-    'timezone': 'auto',
-    'forecast_days': '5',
-  });
-  final j = (await _get(uri, client))['_'] as Map<String, dynamic>;
+  if (m.isCompiled) {
+    final j = (await omFetch(
+      points: [p],
+      params: _pointParams,
+      models: m.chain,
+      client: client,
+    )).first;
+    final parts = splitModels(j, m.chain);
+    final w = mergeChain(m, [
+      for (final id in m.chain)
+        parsePointWeather(parts[id]!, modelById(id)),
+    ]);
+    if (w.hours.isEmpty) {
+      throw Exception('Aucun modèle de ${m.name} ne couvre ce lieu.');
+    }
+    return w;
+  }
+  final j = (await omFetch(
+    points: [p],
+    params: _pointParams,
+    models: [m.id],
+    client: client,
+  )).first;
   final w = parsePointWeather(j, m);
   if (w.hours.isEmpty) {
     throw Exception(
@@ -543,7 +934,6 @@ enum WeatherField {
   wind('Vent', 'km/h'),
   sunshine('Ensoleillement journalier', '%'),
   freshSnow('Neige fraîche', 'cm/jour'),
-  relativeSnow('Neige relative', '%'),
   pressure('Isobares', 'hPa'),
   thunder('Orages', 'J/kg');
 
@@ -591,12 +981,65 @@ String _varFor(WeatherField f) => switch (f) {
   WeatherField.wind => 'wind_speed_10m,wind_direction_10m',
   WeatherField.sunshine => 'sunshine_duration',
   WeatherField.freshSnow => 'snowfall_sum',
-  WeatherField.relativeSnow => 'snow_depth',
   WeatherField.pressure => 'pressure_msl',
   WeatherField.thunder => 'cape,weather_code',
 };
 
-/// Récupère une grille de [cols] x [rows] points couvrant la zone visible.
+/// Pas possibles d'une grille (degrés) : les points tombent toujours aux
+/// mêmes endroits, ce qui permet de les garder en mémoire d'un
+/// déplacement de la carte à l'autre.
+const _gridSteps = [
+  0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, //
+];
+
+double _stepAtLeast(double v) =>
+    _gridSteps.firstWhere((s) => s >= v - 1e-9, orElse: () => _gridSteps.last);
+
+/// Points d'une grille fixe couvrant la zone, avec au plus environ
+/// [cols] x [rows] points.
+({List<LatLng> centers, double dLat, double dLon}) gridLattice(
+  LatLng sw,
+  LatLng ne, {
+  int cols = 10,
+  int rows = 8,
+}) {
+  final dLat = _stepAtLeast((ne.latitude - sw.latitude) / rows);
+  final dLon = _stepAtLeast((ne.longitude - sw.longitude) / cols);
+  final i0 = (sw.latitude / dLat).floor(), i1 = (ne.latitude / dLat).floor();
+  final j0 = (sw.longitude / dLon).floor(), j1 = (ne.longitude / dLon).floor();
+  return (
+    centers: [
+      for (var i = i0; i <= i1; i++)
+        for (var j = j0; j <= j1; j++)
+          LatLng((i + 0.5) * dLat, (j + 0.5) * dLon),
+    ],
+    dLat: dLat,
+    dLon: dLon,
+  );
+}
+
+/// Série d'une variable : avec plusieurs modèles, pour chaque heure la
+/// valeur du premier (le plus précis) qui la donne.
+List<double> pickSeries(
+  Map<String, dynamic> h,
+  String key,
+  List<String> models,
+) {
+  if (models.length == 1) {
+    return [for (final v in (h[key] as List?) ?? const []) _d(v)];
+  }
+  final series = [
+    for (final m in models) (h['${key}_$m'] as List?) ?? const [],
+  ];
+  final n = series.fold<int>(0, (a, s) => math.max(a, s.length));
+  return [
+    for (var k = 0; k < n; k++)
+      _first([for (final s in series) k < s.length ? _d(s[k]) : double.nan]),
+  ];
+}
+
+/// Récupère une grille d'environ [cols] x [rows] points couvrant la zone
+/// visible.
 Future<WeatherGrid> fetchWeatherGrid({
   required LatLng southWest,
   required LatLng northEast,
@@ -607,35 +1050,28 @@ Future<WeatherGrid> fetchWeatherGrid({
   http.Client? client,
 }) async {
   final m = model ?? selectedModel.value;
-  final dLat = (northEast.latitude - southWest.latitude) / rows;
-  final dLon = (northEast.longitude - southWest.longitude) / cols;
-  final centers = <LatLng>[
-    for (var r = 0; r < rows; r++)
-      for (var c = 0; c < cols; c++)
-        LatLng(
-          southWest.latitude + dLat * (r + 0.5),
-          southWest.longitude + dLon * (c + 0.5),
-        ),
-  ];
-  final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
-    'latitude': centers.map((p) => p.latitude.toStringAsFixed(3)).join(','),
-    'longitude': centers.map((p) => p.longitude.toStringAsFixed(3)).join(','),
-    'hourly': _varFor(field),
-    'models': m.id,
-    'timezone': 'auto',
-    'forecast_days': '3',
-  });
-  final body = (await _get(uri, client))['_'];
-  final list = body is List ? body : [body];
+  final g = gridLattice(southWest, northEast, cols: cols, rows: rows);
+  final centers = g.centers;
+  final models = m.requestModels;
+  final list = await omFetch(
+    points: centers,
+    params: {
+      'hourly': _varFor(field),
+      'timezone': 'auto',
+      'forecast_days': '3',
+    },
+    models: models,
+    digits: 3,
+    client: client,
+  );
 
   final now = DateTime.now().subtract(const Duration(hours: 1));
   List<DateTime>? times;
   List<int>? keep;
   final cells = <GridCell>[];
   for (var i = 0; i < list.length && i < centers.length; i++) {
-    final h =
-        (list[i] as Map<String, dynamic>)['hourly'] as Map<String, dynamic>;
-    final t = (h['time'] as List).cast<String>();
+    final h = (list[i]['hourly'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final t = ((h['time'] as List?) ?? const []).cast<String>();
     if (times == null) {
       keep = [
         for (var k = 0; k < t.length; k++)
@@ -649,9 +1085,9 @@ Future<WeatherGrid> fetchWeatherGrid({
       WeatherField.thunder => 'cape',
       _ => _varFor(field),
     };
-    final raw = (h[key] as List?) ?? const [];
-    final dir = (h['wind_direction_10m'] as List?) ?? const [];
-    double at(List l, int k) => k < l.length ? _d(l[k]) : double.nan;
+    final raw = pickSeries(h, key, models);
+    final dir = pickSeries(h, 'wind_direction_10m', models);
+    double at(List<double> l, int k) => k < l.length ? l[k] : double.nan;
     var values = [for (final k in keep!) at(raw, k)];
     if (field == WeatherField.snowDepth) {
       values = values.map((v) => v * 100).toList(); // m -> cm
@@ -660,7 +1096,7 @@ Future<WeatherGrid> fetchWeatherGrid({
         ? [
             [
               for (final k in keep)
-                at((h['weather_code'] as List?) ?? const [], k),
+                at(pickSeries(h, 'weather_code', models), k),
             ],
           ]
         : field != WeatherField.cloudCover
@@ -671,7 +1107,7 @@ Future<WeatherGrid> fetchWeatherGrid({
               'cloud_cover_mid',
               'cloud_cover_high',
             ])
-              [for (final k in keep) at((h[v] as List?) ?? const [], k)],
+              [for (final k in keep) at(pickSeries(h, v, models), k)],
           ];
     cells.add(
       GridCell(centers[i], values, [
@@ -697,8 +1133,8 @@ Future<WeatherGrid> fetchWeatherGrid({
           layers: [for (final l in c.layers) l.sublist(0, last)],
         ),
     ],
-    dLat: dLat,
-    dLon: dLon,
+    dLat: g.dLat,
+    dLon: g.dLon,
   );
 }
 

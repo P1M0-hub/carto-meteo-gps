@@ -16,12 +16,12 @@ import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
 import 'offline.dart';
+import 'om_cache.dart';
 import 'outings.dart';
 import 'permissions.dart';
 import 'settings.dart';
 import 'share_spot.dart';
 import 'skitour.dart';
-import 'slf_relative.dart';
 import 'slf_stations.dart';
 import 'snow.dart';
 import 'sources_page.dart';
@@ -94,10 +94,6 @@ class _MapScreenState extends State<MapScreen> {
   // Version web : l'API des stations SLF refuse les appels depuis un site.
   bool _slfOn = slfAvailable;
   List<SlfStation> _slf = const [];
-
-  /// Neige relative en Suisse : carte officielle du SLF (null hors saison).
-  SlfRelativeMap? _slfRel;
-  List<Polygon> _slfRelPolys = const [];
 
   /// Modèle de l'ensoleillement et de la neige fraîche.
   WeatherModel _dailyModel = weatherModels.first;
@@ -212,10 +208,7 @@ class _MapScreenState extends State<MapScreen> {
       if (p.getStringList('shownLayers') case final l?) {
         _shownLayerIds = l.toSet();
       }
-      _dailyModel = weatherModels.firstWhere(
-        (m) => m.id == p.getString('dailyModel'),
-        orElse: () => weatherModels.first,
-      );
+      _dailyModel = modelById(p.getString('dailyModel') ?? 'best_match');
       setSnowSource(p.getString('snowSource') ?? 'auto');
       _slfOn = slfAvailable && (p.getBool('slfStations') ?? true);
       _slopes =
@@ -337,10 +330,7 @@ class _MapScreenState extends State<MapScreen> {
     _moveDebounce = Timer(const Duration(milliseconds: 800), () {
       if (!mounted) return;
       setState(() {}); // libellés selon le zoom
-      if (_wField == WeatherField.snowDepth ||
-          _wField == WeatherField.relativeSnow) {
-        _loadGrid();
-      }
+      if (_wField == WeatherField.snowDepth) _loadGrid();
       if (_webcams) _loadWebcams();
       if (_outings) _loadOutings();
     });
@@ -412,7 +402,6 @@ class _MapScreenState extends State<MapScreen> {
           southWest: b.southWest,
           northEast: b.northEast,
         ),
-        WeatherField.relativeSnow => await _loadRelative(b),
         WeatherField.sunshine || WeatherField.freshSnow => await fetchDailyGrid(
           southWest: b.southWest,
           northEast: b.northEast,
@@ -489,72 +478,6 @@ class _MapScreenState extends State<MapScreen> {
     if (g.times.isNotEmpty || g.model.id == weatherModels.first.id) return g;
     return get(weatherModels.first);
   }
-
-  /// Neige relative : carte du SLF en Suisse, grille calculée ailleurs.
-  Future<WeatherGrid> _loadRelative(LatLngBounds b) async {
-    SlfRelativeMap? slf;
-    try {
-      slf = await fetchSlfRelative();
-    } catch (_) {
-      slf = null; // SLF injoignable : la grille couvre aussi la Suisse.
-    }
-    if (mounted && !identical(slf, _slfRel)) {
-      setState(() {
-        _slfRel = slf;
-        _slfRelPolys = slf == null ? const [] : _slfPolygons(slf);
-      });
-    }
-    // Vue entièrement en Suisse : rien d'autre à calculer.
-    final corners = [b.southWest, b.northEast, b.northWest, b.southEast];
-    if (slf != null && corners.every(inSwitzerland)) {
-      final t = DateTime.now();
-      return WeatherGrid(
-        field: WeatherField.relativeSnow,
-        model: relativeSnowModel,
-        times: [DateTime(t.year, t.month, t.day)],
-        cells: const [],
-        dLat: 0.05,
-        dLon: 0.05,
-      );
-    }
-    try {
-      return await fetchRelativeSnowGrid(
-        southWest: b.southWest,
-        northEast: b.northEast,
-        skip: slf == null ? null : inSwitzerland,
-      );
-    } on TooManyPoints {
-      if (slf == null) rethrow;
-      // Trop large pour calculer hors de Suisse : la carte du SLF reste.
-      final t = DateTime.now();
-      if (mounted) {
-        Future.microtask(
-          () => setState(
-            () => _gridHint = 'Hors de Suisse : zoomez pour la neige relative.',
-          ),
-        );
-      }
-      return WeatherGrid(
-        field: WeatherField.relativeSnow,
-        model: relativeSnowModel,
-        times: [DateTime(t.year, t.month, t.day)],
-        cells: const [],
-        dLat: 0.05,
-        dLon: 0.05,
-      );
-    }
-  }
-
-  List<Polygon> _slfPolygons(SlfRelativeMap m) => [
-    for (final band in m.bands)
-      for (final poly in band.polygons)
-        if (poly.isNotEmpty && poly.first.length >= 3)
-          Polygon(
-            points: poly.first,
-            holePointsList: poly.length > 1 ? poly.sublist(1) : null,
-            color: band.color,
-          ),
-  ];
 
   /// Image lissée de la grille pour l'heure choisie.
   Future<void> _updateImage(WeatherGrid g, int hour) async {
@@ -1122,7 +1045,6 @@ class _MapScreenState extends State<MapScreen> {
           'sunshine',
           'avalanche',
           'snowDepth',
-          'relativeSnow',
           'freshSnow',
           'outings',
           'webcams',
@@ -1149,7 +1071,6 @@ class _MapScreenState extends State<MapScreen> {
     'slopes' => ('Pentes > 30°', Icons.terrain),
     'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
     'freshSnow' => ('Neige fraîche', Icons.cloudy_snowing),
-    'relativeSnow' => ('Neige relative', Icons.show_chart),
     'sunshine' => ('Ensoleillement', Icons.wb_sunny_outlined),
     'precipitation' => ('Précipitations', Icons.water_drop_outlined),
     'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
@@ -1617,8 +1538,23 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 section('Météo'),
                 ListTile(
+                  leading: const Icon(Icons.auto_awesome),
+                  title: const Text('Choix des modèles'),
+                  subtitle: Text(
+                    '${modelMode.value.label} · ${modelMode.value.detail}',
+                  ),
+                  onTap: () async {
+                    if (await showModelModePicker(ctx)) _loadGrid();
+                    setPage(() {});
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.tune),
-                  title: const Text('Modèle météo par défaut'),
+                  title: Text(
+                    modelMode.value == ModelMode.pimo
+                        ? 'Pays par défaut'
+                        : 'Modèle météo par défaut',
+                  ),
                   subtitle: Text(
                     '${selectedModel.value.name} · '
                     '${selectedModel.value.detail}',
@@ -1628,18 +1564,52 @@ class _MapScreenState extends State<MapScreen> {
                     setPage(() {});
                   },
                 ),
-                ListTile(
-                  leading: const Icon(Icons.checklist),
-                  title: const Text('Modèles proposés'),
-                  subtitle: Text(
-                    '${enabledModelIds.value.length} sur '
-                    '${weatherModels.length} · dans le bandeau et le '
-                    'météogramme',
+                if (modelMode.value == ModelMode.pimo)
+                  ListTile(
+                    leading: const Icon(Icons.flag_outlined),
+                    title: const Text('Pays utilisés'),
+                    subtitle: Text(
+                      [
+                        for (final c in modelCountries)
+                          if (enabledCountries.value.contains(c.code)) c.name,
+                      ].join(', '),
+                    ),
+                    onTap: () async {
+                      await showCountriesPicker(ctx);
+                      setPage(() {});
+                    },
+                  )
+                else
+                  ListTile(
+                    leading: const Icon(Icons.checklist),
+                    title: Text(
+                      modelMode.value == ModelMode.auto
+                          ? 'Modèles compilés'
+                          : 'Modèles proposés',
+                    ),
+                    subtitle: Text(
+                      '${enabledModelIds.value.length} sur '
+                      '${weatherModels.length}'
+                      '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · dans le bandeau et le météogramme'}',
+                    ),
+                    onTap: () async {
+                      await showEnabledModelsPicker(ctx);
+                      setPage(() {});
+                    },
                   ),
-                  onTap: () async {
-                    await showEnabledModelsPicker(ctx);
-                    setPage(() {});
-                  },
+                ValueListenableBuilder<double>(
+                  valueListenable: omCallsToday,
+                  builder: (_, n, _) => ListTile(
+                    leading: const Icon(Icons.data_usage),
+                    title: Text(
+                      'Appels Open-Meteo aujourd\'hui : ${n.round()} '
+                      'sur 10 000',
+                    ),
+                    subtitle: const Text(
+                      'Les données déjà chargées sont gardées et ne sont '
+                      'redemandées qu\'à la sortie d\'un nouveau calcul du modèle.',
+                    ),
+                  ),
                 ),
                 section('Tuto'),
                 ListTile(
@@ -2106,28 +2076,21 @@ class _MapScreenState extends State<MapScreen> {
     final g = _grid;
     final f = _wField!;
     final daily =
-        f == WeatherField.sunshine ||
-        f == WeatherField.freshSnow ||
-        f == WeatherField.relativeSnow;
+        f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
     final model = switch (f) {
       WeatherField.snowDepth =>
         snowSources.firstWhere((s) => s.$1 == snowSource).$2,
-      WeatherField.relativeSnow =>
-        _slfRel != null
-            ? 'SLF (Suisse) · ICON / ERA5-Land'
-            : 'ICON / ERA5-Land',
       WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
       // Isobares et orages : le modèle automatique a pu prendre le relais.
       _ => g?.model.name ?? selectedModel.value.name,
     };
     final modelChoices = [for (final m in enabledModels) (m.id, m.name)];
     final (
-      List<(String, String)>? sources,
-      String? sourceValue,
-      ValueChanged<String>? onSource,
+      List<(String, String)> sources,
+      String sourceValue,
+      ValueChanged<String> onSource,
     ) = switch (f) {
-      WeatherField.relativeSnow => (null, null, null),
       WeatherField.snowDepth => (
         [for (final s in snowSources) (s.$1, s.$2)],
         snowSource,
@@ -2142,7 +2105,7 @@ class _MapScreenState extends State<MapScreen> {
         _dailyModel.id,
         (String id) {
           setState(
-            () => _dailyModel = weatherModels.firstWhere((m) => m.id == id),
+            () => _dailyModel = modelById(id),
           );
           _savePrefs();
           _loadGrid();
@@ -2152,7 +2115,7 @@ class _MapScreenState extends State<MapScreen> {
         modelChoices,
         selectedModel.value.id,
         (String id) async {
-          await setSelectedModel(weatherModels.firstWhere((m) => m.id == id));
+          await setSelectedModel(modelById(id));
           if (mounted) setState(() {});
           _loadGrid();
         },
@@ -2314,9 +2277,6 @@ class _MapScreenState extends State<MapScreen> {
     if (_slopes && !base.contains('IGN')) parts.add('© IGN');
     if (_slopes) parts.add(tinitalyAttribution);
     if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
-    if (_wField == WeatherField.relativeSnow && _slfRel != null) {
-      parts.add(slfRelativeAttribution);
-    }
     if (_wField != null) parts.add('Météo : Open-Meteo.com');
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
@@ -2396,12 +2356,6 @@ class _MapScreenState extends State<MapScreen> {
                     child: SizedBox.expand(
                       child: ColoredBox(color: Color(0x80101820)),
                     ),
-                  ),
-                if (_wField == WeatherField.relativeSnow &&
-                    _slfRelPolys.isNotEmpty)
-                  Opacity(
-                    opacity: _op('relativeSnow'),
-                    child: PolygonLayer(polygons: _slfRelPolys),
                   ),
                 if (_grid != null)
                   ...weatherMapLayers(
@@ -2734,9 +2688,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget _timeBanner(WeatherGrid g) {
     final f = g.field;
     final daily =
-        f == WeatherField.sunshine ||
-        f == WeatherField.freshSnow ||
-        f == WeatherField.relativeSnow;
+        f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final t = g.times[_gridHour.clamp(0, g.times.length - 1)];
     final text = DateFormat(
       daily ? 'EEEE d MMMM' : 'EEEE d MMMM · HH:mm',
