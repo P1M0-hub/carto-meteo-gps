@@ -76,6 +76,14 @@ class SourcesPage extends StatelessWidget {
       'voir « Modèles météo »',
       '1 à 9 km',
     ],
+    [
+      'Sorties ski de rando',
+      'Sorties publiées sur camptocamp.org et ses sites partenaires '
+          '(skitour.fr, gipfelbuch.ch, bivouak.net, gulliver.it, '
+          'skitourenportal.eu, on-ice.it), via l\'API de Camptocamp',
+      'Camptocamp',
+      '—',
+    ],
     ['Webcams', 'Windy Webcams', 'Windy', '—'],
   ];
 
@@ -98,6 +106,11 @@ class SourcesPage extends StatelessWidget {
       '2 jours passés, 5 jours à venir',
     ],
     ['Stations SLF', '24 h (mesure du jour)', '7 derniers jours'],
+    [
+      'Sorties ski de rando',
+      'à chaque déplacement de la carte',
+      '7 derniers jours',
+    ],
     ['Webcams', 'image du moment', '—'],
     ['Météogramme', '1 h', '5 jours'],
   ];

@@ -37,9 +37,10 @@ jobs:
             echo "::warning::Secret SPOT_KEYSTORE_BASE64 absent : APK signé avec une clé de debug."
           fi
       # Clé Windy (webcams) : secret du dépôt WINDY_KEY, jamais dans le code.
-      - run: flutter build apk --release --dart-define=WINDY_KEY="$WINDY_KEY"
+      - run: flutter build apk --release --dart-define=WINDY_KEY="$WINDY_KEY" --dart-define=SKITOUR_KEY="$SKITOUR_KEY"
         env:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
+          SKITOUR_KEY: ${{ secrets.SKITOUR_API_KEY }}
           SPOT_KEYSTORE_PASSWORD: ${{ secrets.SPOT_KEYSTORE_PASSWORD }}
       - name: Afficher l'empreinte de signature
         run: |
@@ -61,9 +62,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build windows --release --dart-define=WINDY_KEY="$env:WINDY_KEY"
+      - run: flutter build windows --release --dart-define=WINDY_KEY="$env:WINDY_KEY" --dart-define=SKITOUR_KEY="$env:SKITOUR_KEY"
         env:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
+          SKITOUR_KEY: ${{ secrets.SKITOUR_API_KEY }}
       - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath carto-meteo-gps-windows.zip
       - uses: actions/upload-artifact@v4
         with:

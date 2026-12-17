@@ -14,6 +14,7 @@ import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
 import 'offline.dart';
+import 'outings.dart';
 import 'permissions.dart';
 import 'settings.dart';
 import 'share_spot.dart';
@@ -137,6 +138,13 @@ class _MapScreenState extends State<MapScreen> {
   bool _webcamLoading = false;
   bool _avalanche = false;
   AvalancheData? _ava;
+
+  // Sorties de ski de rando (Camptocamp et sites partenaires).
+  bool _outings = false;
+  List<Outing> _outingList = const [];
+  String? _outingMsg;
+  bool _outingLoading = false;
+  int _outingReq = 0;
   int _avaDay = 0;
   bool _avaLoading = false;
   String? _avaError;
@@ -206,6 +214,7 @@ class _MapScreenState extends State<MapScreen> {
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
+      _outings = _neige && (p.getBool('outings') ?? false);
       _usage = {
         for (final k in p.getKeys())
           if (k.startsWith('use_${_m}_'))
@@ -219,6 +228,7 @@ class _MapScreenState extends State<MapScreen> {
       if (f.isNotEmpty && _fluxIds.contains(f.first.name)) _setField(f.first);
       if (_webcams) _loadWebcams();
       if (_avalanche) _loadAvalanche();
+      if (_outings) _loadOutings();
     });
   }
 
@@ -235,6 +245,8 @@ class _MapScreenState extends State<MapScreen> {
       _gridHint = null;
       _webcamList = const [];
       _webcamMsg = null;
+      _outingList = const [];
+      _outingMsg = null;
     });
     await _loadPrefs();
   }
@@ -255,7 +267,10 @@ class _MapScreenState extends State<MapScreen> {
     }
     await p.setString('field_$_m', _wField?.name ?? '');
     await p.setBool('webcams_$_m', _webcams);
-    if (_neige) await p.setBool('avalanche', _avalanche);
+    if (_neige) {
+      await p.setBool('avalanche', _avalanche);
+      await p.setBool('outings', _outings);
+    }
   }
 
   void _onRecorder() {
@@ -311,6 +326,7 @@ class _MapScreenState extends State<MapScreen> {
         _loadGrid();
       }
       if (_webcams) _loadWebcams();
+      if (_outings) _loadOutings();
     });
   }
 
@@ -757,6 +773,185 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  // ---------------------------------------------------------------- Sorties
+
+  Future<void> _loadOutings() async {
+    if (!_outings) return;
+    final b = _map.camera.visibleBounds;
+    final req = ++_outingReq;
+    setState(() => _outingLoading = true);
+    try {
+      final r = await fetchOutings(
+        southWest: b.southWest,
+        northEast: b.northEast,
+      );
+      if (!mounted || !_outings || req != _outingReq) return;
+      setState(() {
+        _outingList = r.outings;
+        _outingMsg = r.outings.isEmpty
+            ? 'Aucune sortie ces $outingsDays derniers jours dans cette zone'
+            : [
+                r.total > r.outings.length
+                    ? '${r.outings.length} sorties sur ${r.total} · '
+                          'zoomez pour voir les autres'
+                    : '${r.outings.length} sorties en $outingsDays jours · '
+                          'touchez-en une',
+                if (!r.partners) 'Camptocamp seul (partenaires injoignables)',
+              ].join(' · ');
+      });
+    } catch (e) {
+      if (mounted && req == _outingReq) {
+        setState(() => _outingMsg = 'Sorties indisponibles : $e');
+      }
+    } finally {
+      if (mounted && req == _outingReq) {
+        setState(() => _outingLoading = false);
+      }
+    }
+  }
+
+  void _setOutings(bool v) {
+    setState(() {
+      _outings = v;
+      _outingMsg = null;
+      if (!v) _outingList = const [];
+    });
+    _savePrefs();
+    if (v) _loadOutings();
+  }
+
+  /// Couleur d'une sortie selon son ancienneté.
+  static Color _outingColor(Outing o) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = DateTime(o.date.year, o.date.month, o.date.day);
+    final age = today.difference(d).inDays;
+    if (age <= 1) return const Color(0xFF1B7F3B); // aujourd'hui, hier
+    if (age <= 3) return const Color(0xFFE07B00);
+    return const Color(0xFF7A7A7A);
+  }
+
+  void _showOuting(Outing o) {
+    final fmt = DateFormat('EEEE d MMMM', 'fr_FR');
+    final facts = [
+      if (o.heightDiffUp != null) 'D+ ${o.heightDiffUp} m',
+      if (o.elevationMax != null) 'Alt. max ${o.elevationMax} m',
+      if (o.rating != null) 'Cotation ${o.rating}',
+      if (o.orientations.isNotEmpty) o.orientations.join(', '),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(o.title, style: Theme.of(ctx).textTheme.titleMedium),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  fmt.format(o.date),
+                  if (o.author != null) 'par ${o.author}',
+                  o.site,
+                ].join(' · '),
+                style: const TextStyle(color: Colors.black54, fontSize: 12.5),
+              ),
+              if (o.region != null)
+                Text(
+                  o.region!,
+                  style: const TextStyle(color: Colors.black54, fontSize: 12.5),
+                ),
+              if (facts.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(facts.join(' · ')),
+              ],
+              if (o.conditions != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  o.conditions!,
+                  maxLines: 6,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ],
+              if (o.approximate) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'Position approximative (centre du massif).',
+                  style: TextStyle(color: Colors.black45, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: Text('Lire la sortie sur ${o.site}'),
+                  onPressed: () async {
+                    final ok = await launchUrl(
+                      Uri.parse(o.url),
+                      mode: LaunchMode.externalApplication,
+                    );
+                    if (!ok && ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                          content: Text('Impossible d\'ouvrir la sortie.'),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '© ${o.author ?? 'l\'auteur'} sur ${o.site}, via camptocamp.org',
+                style: const TextStyle(color: Colors.black45, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _outingLayers() => [
+    MarkerLayer(
+      markers: [
+        // Les plus anciennes d'abord : les récentes sont dessinées dessus.
+        for (final o in _outingList.reversed)
+          Marker(
+            point: o.position,
+            width: 30,
+            height: 30,
+            child: GestureDetector(
+              onTap: () => _showOuting(o),
+              child: Opacity(
+                opacity: o.approximate ? 0.55 : 1,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: _outingColor(o),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                    boxShadow: const [
+                      BoxShadow(blurRadius: 3, color: Colors.black38),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.downhill_skiing,
+                    size: 17,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  ];
+
   // -------------------------------------------------------------- Avalanche
 
   Future<void> _loadAvalanche() async {
@@ -933,6 +1128,7 @@ class _MapScreenState extends State<MapScreen> {
           'snowDepth',
           'relativeSnow',
           'freshSnow',
+          'outings',
           'webcams',
         ]
       : const [
@@ -947,11 +1143,13 @@ class _MapScreenState extends State<MapScreen> {
         ];
 
   /// Une couche est-elle affichée ? (le fond passe alors en gris)
-  bool get _anyLayer => _wField != null || _avalanche || _slopes || _webcams;
+  bool get _anyLayer =>
+      _wField != null || _avalanche || _slopes || _webcams || _outings;
 
   (String, IconData) _fluxInfo(String id) => switch (id) {
     'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
     'webcams' => ('Webcams', Icons.videocam_outlined),
+    'outings' => ('Sorties ski de rando', Icons.downhill_skiing),
     'slopes' => ('Pentes > 30°', Icons.terrain),
     'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
     'freshSnow' => ('Neige fraîche', Icons.cloudy_snowing),
@@ -969,6 +1167,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _fluxOn(String id) => switch (id) {
     'avalanche' => _avalanche,
     'webcams' => _webcams,
+    'outings' => _outings,
     'slopes' => _slopes,
     _ => _wField?.name == id,
   };
@@ -988,6 +1187,8 @@ class _MapScreenState extends State<MapScreen> {
           await showWindyKeyDialog(ctx);
         }
         _setWebcams(on);
+      case 'outings':
+        _setOutings(on);
       case 'slopes':
         setState(() => _slopes = on);
         _savePrefs();
@@ -1624,6 +1825,17 @@ class _MapScreenState extends State<MapScreen> {
           },
           child: const SlopeLegend(),
         ),
+      if (_outings)
+        _bandRow(
+          title: 'Sorties ski de rando',
+          source: 'camptocamp.org, skitour.fr, gipfelbuch.ch…',
+          busy: _outingLoading,
+          onClose: () => _setOutings(false),
+          child: Text(
+            _outingMsg ?? 'Chargement des sorties…',
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
       if (_webcams)
         _bandRow(
           title: 'Webcams',
@@ -2043,6 +2255,7 @@ class _MapScreenState extends State<MapScreen> {
     if (_wField != null) parts.add('Météo : Open-Meteo.com');
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
+    if (_outings) parts.add(outingsAttribution);
     return parts.join(' · ');
   }
 
@@ -2195,6 +2408,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ],
                 ),
+              if (_outings) ..._outingLayers(),
               if (_webcams)
                 MarkerLayer(
                   markers: [
