@@ -103,6 +103,52 @@ class _SpotLogoPainter extends CustomPainter {
       old.tint != tint || old.mono != mono;
 }
 
+/// Loupe de la recherche des villes : la lentille est le disque du logo
+/// (jaune, cœur noir) et le manche un seul rayon du soleil, collé au cercle,
+/// qui s'élargit vers l'extérieur et passe du jaune à l'orangé.
+class SpotSearchIcon extends StatelessWidget {
+  const SpotSearchIcon({super.key, required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size.square(size), painter: _SearchIconPainter());
+}
+
+class _SearchIconPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final c = Offset(s * 0.36, s * 0.36);
+    final r = s * 0.2;
+    const a = math.pi / 4; // manche vers le bas à droite
+    final len = r * 2.55;
+    Offset at(double d, double b) =>
+        c + Offset(d * math.cos(b), d * math.sin(b));
+    // Le rayon part de l'intérieur du disque : il y est soudé.
+    final ray = Path()
+      ..moveTo(at(r * 0.6, a - 0.34).dx, at(r * 0.6, a - 0.34).dy)
+      ..lineTo(at(len, a - 0.26).dx, at(len, a - 0.26).dy)
+      ..lineTo(at(len, a + 0.26).dx, at(len, a + 0.26).dy)
+      ..lineTo(at(r * 0.6, a + 0.34).dx, at(r * 0.6, a + 0.34).dy)
+      ..close();
+    canvas.drawPath(
+      ray,
+      Paint()
+        ..isAntiAlias = true
+        ..shader = ui.Gradient.linear(at(r, a), at(len, a), [
+          spotYellow,
+          spotOrange,
+        ]),
+    );
+    canvas.drawCircle(c, r, Paint()..color = spotYellow);
+    canvas.drawCircle(c, r * 0.42, Paint()..color = Colors.black);
+  }
+
+  @override
+  bool shouldRepaint(_SearchIconPainter old) => false;
+}
+
 /// Proportions de la maquette (écran de référence de 1080 px de large).
 const _margin = 16 / 1080; // marge de chaque côté
 const _bottom = 180 / 1080; // ligne de base au-dessus du bas de l'écran

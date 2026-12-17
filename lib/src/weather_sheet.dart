@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'geocoding.dart';
 import 'meteogram.dart';
@@ -330,45 +331,92 @@ class _WeatherPageState extends State<WeatherPage> {
     );
   }
 
-  Widget _tile(BuildContext context, String label, Widget value) {
+  Widget _tile(
+    BuildContext context,
+    String label,
+    Widget value, {
+    VoidCallback? onTap,
+  }) => Expanded(child: _tileBox(context, label, value, onTap: onTap));
+
+  Widget _tileBox(
+    BuildContext context,
+    String label,
+    Widget value, {
+    VoidCallback? onTap,
+  }) {
     final t = Theme.of(context).textTheme;
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1C1C1E),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: t.labelSmall?.copyWith(color: Colors.white60)),
-            const SizedBox(height: 4),
-            value,
-          ],
+    return Material(
+      color: const Color(0xFF1C1C1E),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: t.labelSmall?.copyWith(color: Colors.white60),
+                    ),
+                  ),
+                  if (onTap != null)
+                    const Icon(
+                      Icons.open_in_new,
+                      size: 14,
+                      color: Colors.white60,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              value,
+            ],
+          ),
         ),
       ),
     );
   }
 
+  /// Ouvre le bulletin complet du massif sur le site du service officiel.
+  Future<void> _openBulletin(String regionId) async {
+    final ok = await launchUrl(
+      Uri.parse(avalancheBulletinUrl(regionId)),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible d\'ouvrir le bulletin.')),
+      );
+    }
+  }
+
   Widget _avalancheTile(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return _tile(
-      context,
-      'Danger d\'avalanche',
-      FutureBuilder<AvalancheData>(
+    const label = 'Danger d\'avalanche';
+    // Touchée, la case ouvre le bulletin complet du massif.
+    return Expanded(
+      child: FutureBuilder<AvalancheData>(
         future: _ava,
         builder: (_, snap) {
           final a = snap.data;
           if (a == null) {
-            return Text(
-              snap.hasError ? 'indisponible' : '…',
-              style: t.bodyMedium,
+            return _tileBox(
+              context,
+              label,
+              Text(snap.hasError ? 'indisponible' : '…', style: t.bodyMedium),
             );
           }
           final r = a.regionAt(widget.point);
           if (r == null || a.days.isEmpty) {
-            return Text('hors bulletin', style: t.bodyMedium);
+            return _tileBox(
+              context,
+              label,
+              Text('hors bulletin', style: t.bodyMedium),
+            );
           }
           final d = a.days.first;
           final lvl = [
@@ -378,36 +426,41 @@ class _WeatherPageState extends State<WeatherPage> {
             d.level('${r.id}:am'),
             d.level('${r.id}:pm'),
           ].reduce(math.max);
-          return Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: avalancheLevelColors[lvl] ?? Colors.grey.shade600,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  lvl > 0 ? '$lvl' : '?',
-                  style: const TextStyle(
-                    color: Colors.black,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
+          return _tileBox(
+            context,
+            label,
+            onTap: () => _openBulletin(r.id),
+            Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: avalancheLevelColors[lvl] ?? Colors.grey.shade600,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    lvl > 0 ? '$lvl' : '?',
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${lvl > 0 ? avalancheLevelNames[lvl] : 'pas de niveau'}\n'
-                  '${a.names[r.id] ?? r.id}',
-                  style: t.bodySmall,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${lvl > 0 ? avalancheLevelNames[lvl] : 'pas de niveau'}\n'
+                    '${a.names[r.id] ?? r.id}',
+                    style: t.bodySmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),
