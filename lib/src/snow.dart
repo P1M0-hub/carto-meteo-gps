@@ -598,10 +598,7 @@ Future<WeatherGrid> fetchDailyGrid({
       cells.add(
         GridCell(centers[n], [
           for (var k = 0; k < t.length; k++)
-            if (k < sd.length &&
-                k < day.length &&
-                !sd[k].isNaN &&
-                day[k] > 0)
+            if (k < sd.length && k < day.length && !sd[k].isNaN && day[k] > 0)
               math.min(100.0, sd[k] / day[k] * 100)
             else
               double.nan,
@@ -611,8 +608,7 @@ Future<WeatherGrid> fetchDailyGrid({
       final sf = pickSeries(d, 'snowfall_sum', models);
       cells.add(
         GridCell(centers[n], [
-          for (var k = 0; k < t.length; k++)
-            k < sf.length ? sf[k] : double.nan,
+          for (var k = 0; k < t.length; k++) k < sf.length ? sf[k] : double.nan,
         ], const []),
       );
     }

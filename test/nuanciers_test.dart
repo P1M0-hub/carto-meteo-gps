@@ -170,7 +170,9 @@ void main() {
             freezingLevel: fl,
             snowDepth: 0.4,
             snowfall: rain < 0.15 ? 0 : snowCm,
-            fromFallback: i >= 41,
+            showers: i > 18 && i < 30 && rain >= 0.15 ? rain * 0.5 : 0.0,
+            source: i < 35 ? 'AROME HD' : (i < 80 ? 'ARPEGE' : 'ECMWF IFS'),
+            fromFallback: i >= 35,
             isDay: day,
             sunshine: day
                 ? math.max(0, 60 - rain * 60 - rnd.nextDouble() * 15)

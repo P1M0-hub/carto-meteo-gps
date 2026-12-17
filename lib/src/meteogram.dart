@@ -4,7 +4,6 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import 'weather.dart';
-import 'weather_layers.dart' show colorFor;
 
 /// Météogramme sur toute l'échéance (5 jours) en 4 bandeaux :
 /// température, soleil, nuages par altitude avec la pluie, la neige et
@@ -45,14 +44,16 @@ class Meteogram extends StatelessWidget {
             height: MeteogramPainter.totalHeight,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              child: CustomPaint(
-                size: Size(width, MeteogramPainter.totalHeight),
-                painter: MeteogramPainter(
-                  hours,
-                  pxPerHour,
-                  sunrises: sunrises,
-                  sunsets: sunsets,
-                  fallbackName: fallbackName,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(width, MeteogramPainter.totalHeight),
+                  painter: MeteogramPainter(
+                    hours,
+                    pxPerHour,
+                    sunrises: sunrises,
+                    sunsets: sunsets,
+                    fallbackName: fallbackName,
+                  ),
                 ),
               ),
             ),
@@ -94,33 +95,26 @@ class _MeteogramKey extends StatelessWidget {
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (final (v, t) in const [
-          (0.17, '10–25 %'),
-          (0.37, '25–50 %'),
-          (0.62, '50–75 %'),
-          (0.82, '75–100 %'),
+        for (final (k, t) in const [
+          (0, '10–30 %'),
+          (1, '30–50 %'),
+          (2, '50–70 %'),
+          (3, '70–100 %'),
         ])
-          dot(_cloudGray(v), t),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Pluie ', style: style),
-            for (final v in const [0.5, 1.5, 3.0, 5.0, 8.0, 15.0, 30.0])
-              Container(
-                width: 9,
-                height: 11,
-                color: colorFor(WeatherField.precipitation, v),
-              ),
-          ],
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(width: 14, height: 11, color: MeteogramPainter.snowColor),
-            const SizedBox(width: 4),
-            const Text('Neige', style: style),
-          ],
-        ),
+          dot(MeteogramPainter.cloudGrays[k], t),
+        for (final (c, t) in const [
+          (MeteogramPainter.rainColor, 'Pluie continue'),
+          (MeteogramPainter.showerColor, 'Averses'),
+          (MeteogramPainter.snowColor, 'Neige'),
+        ])
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 12, height: 11, color: c),
+              const SizedBox(width: 4),
+              Text(t, style: style),
+            ],
+          ),
         dot(MeteogramPainter.freezingColor, 'Isotherme 0 °C', line: true),
         dot(MeteogramPainter.sunColor, 'Soleil'),
         dot(MeteogramPainter.windColor, 'Vent moyen', line: true),
@@ -128,12 +122,6 @@ class _MeteogramKey extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Gris des nuages : plus foncé = plus couvert ([v] entre 0 et 1).
-Color _cloudGray(double v) {
-  final g = (232 - 170 * v.clamp(0, 1)).round();
-  return Color.fromARGB(255, g, g, g);
 }
 
 /// Remplissage sous la courbe de température, par tranches de 2 °C :
@@ -186,8 +174,21 @@ class MeteogramPainter extends CustomPainter {
   static const windColor = Color(0xFF4FB3F7);
   static const gustColor = Color(0xFF14968C);
 
-  /// Neige : fuchsia, absent du nuancier de la pluie.
+  /// Barres de précipitations : la couleur donne le type, la hauteur
+  /// l'intensité. Neige en fuchsia.
   static const snowColor = Color(0xFFE6007E);
+  static const rainColor = Color(0xFF1F3BFF);
+  static const showerColor = Color(0xFF6EC3F7);
+
+  /// Nuages façon meteoblue : 4 gris, du moins au plus couvert, pour
+  /// 10–30 %, 30–50 %, 50–70 % et 70–100 %.
+  static const cloudThresholds = [10.0, 30.0, 50.0, 70.0];
+  static const cloudGrays = [
+    Color(0xFFDCDCDC),
+    Color(0xFFB4B4B4),
+    Color(0xFF8A8A8A),
+    Color(0xFF5A5A5A),
+  ];
   static const freezingColor = Color(0xFF0D47A1);
   static const kmhPerKnot = 1.852;
 
@@ -326,23 +327,29 @@ class MeteogramPainter extends CustomPainter {
       c.drawRect(Rect.fromLTRB(left, top, right, top + ph), frame);
     }
 
-    // Début des heures prises dans un autre modèle (prévision complétée).
-    final fi = h.indexWhere((e) => e.fromFallback);
-    if (fi > 0) {
-      final xf = left + fi * px;
-      c.drawRect(
-        Rect.fromLTRB(xf, headerH - 2, right, headerH),
-        Paint()..color = const Color(0xFF7E57C2),
-      );
-      final fp = Paint()
-        ..color = const Color(0xFF7E57C2)
-        ..strokeWidth = 1.4;
-      for (final (top, ph) in panels) {
-        c.drawLine(Offset(xf, top), Offset(xf, top + ph), fp);
+    // Modèles utilisés : nom du premier en haut à gauche, puis un trait
+    // violet et le nom du suivant à chaque changement.
+    const violet = Color(0xFF7E57C2);
+    final fp = Paint()
+      ..color = violet
+      ..strokeWidth = 1.4;
+    String? prev;
+    for (var i = 0; i < n; i++) {
+      final src = h[i].source ?? (h[i].fromFallback ? fallbackName : null);
+      if (src == null || src == prev) continue;
+      final xf = left + i * px;
+      if (prev != null) {
+        c.drawRect(
+          Rect.fromLTRB(xf, headerH - 2, right, headerH),
+          Paint()..color = violet,
+        );
+        for (final (top, ph) in panels) {
+          c.drawLine(Offset(xf, top), Offset(xf, top + ph), fp);
+        }
       }
       _text(
         c,
-        'suite : ${fallbackName ?? 'Open-Meteo'}',
+        src,
         Offset(xf + 4, tempTop + 8),
         size: 9,
         color: const Color(0xFF5E35B1),
@@ -350,6 +357,7 @@ class MeteogramPainter extends CustomPainter {
         weight: FontWeight.bold,
         background: const Color(0xCCFFFFFF),
       );
+      prev = src;
     }
 
     // Maintenant : trait pointillé.
@@ -693,20 +701,61 @@ class MeteogramPainter extends CustomPainter {
       bounds.add((cloudLevelsKm[k] + cloudLevelsKm[k + 1]) / 2);
     }
     bounds.add(maxKm);
-    for (var i = 0; i < n; i++) {
-      final lv = h[i].cloudLevels;
-      for (var k = 0; k < lv.length && k < cloudLevelsKm.length; k++) {
-        final v = lv[k];
-        if (v.isNaN || v < 10) continue;
-        c.drawRect(
-          Rect.fromLTRB(
-            left + i * px,
-            yA(bounds[k + 1]),
-            left + (i + 1) * px + 0.4,
-            yA(bounds[k]),
-          ),
-          Paint()..color = _cloudGray(v / 100),
-        );
+    // Nuages : un champ continu, interpolé entre les heures et les niveaux
+    // d'altitude, puis découpé en 4 gris (10, 30, 50, 70 %) : des contours
+    // arrondis comme sur meteoblue plutôt que des cases.
+    double cloudAt(double hour, double km) {
+      final i0 = hour.floor().clamp(0, n - 1), i1 = (i0 + 1).clamp(0, n - 1);
+      final ft = (hour - i0).clamp(0.0, 1.0);
+      double atHour(int i) {
+        final lv = h[i].cloudLevels;
+        if (lv.isEmpty) return 0;
+        double v(int k) =>
+            k < lv.length && !lv[k].isNaN ? lv[k].clamp(0, 100).toDouble() : 0;
+        const lk = cloudLevelsKm;
+        if (km <= lk.first) return v(0);
+        for (var k = 0; k < lk.length - 1; k++) {
+          if (km <= lk[k + 1]) {
+            final f = (km - lk[k]) / (lk[k + 1] - lk[k]);
+            return v(k) * (1 - f) + v(k + 1) * f;
+          }
+        }
+        // Au-dessus du dernier niveau : s'efface jusqu'à 10 km.
+        final f = ((km - lk.last) / (maxKm - lk.last)).clamp(0.0, 1.0);
+        return v(lk.length - 1) * (1 - f);
+      }
+
+      return atHour(i0) * (1 - ft) + atHour(i1) * ft;
+    }
+
+    int cls(double v) {
+      var k = -1;
+      for (var s = 0; s < cloudThresholds.length; s++) {
+        if (v >= cloudThresholds[s]) k = s;
+      }
+      return k;
+    }
+
+    const step = 2.0;
+    final paints = [for (final g in cloudGrays) Paint()..color = g];
+    for (var y = cloudTop; y < cloudTop + cloudH; y += step) {
+      final km = maxKm * (1 - (y + step / 2 - cloudTop) / cloudH);
+      var runStart = left;
+      var runCls = -1;
+      for (var xx = left; xx <= right; xx += step) {
+        final k = xx >= right
+            ? -1
+            : cls(cloudAt((xx + step / 2 - left) / px - 0.5, km));
+        if (k != runCls) {
+          if (runCls >= 0) {
+            c.drawRect(
+              Rect.fromLTRB(runStart, y, xx + 0.3, y + step + 0.3),
+              paints[runCls],
+            );
+          }
+          runStart = xx;
+          runCls = k;
+        }
       }
     }
     for (final km in [0, 2, 4, 6, 8]) {
@@ -720,36 +769,37 @@ class MeteogramPainter extends CustomPainter {
       color: Colors.black54,
     );
 
-    // Pluie en barres, nuancier des précipitations.
-    final rains = h.map((e) => e.precipitation).where((v) => !v.isNaN);
-    // (pluie + neige : la hauteur de la barre est le total de l'heure)
+    // Précipitations en barres : la hauteur donne l'intensité (mm/h), la
+    // couleur le type. Pluie continue, averses puis neige empilées.
+    final totals = [
+      for (final e in h)
+        e.precipitation.isNaN
+            ? double.nan
+            : _orZero(e.rainWater) + e.showerWater + _orZero(e.snowWater),
+    ];
+    final ok = totals.where((v) => !v.isNaN);
     final rMax = math.max(
       4.0,
-      rains.isEmpty ? 0.0 : (rains.reduce(math.max)).ceilToDouble(),
+      ok.isEmpty ? 0.0 : ok.reduce(math.max).ceilToDouble(),
     );
-    double yR(double r) => cloudTop + cloudH * (1 - r / rMax);
-    // Pluie en bas (nuancier de la pluie), neige au-dessus en fuchsia.
-    final snowPaint = Paint()..color = snowColor;
+    double yR(double r) => cloudTop + cloudH * (1 - math.min(r, rMax) / rMax);
     for (var i = 0; i < n; i++) {
-      final r = h[i].precipitation;
-      if (r.isNaN || r < 0.1) continue;
-      final snow = h[i].snowWater;
-      final rain = math.max(0.0, r - (snow.isNaN ? 0 : snow));
+      final w = h[i];
+      if (totals[i].isNaN || totals[i] < 0.1) continue;
       final x0 = left + i * px + 0.8;
       final x1 = left + (i + 1) * px - 0.8;
-      final yRain = yR(math.min(rain, rMax));
-      final col = colorFor(WeatherField.precipitation, rain);
-      if (rain > 0 && col != null) {
+      var base = 0.0;
+      for (final (v, col) in [
+        (_orZero(w.rainWater), rainColor),
+        (w.showerWater, showerColor),
+        (_orZero(w.snowWater), snowColor),
+      ]) {
+        if (v < 0.02) continue;
         c.drawRect(
-          Rect.fromLTRB(x0, yRain, x1, cloudTop + cloudH),
+          Rect.fromLTRB(x0, yR(base + v), x1, yR(base)),
           Paint()..color = col,
         );
-      }
-      if (!snow.isNaN && snow >= 0.05) {
-        c.drawRect(
-          Rect.fromLTRB(x0, yR(math.min(r, rMax)), x1, yRain),
-          snowPaint,
-        );
+        base += v;
       }
     }
 
@@ -953,4 +1003,6 @@ class MeteogramPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant MeteogramPainter old) =>
       old.h != h || old.px != px || old.fallbackName != fallbackName;
+
+  static double _orZero(double v) => v.isNaN ? 0 : v;
 }

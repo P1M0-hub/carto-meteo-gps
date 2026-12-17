@@ -125,10 +125,7 @@ const weatherModels = <WeatherModel>[
 /// les modèles du pays choisi, compilés de la même façon.
 enum ModelMode {
   raw('Données brutes', 'Un modèle au choix, complété par Open-Meteo'),
-  auto(
-    'Automatique',
-    'Les modèles cochés, du plus précis au moins précis',
-  ),
+  auto('Automatique', 'Les modèles cochés, du plus précis au moins précis'),
   pimo(
     'Pimotatique',
     'Les modèles du pays choisi, du plus précis au moins précis',
@@ -237,7 +234,8 @@ List<WeatherModel> get enabledModels => switch (modelMode.value) {
   ModelMode.auto => [autoModel],
   ModelMode.raw => [
     for (final m in weatherModels)
-      if (enabledModelIds.value.contains(m.id) || m.id == selectedModel.value.id)
+      if (enabledModelIds.value.contains(m.id) ||
+          m.id == selectedModel.value.id)
         m,
   ],
 };
@@ -425,29 +423,28 @@ class HourlyWeather {
     double? freezingLevel,
     bool? fromFallback,
     String? source,
-  }) =>
-      HourlyWeather(
-        time: time,
-        temperature: temperature,
-        apparentTemperature: apparentTemperature,
-        precipProbability: precipProbability,
-        precipitation: precipitation,
-        weatherCode: weatherCode,
-        cloudCover: cloudCover,
-        windSpeed: windSpeed,
-        windDirection: windDirection,
-        windGusts: windGusts,
-        freezingLevel: freezingLevel ?? this.freezingLevel,
-        snowDepth: snowDepth,
-        isDay: isDay,
-        sunshine: sunshine,
-        cloudLevels: cloudLevels,
-        snowfall: snowfall,
-        rain: rain,
-        showers: showers,
-        fromFallback: fromFallback ?? this.fromFallback,
-        source: source ?? this.source,
-      );
+  }) => HourlyWeather(
+    time: time,
+    temperature: temperature,
+    apparentTemperature: apparentTemperature,
+    precipProbability: precipProbability,
+    precipitation: precipitation,
+    weatherCode: weatherCode,
+    cloudCover: cloudCover,
+    windSpeed: windSpeed,
+    windDirection: windDirection,
+    windGusts: windGusts,
+    freezingLevel: freezingLevel ?? this.freezingLevel,
+    snowDepth: snowDepth,
+    isDay: isDay,
+    sunshine: sunshine,
+    cloudLevels: cloudLevels,
+    snowfall: snowfall,
+    rain: rain,
+    showers: showers,
+    fromFallback: fromFallback ?? this.fromFallback,
+    source: source ?? this.source,
+  );
 }
 
 class DailyWeather {
@@ -780,11 +777,7 @@ Map<String, Map<String, dynamic>> splitModels(
   final daily = part(j['daily'] as Map<String, dynamic>?);
   return {
     for (final m in models)
-      m: {
-        'elevation': j['elevation'],
-        'hourly': hourly[m],
-        'daily': daily[m],
-      },
+      m: {'elevation': j['elevation'], 'hourly': hourly[m], 'daily': daily[m]},
   };
 }
 
@@ -829,37 +822,26 @@ PointWeather mergeChain(WeatherModel model, List<PointWeather> ws) {
         sunshine: f((x) => x.sunshine),
         cloudLevels: xs
             .map((x) => x.cloudLevels)
-            .firstWhere(
-              (l) => l.any((v) => !v.isNaN),
-              orElse: () => const [],
-            ),
+            .firstWhere((l) => l.any((v) => !v.isNaN), orElse: () => const []),
         snowfall: f((x) => x.snowfall),
         // Pluie et averses du même modèle que les précipitations.
         rain: xs
-            .firstWhere(
-              (x) => !x.precipitation.isNaN,
-              orElse: () => src,
-            )
+            .firstWhere((x) => !x.precipitation.isNaN, orElse: () => src)
             .rain,
         showers: xs
-            .firstWhere(
-              (x) => !x.precipitation.isNaN,
-              orElse: () => src,
-            )
+            .firstWhere((x) => !x.precipitation.isNaN, orElse: () => src)
             .showers,
         source: src.source,
         fromFallback: src.source != first,
       ),
     );
   }
-  final sr = ws.map((w) => w.sunrises).fold<List<DateTime>>(
-    const [],
-    (a, b) => b.length > a.length ? b : a,
-  );
-  final ss = ws.map((w) => w.sunsets).fold<List<DateTime>>(
-    const [],
-    (a, b) => b.length > a.length ? b : a,
-  );
+  final sr = ws
+      .map((w) => w.sunrises)
+      .fold<List<DateTime>>(const [], (a, b) => b.length > a.length ? b : a);
+  final ss = ws
+      .map((w) => w.sunsets)
+      .fold<List<DateTime>>(const [], (a, b) => b.length > a.length ? b : a);
   return PointWeather(
     model: model,
     elevation: ws.map((w) => w.elevation).nonNulls.firstOrNull,
@@ -888,8 +870,7 @@ Future<PointWeather> fetchWeather(
     )).first;
     final parts = splitModels(j, m.chain);
     final w = mergeChain(m, [
-      for (final id in m.chain)
-        parsePointWeather(parts[id]!, modelById(id)),
+      for (final id in m.chain) parsePointWeather(parts[id]!, modelById(id)),
     ]);
     if (w.hours.isEmpty) {
       throw Exception('Aucun modèle de ${m.name} ne couvre ce lieu.');

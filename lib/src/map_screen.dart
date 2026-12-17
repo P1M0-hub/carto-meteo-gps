@@ -2075,8 +2075,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget _gridRow() {
     final g = _grid;
     final f = _wField!;
-    final daily =
-        f == WeatherField.sunshine || f == WeatherField.freshSnow;
+    final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
     final model = switch (f) {
       WeatherField.snowDepth =>
@@ -2104,9 +2103,7 @@ class _MapScreenState extends State<MapScreen> {
         modelChoices,
         _dailyModel.id,
         (String id) {
-          setState(
-            () => _dailyModel = modelById(id),
-          );
+          setState(() => _dailyModel = modelById(id));
           _savePrefs();
           _loadGrid();
         },
@@ -2687,8 +2684,7 @@ class _MapScreenState extends State<MapScreen> {
   /// Rectangle noir avec la date et l'heure des données affichées.
   Widget _timeBanner(WeatherGrid g) {
     final f = g.field;
-    final daily =
-        f == WeatherField.sunshine || f == WeatherField.freshSnow;
+    final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final t = g.times[_gridHour.clamp(0, g.times.length - 1)];
     final text = DateFormat(
       daily ? 'EEEE d MMMM' : 'EEEE d MMMM · HH:mm',

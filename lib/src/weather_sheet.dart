@@ -13,7 +13,9 @@ Future<bool> showModelPicker(BuildContext context) async {
     context: context,
     builder: (ctx) => SimpleDialog(
       title: Text(
-        modelMode.value == ModelMode.pimo ? 'Pays (Pimotatique)' : 'Modèle météo',
+        modelMode.value == ModelMode.pimo
+            ? 'Pays (Pimotatique)'
+            : 'Modèle météo',
       ),
       children: [
         RadioGroup<String>(

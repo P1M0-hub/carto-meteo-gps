@@ -118,14 +118,8 @@ void main() {
   });
 
   test('grille fixe : mêmes points après un petit déplacement', () {
-    final a = gridLattice(
-      const LatLng(45.80, 6.80),
-      const LatLng(46.30, 7.50),
-    );
-    final b = gridLattice(
-      const LatLng(45.82, 6.83),
-      const LatLng(46.32, 7.53),
-    );
+    final a = gridLattice(const LatLng(45.80, 6.80), const LatLng(46.30, 7.50));
+    final b = gridLattice(const LatLng(45.82, 6.83), const LatLng(46.32, 7.53));
     expect(a.dLat, b.dLat);
     expect(a.centers.length, lessThanOrEqualTo(11 * 9));
     final shared = a.centers.toSet().intersection(b.centers.toSet());
@@ -158,77 +152,80 @@ void main() {
       omCacheReset();
     });
 
-    test('ne redemande que les points absents, jusqu\'au run suivant', () async {
-      var now = DateTime(2026, 12, 17, 10);
-      omNow = () => now;
-      addTearDown(() => omNow = DateTime.now);
-      var calls = 0;
-      var points = 0;
-      final client = MockClient((req) async {
-        calls++;
-        final lats = req.url.queryParameters['latitude']!.split(',');
-        points += lats.length;
-        final body = [
-          for (final l in lats)
-            {
-              'latitude': double.parse(l),
-              'hourly': {
-                'time': ['2026-12-17T10:00'],
-                'temperature_2m': [calls.toDouble()],
+    test(
+      'ne redemande que les points absents, jusqu\'au run suivant',
+      () async {
+        var now = DateTime(2026, 12, 17, 10);
+        omNow = () => now;
+        addTearDown(() => omNow = DateTime.now);
+        var calls = 0;
+        var points = 0;
+        final client = MockClient((req) async {
+          calls++;
+          final lats = req.url.queryParameters['latitude']!.split(',');
+          points += lats.length;
+          final body = [
+            for (final l in lats)
+              {
+                'latitude': double.parse(l),
+                'hourly': {
+                  'time': ['2026-12-17T10:00'],
+                  'temperature_2m': [calls.toDouble()],
+                },
               },
-            },
-        ];
-        return http.Response(
-          jsonEncode(lats.length == 1 ? body.first : body),
-          200,
-        );
-      });
-      // Run du modèle disponible à 9 h.
-      omSetRunForTest('icon_d2', DateTime(2026, 12, 17, 9), checked: now);
-      const params = {'hourly': 'temperature_2m', 'forecast_days': '1'};
-      const p1 = LatLng(46, 7), p2 = LatLng(46.1, 7.1);
+          ];
+          return http.Response(
+            jsonEncode(lats.length == 1 ? body.first : body),
+            200,
+          );
+        });
+        // Run du modèle disponible à 9 h.
+        omSetRunForTest('icon_d2', DateTime(2026, 12, 17, 9), checked: now);
+        const params = {'hourly': 'temperature_2m', 'forecast_days': '1'};
+        const p1 = LatLng(46, 7), p2 = LatLng(46.1, 7.1);
 
-      var r = await omFetch(
-        points: [p1],
-        params: params,
-        models: ['icon_d2'],
-        client: client,
-      );
-      expect(calls, 1);
-      expect(omCallsToday.value, 1);
-      // Même point + un nouveau : seul le nouveau est demandé.
-      r = await omFetch(
-        points: [p1, p2],
-        params: params,
-        models: ['icon_d2'],
-        client: client,
-      );
-      expect(calls, 2);
-      expect(points, 2);
-      expect(r, hasLength(2));
-      // Plus tard, toujours le même run : rien n'est demandé.
-      now = DateTime(2026, 12, 17, 11, 30);
-      omSetRunForTest('icon_d2', DateTime(2026, 12, 17, 9), checked: now);
-      await omFetch(
-        points: [p1, p2],
-        params: params,
-        models: ['icon_d2'],
-        client: client,
-      );
-      expect(calls, 2);
-      // Nouveau run disponible à 12 h : tout est redemandé, en une requête.
-      now = DateTime(2026, 12, 17, 12, 30);
-      omSetRunForTest('icon_d2', DateTime(2026, 12, 17, 12), checked: now);
-      r = await omFetch(
-        points: [p1, p2],
-        params: params,
-        models: ['icon_d2'],
-        client: client,
-      );
-      expect(calls, 3);
-      expect(points, 4);
-      expect((r.first['hourly'] as Map)['temperature_2m'], [3.0]);
-    });
+        var r = await omFetch(
+          points: [p1],
+          params: params,
+          models: ['icon_d2'],
+          client: client,
+        );
+        expect(calls, 1);
+        expect(omCallsToday.value, 1);
+        // Même point + un nouveau : seul le nouveau est demandé.
+        r = await omFetch(
+          points: [p1, p2],
+          params: params,
+          models: ['icon_d2'],
+          client: client,
+        );
+        expect(calls, 2);
+        expect(points, 2);
+        expect(r, hasLength(2));
+        // Plus tard, toujours le même run : rien n'est demandé.
+        now = DateTime(2026, 12, 17, 11, 30);
+        omSetRunForTest('icon_d2', DateTime(2026, 12, 17, 9), checked: now);
+        await omFetch(
+          points: [p1, p2],
+          params: params,
+          models: ['icon_d2'],
+          client: client,
+        );
+        expect(calls, 2);
+        // Nouveau run disponible à 12 h : tout est redemandé, en une requête.
+        now = DateTime(2026, 12, 17, 12, 30);
+        omSetRunForTest('icon_d2', DateTime(2026, 12, 17, 12), checked: now);
+        r = await omFetch(
+          points: [p1, p2],
+          params: params,
+          models: ['icon_d2'],
+          client: client,
+        );
+        expect(calls, 3);
+        expect(points, 4);
+        expect((r.first['hourly'] as Map)['temperature_2m'], [3.0]);
+      },
+    );
 
     test('modèle sans fichier meta : gardé 1 h', () async {
       var now = DateTime(2026, 12, 17, 10);
@@ -237,7 +234,12 @@ void main() {
       var calls = 0;
       final client = MockClient((req) async {
         calls++;
-        return http.Response(jsonEncode({'hourly': {'time': []}}), 200);
+        return http.Response(
+          jsonEncode({
+            'hourly': {'time': []},
+          }),
+          200,
+        );
       });
       Future<void> get() => omFetch(
         points: [const LatLng(46, 7)],
@@ -262,7 +264,12 @@ void main() {
       final client = MockClient((req) async {
         calls++;
         if (calls == 1) {
-          return http.Response(jsonEncode({'hourly': {'time': []}}), 200);
+          return http.Response(
+            jsonEncode({
+              'hourly': {'time': []},
+            }),
+            200,
+          );
         }
         return http.Response(
           jsonEncode({

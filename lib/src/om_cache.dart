@@ -166,7 +166,10 @@ Future<void> _save() async {
       final s = jsonEncode(e.value.json);
       if (size + s.length > _maxStoredChars) break;
       size += s.length;
-      out[e.key] = {'t': e.value.fetched.millisecondsSinceEpoch, 'j': e.value.json};
+      out[e.key] = {
+        't': e.value.fetched.millisecondsSinceEpoch,
+        'j': e.value.json,
+      };
     }
     // Les plus anciennes, au-delà de la limite, sont oubliées aussi en mémoire.
     _mem.removeWhere((k, _) => !out.containsKey(k));
@@ -203,10 +206,7 @@ Future<DateTime?> omLastRun(String model, {http.Client? client}) async {
     try {
       final res = await c
           .get(
-            Uri.https(
-              'api.open-meteo.com',
-              '/data/$metaId/static/meta.json',
-            ),
+            Uri.https('api.open-meteo.com', '/data/$metaId/static/meta.json'),
           )
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
@@ -319,9 +319,8 @@ Future<List<Map<String, dynamic>>> omFetch({
         futures.add(() async {
           final uri = Uri.https('api.open-meteo.com', path, {
             ...query,
-            'latitude': [
-              for (final i in part) _fmt(points[i].latitude, digits),
-            ].join(','),
+            'latitude': [for (final i in part) _fmt(points[i].latitude, digits)]
+                .join(','),
             'longitude': [
               for (final i in part) _fmt(points[i].longitude, digits),
             ].join(','),
@@ -363,7 +362,8 @@ DateTime? omFetchedAt(
       '$path?${(query.keys.toList()..sort()).map((k) => '$k=${query[k]}').join('&')}';
   DateTime? oldest;
   for (final p in points) {
-    final e = _mem['$sig@${_fmt(p.latitude, digits)},${_fmt(p.longitude, digits)}'];
+    final e =
+        _mem['$sig@${_fmt(p.latitude, digits)},${_fmt(p.longitude, digits)}'];
     if (e != null && (oldest == null || e.fetched.isBefore(oldest))) {
       oldest = e.fetched;
     }
