@@ -80,8 +80,10 @@ class SourcesPage extends StatelessWidget {
       'Sorties ski de rando',
       'Sorties publiées sur camptocamp.org et ses sites partenaires '
           '(skitour.fr, gipfelbuch.ch, bivouak.net, gulliver.it, '
-          'skitourenportal.eu, on-ice.it), via l\'API de Camptocamp',
-      'Camptocamp',
+          'skitourenportal.eu, on-ice.it), via l\'API de Camptocamp ; '
+          'traces GPS et détails des sorties Skitour via l\'API skitour.fr '
+          '(CC BY-NC-ND 4.0, auteur cité, lien vers la sortie)',
+      'Camptocamp, Skitour',
       '—',
     ],
     ['Webcams', 'Windy Webcams', 'Windy', '—'],

@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import 'skitour.dart';
+
 /// Sorties récentes de ski de randonnée.
 ///
 /// Source : API publique de Camptocamp, sans clé. Son point d'accès
@@ -21,9 +23,12 @@ const _api = 'https://api.camptocamp.org';
 /// Camptocamp demande un User-Agent propre à l'application.
 const outingsUserAgent = 'Spot/2 (appli Android carto-meteo-gps)';
 
-/// Clé de l'API Skitour (traces), fournie au build par le secret du dépôt
+/// Clé de l'API Skitour (traces et détails), fournie au build par le secret du dépôt
 /// SKITOUR_API_KEY (--dart-define=SKITOUR_KEY=...), jamais dans le code.
 const skitourKey = String.fromEnvironment('SKITOUR_KEY');
+
+/// Accès partagé à l'API Skitour (le cache vit le temps de l'appli).
+final skitourApi = SkitourApi(skitourKey);
 
 /// Nombre de jours de sorties affichés (aujourd'hui compris).
 const outingsDays = 7;
@@ -49,7 +54,54 @@ class Outing {
     this.region,
     this.conditions,
     this.orientations = const [],
+    this.skitour,
   });
+
+  /// Sortie Skitour lue directement sur son API : trace GPS et détails.
+  factory Outing.fromSkitour(SkitourOuting s) => Outing(
+    id: 'skitour:${s.id}',
+    source: 'skitour',
+    site: skitourSite,
+    title: s.title,
+    url: s.url,
+    date: s.date,
+    position: s.position!,
+    author: s.author,
+    rating: s.rating,
+    elevationMax: s.elevationMax,
+    heightDiffUp: s.heightDiffUp,
+    region: s.massif,
+    conditions: s.conditions,
+    orientations: [if (s.orientation != null) s.orientation!],
+    skitour: s,
+  );
+
+  Outing withSkitour(SkitourOuting s) => Outing(
+    id: id,
+    source: source,
+    site: site,
+    title: title,
+    url: url,
+    date: date,
+    position: position,
+    approximate: approximate,
+    author: author ?? s.author,
+    rating: rating ?? s.rating,
+    elevationMax: elevationMax ?? s.elevationMax,
+    heightDiffUp: heightDiffUp ?? s.heightDiffUp,
+    region: region ?? s.massif,
+    conditions: s.conditions ?? conditions,
+    orientations: orientations,
+    skitour: s,
+  );
+
+  /// Identifiant Skitour (sans préfixe) quand la sortie vient de skitour.fr.
+  String? get skitourId {
+    if (source != 'skitour') return null;
+    final i = id.lastIndexOf(':');
+    final n = i < 0 ? id : id.substring(i + 1);
+    return int.tryParse(n) == null ? null : n;
+  }
 
   final String id;
 
@@ -73,6 +125,7 @@ class Outing {
   final String? region;
   final String? conditions;
   final List<String> orientations;
+  final SkitourOuting? skitour;
 }
 
 /// Mercator sphérique (EPSG:3857, unité de Camptocamp) ↔ degrés.
@@ -222,7 +275,12 @@ Map<String, String> outingsQuery({
 }
 
 class OutingsResult {
-  OutingsResult(this.outings, {required this.total, required this.partners});
+  OutingsResult(
+    this.outings, {
+    required this.total,
+    required this.partners,
+    this.skitourError,
+  });
   final List<Outing> outings;
 
   /// Nombre de sorties dans la zone (peut dépasser celles chargées).
@@ -230,6 +288,39 @@ class OutingsResult {
 
   /// Faux quand seul Camptocamp a répondu (point d'accès de secours).
   final bool partners;
+
+  /// Erreur du flux Skitour (les sorties Camptocamp restent affichées).
+  final String? skitourError;
+}
+
+/// Ajoute les traces et détails Skitour aux sorties [base], et les sorties
+/// Skitour de la zone que Camptocamp n'a pas relayées.
+List<Outing> mergeSkitour(
+  List<Outing> base,
+  List<SkitourOuting> feed, {
+  required LatLng southWest,
+  required LatLng northEast,
+}) {
+  final byId = {for (final s in feed) s.id: s};
+  final used = <String>{};
+  final out = <Outing>[];
+  for (final o in base) {
+    final s = byId[o.skitourId];
+    if (s != null) used.add(s.id);
+    out.add(s == null ? o : o.withSkitour(s));
+  }
+  bool inside(LatLng p) =>
+      p.latitude >= southWest.latitude &&
+      p.latitude <= northEast.latitude &&
+      p.longitude >= southWest.longitude &&
+      p.longitude <= northEast.longitude;
+  for (final s in feed) {
+    final p = s.position;
+    if (p == null || used.contains(s.id)) continue;
+    if (inside(p) || s.track.any(inside)) out.add(Outing.fromSkitour(s));
+  }
+  out.sort((a, b) => b.date.compareTo(a.date));
+  return out;
 }
 
 /// Sorties de ski de rando des derniers jours dans la zone, plus récentes
@@ -239,6 +330,7 @@ Future<OutingsResult> fetchOutings({
   required LatLng northEast,
   http.Client? client,
   DateTime? today,
+  SkitourApi? skitour,
 }) async {
   final c = client ?? http.Client();
   final q = outingsQuery(
@@ -289,9 +381,43 @@ Future<OutingsResult> fetchOutings({
     return OutingsResult(out, total: total, partners: partners);
   }
 
+  final feed = skitour != null && skitour.enabled
+      ? skitour
+            .recent(days: outingsDays + 1)
+            .then<Object>((l) => l, onError: (e) => e)
+      : null;
+  OutingsResult r;
   try {
-    return await load('/partner-outings', 'items', parsePartnerOuting, true);
+    r = await load('/partner-outings', 'items', parsePartnerOuting, true);
   } catch (_) {
-    return load('/outings', 'documents', parseC2cOuting, false);
+    r = await load('/outings', 'documents', parseC2cOuting, false);
   }
+  if (feed == null) return r;
+  final f = await feed;
+  if (f is! List<SkitourOuting>) {
+    return OutingsResult(
+      r.outings,
+      total: r.total,
+      partners: r.partners,
+      skitourError: '$f',
+    );
+  }
+  final from = (today ?? DateTime.now()).subtract(
+    const Duration(days: outingsDays - 1),
+  );
+  final start = DateTime(from.year, from.month, from.day);
+  final merged = mergeSkitour(
+    r.outings,
+    [
+      for (final s in f)
+        if (!s.date.isBefore(start)) s,
+    ],
+    southWest: southWest,
+    northEast: northEast,
+  );
+  return OutingsResult(
+    merged,
+    total: r.total + merged.length - r.outings.length,
+    partners: r.partners,
+  );
 }
