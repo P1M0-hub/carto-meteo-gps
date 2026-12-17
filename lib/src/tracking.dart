@@ -1,15 +1,14 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'gpx.dart';
 import 'permissions.dart';
 import 'spot_brand.dart';
+import 'track_store.dart';
 
 /// Gère la position GPS et l'enregistrement des traces.
 class TrackRecorder extends ChangeNotifier {
@@ -18,7 +17,7 @@ class TrackRecorder extends ChangeNotifier {
   bool recording = false;
   bool paused = false;
   DateTime? startedAt;
-  File? _currentFile;
+  StoredTrack? _currentFile;
   String? _currentName;
   StreamSubscription<Position>? _sub;
   String? error;
@@ -64,7 +63,7 @@ class TrackRecorder extends ChangeNotifier {
   }
 
   LocationSettings _settings({required bool background}) {
-    if (!kIsWeb && Platform.isAndroid) {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.best,
         distanceFilter: 5,
@@ -86,7 +85,9 @@ class TrackRecorder extends ChangeNotifier {
             : null,
       );
     }
-    if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS)) {
       return AppleSettings(
         accuracy: LocationAccuracy.best,
         distanceFilter: 5,
@@ -110,6 +111,9 @@ class TrackRecorder extends ChangeNotifier {
         ).listen(
           _onPosition,
           onError: (Object e) {
+            // Navigateur : « position indisponible » passagère, le suivi
+            // continue tout seul. Inutile d'alerter à chaque fois.
+            if (kIsWeb && e is PositionUpdateException) return;
             error = 'Erreur GPS : $e';
             notifyListeners();
           },
@@ -144,9 +148,8 @@ class TrackRecorder extends ChangeNotifier {
     paused = false;
     startedAt = DateTime.now();
     _currentName = 'Trace ${DateFormat('yyyy-MM-dd HH:mm').format(startedAt!)}';
-    final dir = await tracksDirectory();
-    _currentFile = File(
-      '${dir.path}/${DateFormat('yyyyMMdd_HHmmss').format(startedAt!)}.gpx',
+    _currentFile = await newTrack(
+      '${DateFormat('yyyyMMdd_HHmmss').format(startedAt!)}.gpx',
     );
     await _listen(background: true);
     notifyListeners();
@@ -158,7 +161,7 @@ class TrackRecorder extends ChangeNotifier {
   }
 
   /// Arrête l'enregistrement et renvoie le fichier GPX écrit.
-  Future<File?> stop() async {
+  Future<StoredTrack?> stop() async {
     recording = false;
     paused = false;
     // On garde le suivi de position, mais sans service en arrière-plan.
@@ -169,10 +172,10 @@ class TrackRecorder extends ChangeNotifier {
     return f;
   }
 
-  Future<File?> _save() async {
+  Future<StoredTrack?> _save() async {
     final f = _currentFile;
     if (f == null || points.isEmpty) return null;
-    await f.writeAsString(buildGpx(_currentName ?? 'Trace', points));
+    await f.write(buildGpx(_currentName ?? 'Trace', points));
     return f;
   }
 
@@ -200,24 +203,5 @@ class TrackRecorder extends ChangeNotifier {
   void dispose() {
     _sub?.cancel();
     super.dispose();
-  }
-
-  static Future<Directory> tracksDirectory() async {
-    final base = await getApplicationDocumentsDirectory();
-    final d = Directory('${base.path}/CartoMeteoGPS/traces');
-    if (!await d.exists()) await d.create(recursive: true);
-    return d;
-  }
-
-  static Future<List<File>> listTracks() async {
-    final d = await tracksDirectory();
-    final files =
-        d
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.toLowerCase().endsWith('.gpx'))
-            .toList()
-          ..sort((a, b) => b.path.compareTo(a.path));
-    return files;
   }
 }

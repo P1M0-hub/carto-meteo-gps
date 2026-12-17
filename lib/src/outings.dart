@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
@@ -25,7 +26,9 @@ const outingsUserAgent = 'Spot/2 (appli Android carto-meteo-gps)';
 
 /// Clé de l'API Skitour (traces et détails), fournie au build par le secret du dépôt
 /// SKITOUR_API_KEY (--dart-define=SKITOUR_KEY=...), jamais dans le code.
-const skitourKey = String.fromEnvironment('SKITOUR_KEY');
+///
+/// Jamais dans la version web : la clé y serait lisible par tous.
+const skitourKey = kIsWeb ? '' : String.fromEnvironment('SKITOUR_KEY');
 
 /// Accès partagé à l'API Skitour (le cache vit le temps de l'appli).
 final skitourApi = SkitourApi(skitourKey);

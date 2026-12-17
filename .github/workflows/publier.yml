@@ -8,6 +8,9 @@ name: Publier une version
 # Construit l'APK signé avec la clé de version et le dépose comme Release
 # « vX.Y.Z » (numéro lu dans pubspec.yaml) sur le dépôt public spot-versions.
 # L'appli installée chez les utilisateurs y voit alors la mise à jour.
+# Ensuite, la version web est construite à partir du même code et mise en
+# ligne sur https://p1m0-hub.github.io/spot-versions/ (branche gh-pages de
+# spot-versions) ; son zip est joint à la même Release (spot-web.zip).
 
 on:
   push:
@@ -119,3 +122,45 @@ jobs:
           body_path: notes.md
           make_latest: true
           files: spot.apk
+
+  web:
+    # Seulement si l'APK a bien été publié : appli et site restent à la même version.
+    needs: publier
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # Jamais de clés Windy ni Skitour dans la version web : elles seraient
+      # lisibles par tous. Les sorties (Camptocamp, Skitour) et les stations SLF
+      # y sont masquées, ces sites refusant les appels depuis un navigateur.
+      - run: flutter build web --release --no-web-resources-cdn
+      - name: Préparer le site
+        run: |
+          # Chemins relatifs : le même dossier marche sur GitHub Pages
+          # (/spot-versions/) et sur n'importe quel hébergement, à la racine
+          # ou dans un sous-dossier.
+          sed -i 's#<base href="/">#<base href="./">#' build/web/index.html
+          touch build/web/.nojekyll
+          cd build/web && zip -qr "$GITHUB_WORKSPACE/spot-web.zip" .
+      - name: Joindre spot-web.zip à la Release
+        env:
+          GH_TOKEN: ${{ secrets.SPOT_RELEASES_TOKEN }}
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+          gh release upload "v$V" spot-web.zip --repo "$RELEASES_REPO" --clobber
+      - name: Mettre en ligne (GitHub Pages de spot-versions)
+        env:
+          GH_TOKEN: ${{ secrets.SPOT_RELEASES_TOKEN }}
+        run: |
+          cd build/web
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Spot web ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
+          # Une seule version gardée : la branche ne grossit pas à chaque publication.
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${RELEASES_REPO}.git" gh-pages

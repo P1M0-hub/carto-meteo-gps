@@ -15,7 +15,9 @@ enum SpotMode {
 /// (--dart-define=WINDY_KEY=..., secret du dépôt), sinon vide.
 final windyKey = ValueNotifier<String>('');
 
-const _builtInWindyKey = String.fromEnvironment('WINDY_KEY');
+/// Jamais dans la version web : la clé y serait lisible par tous. Chacun y
+/// saisit alors sa propre clé dans Paramètres > Comptes.
+const _builtInWindyKey = kIsWeb ? '' : String.fromEnvironment('WINDY_KEY');
 
 Future<void> loadSettings() async {
   final p = await SharedPreferences.getInstance();

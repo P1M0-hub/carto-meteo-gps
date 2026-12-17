@@ -145,20 +145,29 @@ TextSpan _spot(double fontSize, {Paint? sPaint, Color? rest}) => TextSpan(
 
 final _cache = <Size, SpotLayout>{};
 
+/// Largeur maximale du logo sur un écran en paysage (ordinateur, tablette
+/// couchée) : au-delà, le mot et le point resteraient énormes.
+const _landscapeMaxWidth = 440.0;
+
 /// Place le logo pour un écran de taille [s] : le texte et son point
-/// occupent toute la largeur, en bas de l'écran.
+/// occupent toute la largeur, en bas de l'écran. En paysage, ils gardent une
+/// taille de téléphone, calés en bas à droite.
 SpotLayout spotLayout(Size s) => _cache.putIfAbsent(s, () {
   TextPainter paint(double fs) =>
       TextPainter(text: _spot(fs), textDirection: TextDirection.ltr)..layout();
+  final w = s.width > s.height
+      ? math.min(s.width, _landscapeMaxWidth)
+      : s.width;
+  final dx = s.width - w;
   const ref = 100.0;
   final refW = paint(ref).width + ref * (_dotGap + 2 * _dotRadius + _sStroke);
-  final avail = s.width * (1 - 2 * _margin);
+  final avail = w * (1 - 2 * _margin);
   final fs = ref * avail / refW;
   final tp = paint(fs);
-  final baseline = s.height - s.width * _bottom;
+  final baseline = s.height - w * _bottom;
   final ascent = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
   final stroke = fs * _sStroke;
-  final x = s.width * _margin + stroke;
+  final x = dx + w * _margin + stroke;
   final r = fs * _dotRadius;
   final cx = x + tp.width + fs * _dotGap + r;
   return SpotLayout(
