@@ -414,7 +414,9 @@ enum WeatherField {
   wind('Vent', 'km/h'),
   sunshine('Ensoleillement journalier', '%'),
   freshSnow('Neige fraîche', 'cm/jour'),
-  relativeSnow('Neige relative', '%');
+  relativeSnow('Neige relative', '%'),
+  pressure('Isobares', 'hPa'),
+  thunder('Orages', 'J/kg');
 
   const WeatherField(this.label, this.unit);
   final String label;
@@ -430,6 +432,7 @@ class GridCell {
   final List<double> windDir;
 
   /// Nébulosité : nuages bas, moyens et hauts (%), heure par heure.
+  /// Orages : une seule liste, le code météo WMO (95 à 99 = orage prévu).
   final List<List<double>> layers;
 }
 
@@ -460,6 +463,8 @@ String _varFor(WeatherField f) => switch (f) {
   WeatherField.sunshine => 'sunshine_duration',
   WeatherField.freshSnow => 'snowfall_sum',
   WeatherField.relativeSnow => 'snow_depth',
+  WeatherField.pressure => 'pressure_msl',
+  WeatherField.thunder => 'cape,weather_code',
 };
 
 /// Récupère une grille de [cols] x [rows] points couvrant la zone visible.
@@ -512,6 +517,7 @@ Future<WeatherGrid> fetchWeatherGrid({
     final key = switch (field) {
       WeatherField.wind => 'wind_speed_10m',
       WeatherField.cloudCover => 'cloud_cover',
+      WeatherField.thunder => 'cape',
       _ => _varFor(field),
     };
     final raw = (h[key] as List?) ?? const [];
@@ -521,7 +527,14 @@ Future<WeatherGrid> fetchWeatherGrid({
     if (field == WeatherField.snowDepth) {
       values = values.map((v) => v * 100).toList(); // m -> cm
     }
-    final layers = field != WeatherField.cloudCover
+    final layers = field == WeatherField.thunder
+        ? [
+            [
+              for (final k in keep)
+                at((h['weather_code'] as List?) ?? const [], k),
+            ],
+          ]
+        : field != WeatherField.cloudCover
         ? const <List<double>>[]
         : [
             for (final v in [

@@ -62,6 +62,20 @@ class SourcesPage extends StatelessWidget {
       'IGN (France), swisstopo (Suisse)',
       '—',
     ],
+    [
+      'Isobares',
+      'Pression au niveau de la mer (modèle choisi, sinon Automatique), '
+          'zone d\'au moins 8° x 5° autour de la carte',
+      'voir « Modèles météo »',
+      'grille 12 x 10',
+    ],
+    [
+      'Orages',
+      'Énergie convective CAPE et code météo « orage » '
+          '(modèle choisi, sinon Automatique)',
+      'voir « Modèles météo »',
+      '1 à 9 km',
+    ],
     ['Webcams', 'Windy Webcams', 'Windy', '—'],
   ];
 
@@ -69,6 +83,7 @@ class SourcesPage extends StatelessWidget {
     ['Flux', 'Pas entre deux données', 'Période couverte'],
     ['Pentes', 'fixe', '—'],
     ['Température, nébulosité, précipitations, vent', '1 h', '3 jours'],
+    ['Isobares, orages', '1 h', '3 jours'],
     ['Ensoleillement', '24 h (% de la journée)', '7 jours'],
     [
       'Risque d\'avalanche',
