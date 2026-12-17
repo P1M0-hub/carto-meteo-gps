@@ -108,6 +108,7 @@ void main() {
       expect(f.times.length, greaterThan(3));
     } catch (e) {
       if ('$e'.contains('trop de demandes') ||
+          '$e'.contains('Quota') ||
           '$e'.contains('ClientException')) {
         markTestSkipped('Open-Meteo injoignable : $e');
         return;

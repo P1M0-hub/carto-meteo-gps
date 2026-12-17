@@ -1,8 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'geocoding.dart';
 import 'meteogram.dart';
+import 'settings.dart';
+import 'snow.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
 
@@ -12,12 +17,16 @@ Future<bool> showModelPicker(BuildContext context) async {
   await showDialog<void>(
     context: context,
     builder: (ctx) => SimpleDialog(
-      title: const Text('Modèle météo'),
+      title: Text(
+        modelMode.value == ModelMode.pimo
+            ? 'Pays (Pimotatique)'
+            : 'Modèle météo',
+      ),
       children: [
         RadioGroup<String>(
           groupValue: selectedModel.value.id,
           onChanged: (id) {
-            setSelectedModel(weatherModels.firstWhere((m) => m.id == id));
+            setSelectedModel(modelById(id!));
             Navigator.pop(ctx);
           },
           child: Column(
@@ -38,11 +47,78 @@ Future<bool> showModelPicker(BuildContext context) async {
   return selectedModel.value != before;
 }
 
+/// Fenêtre de choix du mode : Données brutes, Automatique, Pimotatique.
+/// Renvoie vrai si le modèle courant a changé.
+Future<bool> showModelModePicker(BuildContext context) async {
+  final before = selectedModel.value.id;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Choix des modèles'),
+      children: [
+        RadioGroup<ModelMode>(
+          groupValue: modelMode.value,
+          onChanged: (m) async {
+            if (m != null) await setModelMode(m);
+            if (ctx.mounted) Navigator.pop(ctx);
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final m in ModelMode.values)
+                RadioListTile<ModelMode>(
+                  value: m,
+                  title: Text(m.label),
+                  subtitle: Text(m.detail),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+  return selectedModel.value.id != before;
+}
+
+/// Fenêtre de choix des pays proposés en mode Pimotatique.
+Future<void> showCountriesPicker(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (ctx) => AlertDialog(
+    title: const Text('Pays utilisés'),
+    contentPadding: const EdgeInsets.only(top: 12),
+    content: SizedBox(
+      width: double.maxFinite,
+      child: ValueListenableBuilder<Set<String>>(
+        valueListenable: enabledCountries,
+        builder: (_, on, _) => ListView(
+          shrinkWrap: true,
+          children: [
+            for (final c in modelCountries)
+              CheckboxListTile(
+                value: on.contains(c.code),
+                title: Text(c.name),
+                subtitle: Text(c.model.detail),
+                onChanged: (v) => setCountryEnabled(c.code, v ?? false),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+    ],
+  ),
+);
+
 /// Fenêtre de choix des modèles proposés dans les menus.
 Future<void> showEnabledModelsPicker(BuildContext context) => showDialog<void>(
   context: context,
   builder: (ctx) => AlertDialog(
-    title: const Text('Modèles proposés'),
+    title: Text(
+      modelMode.value == ModelMode.auto
+          ? 'Modèles compilés'
+          : 'Modèles proposés',
+    ),
     contentPadding: const EdgeInsets.only(top: 12),
     content: SizedBox(
       width: double.maxFinite,
@@ -88,23 +164,69 @@ class ModelChip extends StatelessWidget {
   }
 }
 
-/// Page météo d'un point, plein écran sur fond noir. Le point jaune (logo)
-/// reste à sa place en bas à droite et ramène à la carte.
+/// Fiche d'un point, plein écran sur fond noir : nom du lieu, neige au
+/// sol, vent, danger d'avalanche, météogramme, jours, webcams proches. Le
+/// point jaune (logo) reste à sa place en bas à droite et ramène à la carte.
 class WeatherPage extends StatefulWidget {
-  const WeatherPage({super.key, required this.point, this.title});
+  const WeatherPage({
+    super.key,
+    required this.point,
+    this.title,
+    this.avalanche,
+    this.debugWeather,
+  });
   final LatLng point;
+
+  /// Pour les aperçus : prévision donnée au lieu d'être chargée.
+  final PointWeather? debugWeather;
 
   /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
   final String? title;
+
+  /// Bulletins d'avalanche déjà chargés par la carte, s'il y en a.
+  final AvalancheData? avalanche;
 
   @override
   State<WeatherPage> createState() => _WeatherPageState();
 }
 
+/// Bulletins d'avalanche gardés pour les fiches suivantes.
+Future<AvalancheData>? _avalancheFuture;
+
 class _WeatherPageState extends State<WeatherPage> {
-  late Future<PointWeather> _future = fetchWeather(widget.point);
+  late Future<PointWeather> _future = widget.debugWeather != null
+      ? Future.value(widget.debugWeather!)
+      : fetchWeather(widget.point);
+  late final Future<String?> _name = widget.title != null
+      ? Future.value(widget.title)
+      : reverseGeocode(widget.point);
+  late final Future<AvalancheData> _ava = widget.avalanche != null
+      ? Future.value(widget.avalanche!)
+      : (_avalancheFuture ??= fetchAvalanche().catchError((Object e) {
+          _avalancheFuture = null;
+          throw e;
+        }));
+  late final Future<List<(Webcam, double)>> _cams = _nearbyWebcams();
 
   void _reload() => setState(() => _future = fetchWeather(widget.point));
+
+  /// Webcams à moins de 20 km, les plus proches d'abord.
+  Future<List<(Webcam, double)>> _nearbyWebcams() async {
+    if (windyKeyNeeded) return const [];
+    const d = Distance();
+    final p = widget.point;
+    final cams = await fetchWebcams(
+      southWest: d.offset(d.offset(p, 20000, 180), 20000, 270),
+      northEast: d.offset(d.offset(p, 20000, 0), 20000, 90),
+      apiKey: windyKey.value,
+    );
+    final out = [
+      for (final w in cams)
+        if (d.as(LengthUnit.Meter, p, w.position) <= 20000)
+          (w, d.as(LengthUnit.Meter, p, w.position) / 1000),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    return out;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -133,21 +255,34 @@ class _WeatherPageState extends State<WeatherPage> {
                       const SpotSmall(size: 26),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: widget.title != null
-                            ? Text(
-                                widget.title!,
-                                style: t.titleMedium,
+                        child: FutureBuilder<String?>(
+                          future: _name,
+                          builder: (_, snap) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                snap.data ??
+                                    (snap.connectionState ==
+                                            ConnectionState.done
+                                        ? 'Point choisi'
+                                        : '…'),
+                                style: t.titleLarge,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                              )
-                            : Text(
+                              ),
+                              Text(
                                 '${widget.point.latitude.toStringAsFixed(4)}, '
                                 '${widget.point.longitude.toStringAsFixed(4)}',
                                 style: t.bodySmall,
                               ),
+                            ],
+                          ),
+                        ),
                       ),
-                      ModelChip(onChanged: _reload),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  ModelChip(onChanged: _reload),
                   FutureBuilder<PointWeather>(
                     future: _future,
                     builder: (context, snap) {
@@ -180,6 +315,7 @@ class _WeatherPageState extends State<WeatherPage> {
                       return _content(context, snap.data!);
                     },
                   ),
+                  _webcams(context),
                 ],
               ),
             ),
@@ -194,19 +330,97 @@ class _WeatherPageState extends State<WeatherPage> {
     );
   }
 
+  Widget _tile(BuildContext context, String label, Widget value) {
+    final t = Theme.of(context).textTheme;
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1C1C1E),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: t.labelSmall?.copyWith(color: Colors.white60)),
+            const SizedBox(height: 4),
+            value,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _avalancheTile(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return _tile(
+      context,
+      'Danger d\'avalanche',
+      FutureBuilder<AvalancheData>(
+        future: _ava,
+        builder: (_, snap) {
+          final a = snap.data;
+          if (a == null) {
+            return Text(
+              snap.hasError ? 'indisponible' : '…',
+              style: t.bodyMedium,
+            );
+          }
+          final r = a.regionAt(widget.point);
+          if (r == null || a.days.isEmpty) {
+            return Text('hors bulletin', style: t.bodyMedium);
+          }
+          final d = a.days.first;
+          final lvl = [
+            d.level(r.id),
+            d.level('${r.id}:high'),
+            d.level('${r.id}:low'),
+            d.level('${r.id}:am'),
+            d.level('${r.id}:pm'),
+          ].reduce(math.max);
+          return Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: avalancheLevelColors[lvl] ?? Colors.grey.shade600,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  lvl > 0 ? '$lvl' : '?',
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${lvl > 0 ? avalancheLevelNames[lvl] : 'pas de niveau'}\n'
+                  '${a.names[r.id] ?? r.id}',
+                  style: t.bodySmall,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _content(BuildContext context, PointWeather w) {
     final t = Theme.of(context).textTheme;
     final n = w.now!;
-    final (icon, label) = describeWeatherCode(n.weatherCode);
-    final day = DateFormat('EEE d', 'fr_FR');
-    String v(double x, String unit, {int dec = 0}) =>
-        x.isNaN ? '—' : '${x.toStringAsFixed(dec)} $unit';
-    final missing = <String>[
-      if (n.precipitation.isNaN) 'précipitations',
-      if (n.cloudCover.isNaN) 'nuages',
-      if (n.weatherCode == null) 'temps sensible',
-      if (n.snowDepth.isNaN) 'neige au sol',
-    ];
+    final big = t.titleLarge?.copyWith(fontWeight: FontWeight.bold);
+    final snowCm = n.snowDepth.isNaN ? null : (n.snowDepth * 100).round();
+    final segs = w.segments;
+    final hm = DateFormat('EEE d à HH', 'fr_FR');
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,102 +430,333 @@ class _WeatherPageState extends State<WeatherPage> {
             'Altitude du modèle : ${w.elevation!.round()} m',
             style: t.bodySmall,
           ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Row(
           children: [
-            Text(icon, style: const TextStyle(fontSize: 44)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
+            _tile(
+              context,
+              'Neige au sol',
+              Text(snowCm == null ? '—' : '$snowCm cm', style: big),
+            ),
+            const SizedBox(width: 8),
+            _tile(
+              context,
+              'Vent',
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(v(n.temperature, '°C', dec: 1), style: t.headlineMedium),
                   Text(
-                    '$label'
-                    '${n.apparentTemperature.isNaN ? '' : ' · ressenti ${n.apparentTemperature.round()} °C'}',
+                    n.windSpeed.isNaN
+                        ? '—'
+                        : '${(n.windSpeed / 1.852).round()} nds '
+                              '${windDirectionName(n.windDirection)}',
+                    style: big,
                   ),
+                  if (!n.windGusts.isNaN)
+                    Text(
+                      'rafales ${(n.windGusts / 1.852).round()} nds',
+                      style: t.bodySmall,
+                    ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
+            _avalancheTile(context),
           ],
         ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 16,
-          runSpacing: 4,
-          children: [
-            Text(
-              '💨 ${v(n.windSpeed / 1.852, 'nœuds')} '
-              '${windDirectionName(n.windDirection)}'
-              '${n.windGusts.isNaN ? '' : ' (rafales ${(n.windGusts / 1.852).round()})'}',
-            ),
-            Text('☁️ ${v(n.cloudCover, '%')}'),
-            Text('💧 ${v(n.precipitation, 'mm', dec: 1)}'),
-            if (!n.snowDepth.isNaN && n.snowDepth > 0)
-              Text('❄️ ${(n.snowDepth * 100).round()} cm au sol'),
-          ],
-        ),
-        if (missing.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              '${w.model.name} ne fournit pas : ${missing.join(', ')}.',
-              style: t.bodySmall?.copyWith(color: Colors.orange.shade300),
-            ),
-          ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Text(
           'Météogramme ${(w.hours.length / 24).round()} jours',
           style: t.titleSmall,
         ),
-        const SizedBox(height: 6),
-        if (w.fallbackFrom != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-              '${w.model.name} s\'arrête le '
-              '${DateFormat('EEE d à HH', 'fr_FR').format(w.fallbackFrom!)} h : '
-              'la suite vient de ${w.fallbackModel!.name} (Open-Meteo).',
-              style: t.bodySmall?.copyWith(color: Colors.purple.shade200),
-            ),
+        Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 6),
+          child: Text(
+            segs.length <= 1
+                ? 'Modèle : ${segs.isEmpty ? w.model.name : segs.first.$2}'
+                : 'Modèles : ${[for (final (i, s) in segs.indexed) i == 0 ? s.$2 : '${s.$2} dès ${hm.format(s.$1)} h'].join(', puis ')}',
+            style: t.bodySmall?.copyWith(color: Colors.purple.shade200),
           ),
+        ),
         Meteogram(
           hours: w.hours,
           sunrises: w.sunrises,
           sunsets: w.sunsets,
           fallbackName: w.fallbackModel?.name,
         ),
-        const SizedBox(height: 8),
-        Text('Prochains jours', style: t.titleSmall),
-        for (final d in w.daily)
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Text(
-              describeWeatherCode(d.weatherCode).$1,
-              style: const TextStyle(fontSize: 22),
-            ),
-            title: Text(day.format(d.date)),
-            subtitle: d.freezingLevel == null
-                ? null
-                : Text(
-                    'Isotherme 0 °C ≈ '
-                    '${(d.freezingLevel! / 50).round() * 50} m',
-                  ),
-            trailing: Text(
-              '${d.tMin.round()}° / ${d.tMax.round()}°'
-              '${d.precipitation.isNaN ? '' : ' · ${d.precipitation.toStringAsFixed(1)} mm'}',
-            ),
-          ),
+        const SizedBox(height: 12),
+        Text('Jour par jour', style: t.titleSmall),
+        const SizedBox(height: 4),
+        for (final d in _days(w)) _dayRow(context, d),
+        const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerRight,
           child: Text(
-            'Données : Open-Meteo.com (CC BY 4.0) · ${w.model.name}'
-            '${w.fallbackModel == null ? '' : ' + ${w.fallbackModel!.name}'}',
+            'Données : Open-Meteo.com (CC BY 4.0) · '
+            '${segs.isEmpty ? w.model.name : segs.map((s) => s.$2).toSet().join(', ')}',
             style: t.labelSmall,
           ),
         ),
       ],
     );
   }
+
+  Widget _dayRow(BuildContext context, _Day d) {
+    final t = Theme.of(context).textTheme;
+    final day = DateFormat('EEE d', 'fr_FR');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 58,
+            child: Text(day.format(d.date), style: t.bodyMedium),
+          ),
+          Text(
+            describeWeatherCode(d.code).$1,
+            style: const TextStyle(fontSize: 24),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 70,
+            child: Text(
+              '${d.tMin.round()}° / ${d.tMax.round()}°',
+              style: t.bodyMedium,
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                const Icon(Icons.wb_sunny, size: 16, color: Color(0xFFF2B800)),
+                const SizedBox(width: 3),
+                Text(
+                  d.sunMin.isNaN
+                      ? '—'
+                      : '${d.sunMin ~/ 60} h ${(d.sunMin % 60).round().toString().padLeft(2, '0')}',
+                  style: t.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                if (!d.windDir.isNaN)
+                  Transform.rotate(
+                    angle: (d.windDir + 180) * math.pi / 180,
+                    child: const Icon(
+                      Icons.navigation,
+                      size: 16,
+                      color: Color(0xFF4FB3F7),
+                    ),
+                  ),
+                const SizedBox(width: 3),
+                Text(
+                  d.windMax.isNaN
+                      ? '—'
+                      : '${(d.windMax / 1.852).round()} nds'
+                            '${d.gustMax.isNaN ? '' : ' (${(d.gustMax / 1.852).round()})'}',
+                  style: t.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          if (d.snowCm >= 0.5)
+            Text(
+              '❄ ${d.snowCm.round()} cm',
+              style: t.bodySmall?.copyWith(color: const Color(0xFFFF4FB0)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _webcams(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return FutureBuilder<List<(Webcam, double)>>(
+      future: _cams,
+      builder: (_, snap) {
+        final cams = snap.data ?? const [];
+        if (snap.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 14),
+            Text('Webcams à moins de 20 km', style: t.titleSmall),
+            const SizedBox(height: 6),
+            if (cams.isEmpty)
+              Text(
+                windyKeyNeeded
+                    ? 'Clé Windy manquante (Paramètres).'
+                    : snap.hasError
+                    ? 'Webcams indisponibles.'
+                    : 'Aucune webcam à moins de 20 km.',
+                style: t.bodySmall,
+              )
+            else
+              SizedBox(
+                height: 130,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: cams.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (ctx, i) {
+                    final (w, km) = cams[i];
+                    return GestureDetector(
+                      onTap: () => showWebcamDialog(ctx, w),
+                      child: SizedBox(
+                        width: 160,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 160,
+                                height: 90,
+                                child: (w.thumbnail ?? w.preview) == null
+                                    ? const ColoredBox(color: Colors.white10)
+                                    : Image.network(
+                                        (w.thumbnail ?? w.preview)!,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) =>
+                                            const ColoredBox(
+                                              color: Colors.white10,
+                                            ),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${w.title} · ${km.toStringAsFixed(km < 10 ? 1 : 0)} km',
+                              style: t.labelSmall,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            if (cams.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Webcams : Windy.com', style: t.labelSmall),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Résumé d'une journée pour la fiche.
+class _Day {
+  _Day(this.date);
+  final DateTime date;
+  double tMin = double.nan, tMax = double.nan;
+  double sunMin = double.nan;
+  double windMax = double.nan, gustMax = double.nan, windDir = double.nan;
+  double snowCm = 0;
+  int? code;
+}
+
+List<_Day> _days(PointWeather w) {
+  final out = <_Day>[];
+  final byDay = <String, List<HourlyWeather>>{};
+  for (final x in w.hours) {
+    final k = '${x.time.year}-${x.time.month}-${x.time.day}';
+    byDay.putIfAbsent(k, () => []).add(x);
+  }
+  double mx(Iterable<double> v) {
+    final l = v.where((x) => !x.isNaN);
+    return l.isEmpty ? double.nan : l.reduce(math.max);
+  }
+
+  for (final list in byDay.values) {
+    if (list.length < 6) continue;
+    final d = _Day(
+      DateTime(
+        list.first.time.year,
+        list.first.time.month,
+        list.first.time.day,
+      ),
+    );
+    final temps = list.map((e) => e.temperature).where((v) => !v.isNaN);
+    if (temps.isNotEmpty) {
+      d.tMin = temps.reduce(math.min);
+      d.tMax = temps.reduce(math.max);
+    }
+    final sun = list.map((e) => e.sunshine).where((v) => !v.isNaN);
+    if (sun.isNotEmpty) d.sunMin = sun.fold(0.0, (a, b) => a + b);
+    d.windMax = mx(list.map((e) => e.windSpeed));
+    d.gustMax = mx(list.map((e) => e.windGusts));
+    final strongest = list
+        .where((e) => !e.windSpeed.isNaN && !e.windDirection.isNaN)
+        .fold<HourlyWeather?>(
+          null,
+          (a, b) => a == null || b.windSpeed > a.windSpeed ? b : a,
+        );
+    d.windDir = strongest?.windDirection ?? double.nan;
+    for (final e in list) {
+      if (!e.snowfall.isNaN) {
+        d.snowCm += e.snowfall;
+      } else if (!e.snowWater.isNaN) {
+        d.snowCm += e.snowWater / 0.7;
+      }
+    }
+    final codes = list
+        .where((e) => e.time.hour >= 6 && e.time.hour <= 21)
+        .map((e) => e.weatherCode)
+        .whereType<int>();
+    d.code = codes.isEmpty ? null : codes.reduce(math.max);
+    out.add(d);
+  }
+  return out;
+}
+
+/// Grande image d'une webcam.
+void showWebcamDialog(BuildContext context, Webcam w) {
+  final fmt = DateFormat('EEE d MMM · HH:mm', 'fr_FR');
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => Dialog(
+      clipBehavior: Clip.antiAlias,
+      insetPadding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (w.preview ?? w.thumbnail case final url?)
+            InteractiveViewer(
+              child: Image.network(
+                url,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const SizedBox(
+                  height: 120,
+                  child: Center(child: Text('Image indisponible')),
+                ),
+              ),
+            ),
+          ListTile(
+            title: Text(w.title),
+            subtitle: Text(
+              [
+                if (w.updated != null) 'Mise à jour ${fmt.format(w.updated!)}',
+                'Webcams fournies par Windy.com',
+              ].join(' · '),
+            ),
+            trailing: IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

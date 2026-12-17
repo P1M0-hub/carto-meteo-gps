@@ -60,9 +60,9 @@ void main() {
     expect(_h(t0, p: 0, t2m: -5).snowShare, 0);
   });
 
-  test('5 jours : modèle court complété par Automatique', () {
+  test('5 jours : modèle court complété par Open-Meteo auto', () {
     final arome = PointWeather(
-      model: weatherModels[1],
+      model: modelById('meteofrance_arome_france'),
       elevation: 1000,
       hours: [
         for (var i = 0; i < 48; i++)
@@ -84,7 +84,7 @@ void main() {
     final w = mergeWithFallback(arome, auto);
     expect(w.hours, hasLength(112));
     expect(w.model.name, 'AROME');
-    expect(w.fallbackModel?.name, 'Automatique');
+    expect(w.fallbackModel?.name, 'Open-Meteo auto');
     expect(w.fallbackFrom, t0.add(const Duration(hours: 48)));
     // Heures du modèle gardées telles quelles, isotherme complétée.
     expect(w.hours[5].temperature, 5);

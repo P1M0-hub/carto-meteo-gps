@@ -27,16 +27,6 @@ void main() {
     expect(legendNumber(0.2), '0,2');
   });
 
-  test('neige relative : % de la normale', () {
-    expect(relativeSnowPercent(0.5, 1.0), 50);
-    // Comme le SLF : rien sous 10 cm de normale, 0 % sans neige.
-    expect(relativeSnowPercent(0.0, 0.0).isNaN, isTrue);
-    expect(relativeSnowPercent(0.3, 0.05).isNaN, isTrue);
-    expect(relativeSnowPercent(0.0, 1.0), 0);
-    expect(colorFor(WeatherField.relativeSnow, 50), const Color(0xFFFB6723));
-    expect(colorFor(WeatherField.relativeSnow, 180), const Color(0xFF386094));
-  });
-
   test('nébulosité : 3 étages, ciel clair transparent', () {
     final clear = GridCell(
       const LatLng(46, 7),
@@ -180,7 +170,9 @@ void main() {
             freezingLevel: fl,
             snowDepth: 0.4,
             snowfall: rain < 0.15 ? 0 : snowCm,
-            fromFallback: i >= 41,
+            showers: i > 18 && i < 30 && rain >= 0.15 ? rain * 0.5 : 0.0,
+            source: i < 35 ? 'AROME HD' : (i < 80 ? 'ARPEGE' : 'ECMWF IFS'),
+            fromFallback: i >= 35,
             isDay: day,
             sunshine: day
                 ? math.max(0, 60 - rain * 60 - rnd.nextDouble() * 15)

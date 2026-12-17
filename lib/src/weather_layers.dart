@@ -98,17 +98,6 @@ final Scale freshSnowScale = [
     (v.toDouble(), _snowColors[i]),
 ];
 
-/// Hauteur de neige relative (% de la normale), comme sur whiterisk.
-const Scale relativeSnowScale = [
-  (0, Color(0xFFAC2720)),
-  (30, Color(0xFFFB6723)),
-  (60, Color(0xFFFDD35D)),
-  (90, Color(0xFFFFFF99)),
-  (110, Color(0xFFBCE5F0)),
-  (140, Color(0xFF65A5CD)),
-  (170, Color(0xFF386094)),
-];
-
 /// Pression au niveau de la mer (hPa) : teinte légère sous les isobares,
 /// bleus pour les basses pressions, orangés pour les hautes.
 const Scale pressureScale = [
@@ -135,7 +124,6 @@ const Scale thunderScale = [
 Scale scaleFor(WeatherField f) => switch (f) {
   WeatherField.pressure => pressureScale,
   WeatherField.thunder => thunderScale,
-  WeatherField.relativeSnow => relativeSnowScale,
   WeatherField.freshSnow => freshSnowScale,
   WeatherField.sunshine => sunshineScale,
   WeatherField.temperature => temperatureScale,

@@ -53,7 +53,11 @@ void main() {
         'wind_speed_10m': [for (var i = 0; i < 30; i++) 10],
       },
     };
-    final w = parsePointWeather(j, weatherModels[2], now: now);
+    final w = parsePointWeather(
+      j,
+      modelById('meteofrance_arome_france_hd'),
+      now: now,
+    );
     expect(w.model.id, 'meteofrance_arome_france_hd');
     expect(w.hours.length, 24); // heures sans température retirées
     expect(w.now!.precipitation.isNaN, isTrue);
