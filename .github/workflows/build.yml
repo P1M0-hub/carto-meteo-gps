@@ -2,7 +2,7 @@ name: Construire l'app
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   workflow_dispatch:
 
 permissions:
@@ -34,6 +34,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # L'image Windows de GitHub n'a plus unzip, dont flutter-action a besoin.
+      - run: choco install unzip --no-progress -y
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -57,6 +59,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: Version test ${{ github.run_number }}
           prerelease: true
           body: |

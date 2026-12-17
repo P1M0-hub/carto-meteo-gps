@@ -1,0 +1,293 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Logo « Spot. » : texte blanc très épais (Inter Display Black), S un peu
+/// plus dense, gros point jaune. Le point garde la même place sur l'accueil,
+/// la carte et la page des options : c'est le bouton des options.
+
+const spotYellow = Color(0xFFFFD400);
+const spotFont = 'SpotDisplay';
+
+/// Diamètre du point noir central, en fraction du point jaune.
+const spotCoreRatio = 0.32;
+
+/// Proportions de la maquette (écran de référence de 1080 px de large).
+const _margin = 16 / 1080; // marge de chaque côté
+const _bottom = 180 / 1080; // ligne de base au-dessus du bas de l'écran
+const _sStroke = 6 / 396; // épaississement du S, en fraction de la taille
+const _dotRadius = 0.13; // rayon du point, en fraction de la taille
+const _dotGap = 0.05; // espace avant le point
+
+class SpotLayout {
+  SpotLayout({
+    required this.fontSize,
+    required this.textOrigin,
+    required this.dot,
+  });
+  final double fontSize;
+
+  /// Coin haut-gauche du texte.
+  final Offset textOrigin;
+  final Rect dot;
+}
+
+TextSpan _spot(double fontSize, {Paint? sPaint, Color? rest}) => TextSpan(
+  style: TextStyle(
+    fontFamily: spotFont,
+    fontWeight: FontWeight.w900,
+    fontSize: fontSize,
+    height: 1,
+    color: sPaint == null ? Colors.white : null,
+  ),
+  children: [
+    TextSpan(
+      text: 'S',
+      style: TextStyle(
+        letterSpacing: fontSize * _sStroke,
+        foreground: sPaint,
+      ),
+    ),
+    TextSpan(
+      text: 'pot',
+      style: TextStyle(color: rest),
+    ),
+  ],
+);
+
+final _cache = <Size, SpotLayout>{};
+
+/// Place le logo pour un écran de taille [s] : le texte et son point
+/// occupent toute la largeur, en bas de l'écran.
+SpotLayout spotLayout(Size s) => _cache.putIfAbsent(s, () {
+  TextPainter paint(double fs) =>
+      TextPainter(text: _spot(fs), textDirection: TextDirection.ltr)..layout();
+  const ref = 100.0;
+  final refW = paint(ref).width + ref * (_dotGap + 2 * _dotRadius + _sStroke);
+  final avail = s.width * (1 - 2 * _margin);
+  final fs = ref * avail / refW;
+  final tp = paint(fs);
+  final baseline = s.height - s.width * _bottom;
+  final ascent = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+  final stroke = fs * _sStroke;
+  final x = s.width * _margin + stroke;
+  final r = fs * _dotRadius;
+  final cx = x + tp.width + fs * _dotGap + r;
+  return SpotLayout(
+    fontSize: fs,
+    textOrigin: Offset(x, baseline - ascent),
+    dot: Rect.fromCircle(center: Offset(cx, baseline - r), radius: r),
+  );
+});
+
+/// Le mot « Spot » (sans le point), à la position calculée.
+class SpotWord extends StatelessWidget {
+  const SpotWord({super.key, required this.layout});
+  final SpotLayout layout;
+
+  @override
+  Widget build(BuildContext context) {
+    final fs = layout.fontSize;
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = fs * _sStroke * 2
+      ..strokeJoin = StrokeJoin.round
+      ..color = Colors.white;
+    return Positioned(
+      left: layout.textOrigin.dx,
+      top: layout.textOrigin.dy,
+      child: Stack(
+        children: [
+          RichText(text: _spot(fs), textDirection: TextDirection.ltr),
+          // Contour blanc du S seul : le rend plus dense.
+          RichText(
+            text: _spot(fs, sPaint: stroke, rest: Colors.transparent),
+            textDirection: TextDirection.ltr,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Le point jaune, à sa place. [outlined] : cerclé de noir (sur la carte).
+/// [pulses] : nombre d'éclats lumineux pour attirer l'œil (null = sans fin,
+/// 0 = aucun).
+class SpotDot extends StatefulWidget {
+  const SpotDot({
+    super.key,
+    required this.layout,
+    this.onTap,
+    this.onLongPress,
+    this.outlined = false,
+    this.tooltip,
+    this.pulses = 0,
+  });
+  final SpotLayout layout;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool outlined;
+  final String? tooltip;
+  final int? pulses;
+
+  @override
+  State<SpotDot> createState() => _SpotDotState();
+}
+
+class _SpotDotState extends State<SpotDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  );
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pulses != 0) {
+      _c.addStatusListener((s) {
+        if (s != AnimationStatus.completed || !mounted) return;
+        _count++;
+        if (widget.pulses == null || _count < widget.pulses!) {
+          // Petite pause entre deux éclats.
+          Future.delayed(const Duration(milliseconds: 700), () {
+            if (mounted) _c.forward(from: 0);
+          });
+        } else {
+          _c.value = 0;
+        }
+      });
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted) _c.forward(from: 0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.layout.dot;
+    final r = d.width / 2;
+    // Zone de toucher plus large que le point ; laisse aussi la place à
+    // l'éclat.
+    final pad = math.max(10.0, r * 1.2);
+    Widget dot = AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) {
+        final t = Curves.easeOut.transform(_c.value);
+        final glow = _c.value == 0 ? 0.0 : 1 - t;
+        final scale = 1 + 0.12 * math.sin(math.pi * _c.value);
+        return Transform.scale(
+          scale: scale,
+          child: Container(
+            width: d.width,
+            height: d.height,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Color.lerp(spotYellow, Colors.white, 0.35 * glow),
+              shape: BoxShape.circle,
+              border: widget.outlined
+                  ? Border.all(color: Colors.black, width: 2.5)
+                  : null,
+              boxShadow: [
+                if (widget.outlined)
+                  const BoxShadow(blurRadius: 6, color: Colors.black38),
+                if (glow > 0)
+                  BoxShadow(
+                    color: spotYellow.withValues(alpha: 0.85 * glow),
+                    blurRadius: r * (0.6 + 1.4 * t),
+                    spreadRadius: r * 1.1 * t,
+                  ),
+              ],
+            ),
+            // Point noir au centre : le logo de Spot.
+            child: Container(
+              width: d.width * spotCoreRatio,
+              height: d.width * spotCoreRatio,
+              decoration: const BoxDecoration(
+                color: Colors.black,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (widget.tooltip != null) {
+      dot = Tooltip(
+        message: widget.tooltip!,
+        triggerMode: TooltipTriggerMode.manual,
+        child: dot,
+      );
+    }
+    return Positioned(
+      left: d.left - pad,
+      top: d.top - pad,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress == null
+            ? null
+            : () {
+                HapticFeedback.mediumImpact();
+                widget.onLongPress!();
+              },
+        child: Padding(padding: EdgeInsets.all(pad), child: dot),
+      ),
+    );
+  }
+}
+
+/// Petit « spot. » pour l'en-tête de la page des options.
+class SpotSmall extends StatelessWidget {
+  const SpotSmall({super.key, this.size = 34});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return RichText(
+      text: TextSpan(
+        text: 'Spot',
+        style: TextStyle(
+          fontFamily: spotFont,
+          fontWeight: FontWeight.w900,
+          fontSize: size,
+          height: 1,
+          color: Colors.white,
+        ),
+        children: [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: Padding(
+              padding: EdgeInsets.only(left: size * _dotGap),
+              child: Container(
+                width: size * _dotRadius * 2,
+                height: size * _dotRadius * 2,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: spotYellow,
+                  shape: BoxShape.circle,
+                ),
+                child: Container(
+                  width: size * _dotRadius * 2 * spotCoreRatio,
+                  height: size * _dotRadius * 2 * spotCoreRatio,
+                  decoration: const BoxDecoration(
+                    color: Colors.black,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

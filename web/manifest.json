@@ -1,6 +1,6 @@
 {
-    "name": "carto_meteo_gps",
-    "short_name": "carto_meteo_gps",
+    "name": "Spot",
+    "short_name": "Spot",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

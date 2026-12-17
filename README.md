@@ -1,6 +1,26 @@
-# Carto Météo GPS
+# Spot
 
-Application Flutter (Android, Windows, macOS, Linux) :
+Application Flutter (Android, Windows, macOS, Linux). L'accueil affiche seulement « Spot. » sur fond noir, avec un point jaune qui brille ; toucher l'écran ouvre la carte. Sur la carte, le point jaune (cerclé de noir, toujours au même endroit) :
+- **appui court** : volet à droite avec les flux du mode (Neige ou Vent), classés selon l'usage, et les boutons Paramètres, Position et Trace ;
+- **appui long** : page des paramètres (mode, fond de carte, téléchargement des cartes hors ligne, randonnée, opacité des pentes, modèle météo, traces, clé webcams).
+
+Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le modèle utilisé. Police : Inter Display Black (licence OFL, `assets/fonts`).
+
+**Cartes hors ligne** : Paramètres > Télécharger les cartes, pour la zone affichée (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
+
+**Mode Neige** (volet du point jaune) :
+- **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
+- **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif pour le détail (haut/bas, matin/après-midi). Bulletin du lendemain dès sa publication.
+- **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image. Nécessite une clé gratuite Windy, à saisir dans Options.
+- **Hauteur de neige** : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Maille la plus fine quand on zoome ; sur une grande zone les points s'espacent (2, 4… 32 fois), au-delà l'app demande de zoomer.
+- **Neige fraîche** : chute de neige par jour (cm), 2 jours passés et 5 à venir.
+- **Ensoleillement journalier** : durée d'ensoleillement / durée du jour, sur 7 jours.
+
+Les couches colorées sont lissées (fondu entre les cases). Le curseur du temps, dans le bandeau, a une échelle de tirets par heure et par jour. Fond de carte par défaut : OpenTopoMap.
+
+**Mode Vent** : flèches de vent par défaut, plus température, précipitations, nébulosité.
+
+Fonctions communes :
 
 - **Cartes** : Swisstopo (carte nationale, photo aérienne, surcouche chemins de randonnée), OpenTopoMap, IGN (Plan IGN, photo aérienne). Bouton en haut de l'écran pour changer de fond. Les tuiles consultées sont gardées en cache sur l'appareil.
 - **Météo par point** : touchez la carte n'importe où. Conditions actuelles, 24 prochaines heures, 4 jours, isotherme 0 °C. Source : Open-Meteo (modèles MeteoSwiss et Météo-France choisis automatiquement).
@@ -36,11 +56,17 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 | swisstopo (geo.admin.ch) | Données ouvertes (OGD), gratuites, mention « © swisstopo ». |
 | IGN Géoplateforme (data.geopf.fr) | Licence Ouverte 2.0, sans clé. Le SCAN 25 (carte topo classique IGN) demande une clé payante et n'est pas inclus. |
 | OpenTopoMap | Gratuit pour un usage modéré, CC-BY-SA. Pas de téléchargement massif. |
-| Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. |
+| Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. La hauteur de neige fine coûte un appel par point (300 points au plus par affichage, gardés en cache 1 h). |
+| EAWS (static.avalanche.report, regions.avalanches.org) | Bulletins d'avalanche officiels, libres, sans clé. |
+| Windy Webcams API | Clé gratuite (compte sur api.windy.com). En formule gratuite, les liens d'images expirent après quelques minutes : l'app les recharge à chaque déplacement. |
 
 ## Structure
 
 - `lib/src/layers.dart` : fonds de carte (ajouter une couche = une entrée ici)
 - `lib/src/weather.dart`, `weather_sheet.dart` : météo
 - `lib/src/tracking.dart`, `gpx.dart`, `tracks_screen.dart` : GPS et traces
-- `lib/src/map_screen.dart` : écran principal
+- `lib/src/home_screen.dart` : accueil
+- `lib/src/spot_brand.dart` : logo « Spot. » et position du point jaune
+- `lib/src/offline.dart` : cartes hors ligne
+- `lib/src/snow.dart` : avalanches, webcams, neige fine, ensoleillement
+- `lib/src/map_screen.dart` : écran carte
