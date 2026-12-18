@@ -6,10 +6,12 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'places_offline.dart';
 import 'spot_brand.dart';
 
-/// Recherche de ville (ou de lieu habité) par son nom, via l'API de
-/// géocodage d'Open-Meteo (gratuite, sans clé, comme la météo).
+/// Recherche de lieu par son nom : d'abord dans la base embarquée
+/// (hors ligne, voir places_offline.dart), puis, s'il y a du réseau, via
+/// l'API de géocodage d'Open-Meteo (gratuite, sans clé, comme la météo).
 class Place {
   const Place({
     required this.name,
@@ -23,6 +25,9 @@ class Place {
   final String? region;
   final String? country;
   final double? elevation;
+
+  factory Place.offline(OfflinePlace p) =>
+      Place(name: p.name, point: p.point, region: p.region, country: p.country);
 
   /// « Région, pays » pour distinguer les homonymes.
   String get detail =>
@@ -69,6 +74,28 @@ Future<List<Place>> searchPlaces(String query, {http.Client? client}) async {
   } finally {
     if (client == null) c.close();
   }
+}
+
+/// Résultats hors ligne d'abord, puis ceux d'Open-Meteo qui n'y sont pas
+/// déjà (même nom à moins de 3 km).
+List<Place> mergePlaces(
+  List<Place> offline,
+  List<Place> online, {
+  int limit = 12,
+}) {
+  const d = Distance();
+  final out = [...offline];
+  for (final p in online) {
+    if (out.length >= limit) break;
+    final key = foldName(p.name);
+    final dup = out.any(
+      (o) =>
+          foldName(o.name) == key &&
+          d.as(LengthUnit.Kilometer, o.point, p.point) < 3,
+    );
+    if (!dup) out.add(p);
+  }
+  return out;
 }
 
 /// Nom du lieu le plus proche (village, ville, lieu-dit ou sommet) d'après
@@ -140,12 +167,16 @@ class PlaceSearchBar extends StatefulWidget {
     required this.place,
     required this.onSelected,
     this.height = 44,
+    this.near,
   });
 
   /// Lieu affiché dans le champ (null : champ vide).
   final Place? place;
   final ValueChanged<Place> onSelected;
   final double height;
+
+  /// Centre de la carte : à nom égal, les lieux proches passent devant.
+  final LatLng Function()? near;
 
   @override
   State<PlaceSearchBar> createState() => _PlaceSearchBarState();
@@ -162,10 +193,27 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   bool _busy = false;
   int _seq = 0;
 
+  /// Barre fermée par la croix : il ne reste que la loupe pour la rouvrir.
+  bool _closed = false;
+
+  void _close() {
+    _focus.unfocus();
+    setState(() => _closed = true);
+  }
+
+  void _open() {
+    setState(() => _closed = false);
+    _focus.requestFocus();
+  }
+
   @override
   void initState() {
     super.initState();
     _focus.addListener(_focusChanged);
+    // Base des lieux chargée d'avance, en tâche de fond, pour une première
+    // recherche rapide. Sur le web, pas de tâche de fond : on attend que
+    // l'utilisateur touche le champ pour ne pas figer la carte à l'ouverture.
+    if (!kIsWeb) loadOfflinePlaces().ignore();
   }
 
   @override
@@ -192,6 +240,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
 
   void _focusChanged() {
     if (_focus.hasFocus) {
+      loadOfflinePlaces().ignore();
       // Après le toucher, qui place lui-même le curseur.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _focus.hasFocus) _selectAll();
@@ -227,16 +276,37 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       _busy = true;
       _error = null;
     });
+    // 1) Base embarquée : immédiat, même sans réseau.
+    var offline = const <Place>[];
     try {
-      final r = await searchPlaces(q);
+      final all = await loadOfflinePlaces();
+      offline = [
+        for (final p in searchOffline(all, q, near: widget.near?.call()))
+          Place.offline(p),
+      ];
+    } catch (_) {
+      // Base absente ou illisible : on passe à la recherche en ligne.
+    }
+    if (!mounted || seq != _seq) return;
+    if (offline.isNotEmpty) setState(() => _results = offline);
+    // 2) Open-Meteo, en complément (autres pays, noms étrangers…).
+    try {
+      final online = await searchPlaces(q);
       if (!mounted || seq != _seq) return;
+      final all = mergePlaces(offline, online);
       setState(() {
-        _results = r;
-        _error = r.isEmpty ? 'Aucun lieu trouvé.' : null;
+        _results = all;
+        _error = all.isEmpty ? 'Aucun lieu trouvé.' : null;
       });
     } catch (e) {
       if (!mounted || seq != _seq) return;
-      setState(() => _error = 'Recherche impossible : vérifiez le réseau.');
+      setState(() {
+        _results = offline;
+        _error = offline.isEmpty
+            ? 'Aucun lieu trouvé hors ligne, et la recherche en ligne '
+                  'est impossible : vérifiez le réseau.'
+            : null;
+      });
     } finally {
       if (mounted && seq == _seq) setState(() => _busy = false);
     }
@@ -302,6 +372,27 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   @override
   Widget build(BuildContext context) {
     final h = widget.height;
+    if (_closed) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Tooltip(
+          message: 'Chercher un lieu',
+          child: GestureDetector(
+            onTap: _open,
+            child: Container(
+              width: h,
+              height: h,
+              padding: EdgeInsets.all(h * 0.1),
+              decoration: const ShapeDecoration(
+                shape: CircleBorder(),
+                color: Colors.black,
+              ),
+              child: SpotSearchIcon(size: h * 0.8),
+            ),
+          ),
+        ),
+      );
+    }
     final showList = _focus.hasFocus && (_results.isNotEmpty || _error != null);
     final field = Container(
       // Trait jaune → orange autour du champ noir.
@@ -331,7 +422,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                   fontWeight: FontWeight.w600,
                 ),
                 decoration: InputDecoration.collapsed(
-                  hintText: 'Chercher une ville',
+                  hintText: 'Chercher un lieu',
                   hintStyle: TextStyle(
                     color: const Color(0xFF8A8A8A),
                     fontSize: h * 0.34,
@@ -352,6 +443,22 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                   color: spotYellow,
                 ),
               ),
+            // Croix : ferme la barre (la loupe seule reste affichée).
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _close,
+              child: Tooltip(
+                message: 'Fermer la recherche',
+                child: Padding(
+                  padding: EdgeInsets.only(left: h * 0.15),
+                  child: Icon(
+                    Icons.close,
+                    size: h * 0.42,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),

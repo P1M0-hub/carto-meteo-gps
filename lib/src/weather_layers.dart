@@ -675,28 +675,39 @@ class TimeTicks extends StatelessWidget {
     required this.daily,
     this.inset = 12,
     this.current,
+    this.color,
   });
   final List<DateTime> times;
   final bool daily;
   final double inset;
   final int? current;
 
+  /// Couleur des tirets et des jours (par défaut : celle du texte autour).
+  final Color? color;
+
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 24,
     child: CustomPaint(
       size: Size.infinite,
-      painter: _TicksPainter(times, daily, inset, current),
+      painter: _TicksPainter(
+        times,
+        daily,
+        inset,
+        current,
+        color ?? DefaultTextStyle.of(context).style.color ?? Colors.black87,
+      ),
     ),
   );
 }
 
 class _TicksPainter extends CustomPainter {
-  _TicksPainter(this.times, this.daily, this.inset, this.current);
+  _TicksPainter(this.times, this.daily, this.inset, this.current, this.color);
   final List<DateTime> times;
   final bool daily;
   final double inset;
   final int? current;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -705,10 +716,10 @@ class _TicksPainter extends CustomPainter {
     final w = size.width - 2 * inset;
     double xOf(num i) => inset + w * i / (n - 1);
     final thin = Paint()
-      ..color = Colors.black38
+      ..color = color.withValues(alpha: 0.45)
       ..strokeWidth = 1;
     final thick = Paint()
-      ..color = Colors.black87
+      ..color = color
       ..strokeWidth = 1.6;
     final fmt = DateFormat(daily ? 'EEE d' : 'EEE', 'fr_FR');
     void label(String t, double x, {bool bold = false}) {
@@ -717,7 +728,7 @@ class _TicksPainter extends CustomPainter {
           text: t,
           style: TextStyle(
             fontSize: 9.5,
-            color: Colors.black87,
+            color: color,
             fontWeight: bold ? FontWeight.bold : FontWeight.normal,
           ),
         ),
@@ -755,7 +766,7 @@ class _TicksPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TicksPainter old) =>
-      old.times != times || old.current != current;
+      old.times != times || old.current != current || old.color != color;
 }
 
 class _WindArrow extends StatelessWidget {
@@ -836,17 +847,23 @@ class LegendBar extends StatelessWidget {
     required this.labels,
     required this.unit,
     this.segment = 26,
-    this.textColor = Colors.black87,
+    this.textColor,
   });
   final List<Color> colors;
   final List<String> labels;
   final String unit;
   final double segment;
-  final Color textColor;
+
+  /// Couleur du texte (par défaut : celle du texte autour).
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
     final w = colors.length * segment;
+    final textColor =
+        this.textColor ??
+        DefaultTextStyle.of(context).style.color ??
+        Colors.black87;
     return SizedBox(
       width: w + 40,
       height: 24,
@@ -899,16 +916,24 @@ class _LegendBarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LegendBarPainter old) =>
-      old.colors != colors || old.labels != labels;
+      old.colors != colors ||
+      old.labels != labels ||
+      old.textColor != textColor;
 }
 
 /// Légende de la nébulosité : un dégradé par étage de nuages.
 class CloudLegend extends StatelessWidget {
-  const CloudLegend({super.key, this.textColor = Colors.black87});
-  final Color textColor;
+  const CloudLegend({super.key, this.textColor});
+
+  /// Couleur du texte (par défaut : celle du texte autour).
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
+    final textColor =
+        this.textColor ??
+        DefaultTextStyle.of(context).style.color ??
+        Colors.black87;
     Widget row(String t, Color col) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -924,7 +949,10 @@ class CloudLegend extends StatelessWidget {
             gradient: LinearGradient(
               colors: [col.withValues(alpha: 0), col.withValues(alpha: 0.9)],
             ),
-            border: Border.all(color: Colors.black12, width: 0.5),
+            border: Border.all(
+              color: textColor.withValues(alpha: 0.15),
+              width: 0.5,
+            ),
           ),
         ),
       ],

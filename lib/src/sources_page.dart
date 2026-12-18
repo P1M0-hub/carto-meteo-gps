@@ -161,6 +161,30 @@ class SourcesPage extends StatelessWidget {
             ],
             const [0.8, 2.2],
           ),
+          section('Recherche des lieux'),
+          _table(
+            const [
+              ['Zone', 'Lieux embarqués (sans réseau)'],
+              [
+                'France',
+                'Communes, hameaux et quartiers : IGN, ADMIN EXPRESS et '
+                    'BD TOPO (licence ouverte Etalab 2.0)',
+              ],
+              [
+                'Suisse, Italie',
+                'Tous les lieux habités : GeoNames (CC BY 4.0)',
+              ],
+              [
+                'Reste de l\'Europe',
+                'Localités de 500 habitants ou plus : GeoNames (CC BY 4.0)',
+              ],
+            ],
+            const [0.8, 2.2],
+          ),
+          note(
+            'Avec du réseau, la recherche est complétée par celle '
+            'd\'Open-Meteo (GeoNames, monde entier).',
+          ),
           section('Fonds de carte'),
           _table(
             [
