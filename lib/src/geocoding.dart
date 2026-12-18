@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
@@ -193,6 +194,9 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   bool _busy = false;
   int _seq = 0;
 
+  final _link = LayerLink();
+  final _portal = OverlayPortalController();
+
   /// Barre fermée par la croix : il ne reste que la loupe pour la rouvrir.
   bool _closed = false;
 
@@ -202,6 +206,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   }
 
   void _open() {
+    _portal.show();
     setState(() => _closed = false);
     _focus.requestFocus();
   }
@@ -210,6 +215,8 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   void initState() {
     super.initState();
     _focus.addListener(_focusChanged);
+    // Fenêtre des résultats toujours montée ; vide tant qu'il n'y a rien.
+    _portal.show();
     // Base des lieux chargée d'avance, en tâche de fond, pour une première
     // recherche rapide. Sur le web, pas de tâche de fond : on attend que
     // l'utilisateur touche le champ pour ne pas figer la carte à l'ouverture.
@@ -325,47 +332,50 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   }
 
   Widget _resultList() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      constraints: const BoxConstraints(maxHeight: 230),
-      decoration: BoxDecoration(
-        color: Colors.black,
+    return Material(
+      color: Colors.black,
+      elevation: 8,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: spotYellow, width: 1.5),
       ),
       clipBehavior: Clip.antiAlias,
-      child: _error != null
-          ? Padding(
-              padding: const EdgeInsets.all(14),
-              child: Text(
-                _error!,
-                style: const TextStyle(color: Colors.white70),
-              ),
-            )
-          : ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              children: [
-                for (final p in _results)
-                  ListTile(
-                    dense: true,
-                    title: Text(
-                      p.name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 300),
+        child: _error != null
+            ? Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              )
+            : ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                children: [
+                  for (final p in _results)
+                    ListTile(
+                      dense: true,
+                      title: Text(
+                        p.name,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
+                      subtitle: Text(
+                        [
+                          if (p.detail.isNotEmpty) p.detail,
+                          if (p.elevation != null) '${p.elevation!.round()} m',
+                        ].join(' · '),
+                        style: const TextStyle(color: spotYellow),
+                      ),
+                      onTap: () => _pick(p),
                     ),
-                    subtitle: Text(
-                      [
-                        if (p.detail.isNotEmpty) p.detail,
-                        if (p.elevation != null) '${p.elevation!.round()} m',
-                      ].join(' · '),
-                      style: const TextStyle(color: spotYellow),
-                    ),
-                    onTap: () => _pick(p),
-                  ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 
@@ -463,30 +473,50 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
         ),
       ),
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (showList) _resultList(),
-        Container(
-          height: h,
-          padding: EdgeInsets.fromLTRB(h * 0.12, h * 0.1, h * 0.1, h * 0.1),
-          decoration: const ShapeDecoration(
-            shape: StadiumBorder(),
-            color: Colors.black,
+    final bar = Container(
+      height: h,
+      padding: EdgeInsets.fromLTRB(h * 0.12, h * 0.1, h * 0.1, h * 0.1),
+      decoration: const ShapeDecoration(
+        shape: StadiumBorder(),
+        color: Colors.black,
+      ),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () => _focus.requestFocus(),
+            child: SpotSearchIcon(size: h * 0.8),
           ),
-          child: Row(
-            children: [
-              GestureDetector(
-                onTap: () => _focus.requestFocus(),
-                child: SpotSearchIcon(size: h * 0.8),
+          SizedBox(width: h * 0.08),
+          Expanded(child: field),
+        ],
+      ),
+    );
+    // Les lieux trouvés s'affichent dans une fenêtre flottante au-dessus de
+    // la barre, par-dessus la carte. Elle compte comme une partie du champ :
+    // la toucher ne ferme pas le clavier, et le lieu touché est choisi.
+    return CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _portal,
+        overlayChildBuilder: (context) {
+          if (!showList) return const SizedBox.shrink();
+          final w = math.min(MediaQuery.sizeOf(context).width - 20, 440.0);
+          return CompositedTransformFollower(
+            link: _link,
+            targetAnchor: Alignment.topLeft,
+            followerAnchor: Alignment.bottomLeft,
+            offset: const Offset(0, -8),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: SizedBox(
+                width: w,
+                child: TextFieldTapRegion(child: _resultList()),
               ),
-              SizedBox(width: h * 0.08),
-              Expanded(child: field),
-            ],
-          ),
-        ),
-      ],
+            ),
+          );
+        },
+        child: bar,
+      ),
     );
   }
 }

@@ -7,9 +7,10 @@ import 'spot_brand.dart';
 import 'tutorial.dart';
 import 'updates.dart';
 
-/// Écran d'accueil de Spot : fond noir et « Spot. » seul. Toucher l'écran
-/// ouvre la carte. Après 4 secondes sur l'accueil, le tuto se lance seul
-/// (une fois par lancement de l'app, tant qu'il est activé).
+/// Écran d'accueil de Spot : fond noir et « Spot. » seul, 2 secondes, puis
+/// la carte s'ouvre seule. En mode tuto (tant que le tuto se lance seul),
+/// l'accueil reste : toucher l'écran ouvre la carte, et après 4 secondes le
+/// tuto démarre (une fois par lancement de l'app).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -20,6 +21,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static bool _tutorialDone = false;
 
+  /// Passage automatique à la carte : une seule fois par lancement (au
+  /// retour depuis la carte, l'accueil reste affiché).
+  static bool _autoOpened = false;
+
   @override
   void initState() {
     super.initState();
@@ -29,7 +34,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (!_tutorialDone && tutorialAutoEnabled) {
       Future<void>.delayed(const Duration(seconds: 4), _autoTutorial);
+    } else if (!_autoOpened) {
+      Future<void>.delayed(const Duration(seconds: 2), _autoOpen);
     }
+  }
+
+  void _autoOpen() {
+    if (!mounted || _autoOpened) return;
+    // Fenêtre de mise à jour ouverte : on attend sa fermeture.
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      Future<void>.delayed(const Duration(milliseconds: 500), _autoOpen);
+      return;
+    }
+    _open(context);
   }
 
   Future<void> _autoTutorial() async {
@@ -42,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _open(BuildContext context) {
     _tutorialDone = true;
+    _autoOpened = true;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         pageBuilder: (_, _, _) => const MapScreen(),

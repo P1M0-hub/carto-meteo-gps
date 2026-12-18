@@ -1794,6 +1794,9 @@ class _MapScreenState extends State<MapScreen> {
   /// Marge entre le bord gauche de l'écran et le curseur du temps.
   static const _sliderEdgeGap = 24.0;
 
+  /// Hauteur de la ligne des crédits, tout en bas du bandeau.
+  static const _attributionHeight = 14.0;
+
   /// Bandeau du bas : une ligne par flux affiché, avec sa légende et la
   /// source ou le modèle utilisé.
   Widget _legendBand(BuildContext context, SpotLayout spot, Size size) {
@@ -1853,8 +1856,20 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
     ];
-    // La barre de recherche est tout en bas du bandeau.
     final bottomPad = 2 + MediaQuery.paddingOf(context).bottom;
+    // Espace entre la barre de recherche et les crédits, pour que la barre
+    // soit centrée sur le logo soleil (téléphone, clavier fermé).
+    final alignGap =
+        _isWide(size) || MediaQuery.viewInsetsOf(context).bottom > 0
+        ? 0.0
+        : math.max(
+            0.0,
+            size.height -
+                bottomPad -
+                _attributionHeight -
+                _searchBarHeight / 2 -
+                spot.dot.center.dy,
+          );
     // Le point jaune (logo) est intégré au bandeau, à droite : le bandeau
     // monte au moins jusqu'à lui et le contenu s'arrête avant.
     // Bandeau noir, texte clair (comme la barre de recherche).
@@ -1895,21 +1910,35 @@ class _MapScreenState extends State<MapScreen> {
                   if (i > 0) const Divider(height: 6, color: Colors.white24),
                   rows[i],
                 ],
+                // Barre de recherche des lieux, sur la ligne du logo soleil.
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 4, 0, 2),
-                  child: Text(
-                    _attribution(),
-                    style: const TextStyle(fontSize: 9, color: Colors.white54),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  padding: const EdgeInsets.only(top: 4),
+                  child: PlaceSearchBar(
+                    place: _place,
+                    onSelected: _searchPlace,
+                    height: _searchBarHeight,
+                    near: () => _map.camera.center,
                   ),
                 ),
-                // Barre de recherche des lieux, tout en bas du bandeau.
-                PlaceSearchBar(
-                  place: _place,
-                  onSelected: _searchPlace,
-                  height: _searchBarHeight,
-                  near: () => _map.camera.center,
+                SizedBox(height: alignGap),
+                // Crédits tout en bas.
+                SizedBox(
+                  height: _attributionHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Text(
+                        _attribution(),
+                        style: const TextStyle(
+                          fontSize: 9,
+                          color: Colors.white54,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
