@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'favorites.dart';
 import 'places_offline.dart';
 import 'spot_brand.dart';
 
@@ -200,9 +201,21 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   /// Barre fermée par la croix : il ne reste que la loupe pour la rouvrir.
   bool _closed = false;
 
+  /// Liste des favoris ouverte par l'étoile de la barre.
+  bool _favs = false;
+  final _favGroup = Object();
+
+  void _toggleFavs() {
+    _focus.unfocus();
+    setState(() => _favs = !_favs);
+  }
+
   void _close() {
     _focus.unfocus();
-    setState(() => _closed = true);
+    setState(() {
+      _closed = true;
+      _favs = false;
+    });
   }
 
   void _open() {
@@ -247,6 +260,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
 
   void _focusChanged() {
     if (_focus.hasFocus) {
+      if (_favs) setState(() => _favs = false);
       loadOfflinePlaces().ignore();
       // Après le toucher, qui place lui-même le curseur.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -320,6 +334,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   }
 
   void _pick(Place p) {
+    if (_favs) setState(() => _favs = false);
     _ctrl.text = p.name;
     _focus.unfocus();
     widget.onSelected(p);
@@ -342,7 +357,9 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 300),
-        child: _error != null
+        child: _favs
+            ? _favoriteList()
+            : _error != null
             ? Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
@@ -371,6 +388,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                         ].join(' · '),
                         style: const TextStyle(color: spotYellow),
                       ),
+                      trailing: FavoriteStar(place: p),
                       onTap: () => _pick(p),
                     ),
                 ],
@@ -378,6 +396,60 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       ),
     );
   }
+
+  /// Lieux favoris, les derniers ajoutés en tête ; l'étoile pleine les
+  /// retire.
+  Widget _favoriteList() => ValueListenableBuilder<List<Place>>(
+    valueListenable: favorites,
+    builder: (_, favs, _) => favs.isEmpty
+        ? const Padding(
+            padding: EdgeInsets.all(14),
+            child: Text(
+              'Aucun lieu favori. Touchez l\'étoile à côté d\'un lieu '
+              'trouvé, ou celle du météogramme, pour le mémoriser.',
+              style: TextStyle(color: Colors.white70),
+            ),
+          )
+        : ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 2),
+                child: Text(
+                  'Lieux favoris',
+                  style: TextStyle(
+                    color: favoriteColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              for (final p in favs)
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    p.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: p.detail.isEmpty && p.elevation == null
+                      ? null
+                      : Text(
+                          [
+                            if (p.detail.isNotEmpty) p.detail,
+                            if (p.elevation != null)
+                              '${p.elevation!.round()} m',
+                          ].join(' · '),
+                          style: const TextStyle(color: spotYellow),
+                        ),
+                  trailing: FavoriteStar(place: p),
+                  onTap: () => _pick(p),
+                ),
+            ],
+          ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -403,7 +475,8 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
         ),
       );
     }
-    final showList = _focus.hasFocus && (_results.isNotEmpty || _error != null);
+    final showList =
+        _favs || (_focus.hasFocus && (_results.isNotEmpty || _error != null));
     final field = Container(
       // Trait jaune → orange autour du champ noir.
       padding: const EdgeInsets.all(2),
@@ -453,6 +526,25 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                   color: spotYellow,
                 ),
               ),
+            // Étoile : ouvre ou ferme la liste des lieux favoris.
+            TapRegion(
+              groupId: _favGroup,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _toggleFavs,
+                child: Tooltip(
+                  message: 'Lieux favoris',
+                  child: Padding(
+                    padding: EdgeInsets.only(left: h * 0.15),
+                    child: Icon(
+                      _favs ? Icons.star_rounded : Icons.star_outline_rounded,
+                      size: h * 0.5,
+                      color: favoriteColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
             // Croix : ferme la barre (la loupe seule reste affichée).
             GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -510,7 +602,14 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
               alignment: Alignment.bottomLeft,
               child: SizedBox(
                 width: w,
-                child: TextFieldTapRegion(child: _resultList()),
+                // Toucher ailleurs ferme la liste des favoris.
+                child: TapRegion(
+                  groupId: _favGroup,
+                  onTapOutside: (_) {
+                    if (_favs) setState(() => _favs = false);
+                  },
+                  child: TextFieldTapRegion(child: _resultList()),
+                ),
               ),
             ),
           );

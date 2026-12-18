@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'favorites.dart';
 import 'geocoding.dart';
 import 'meteogram.dart';
 import 'settings.dart';
@@ -278,6 +279,22 @@ class _WeatherPageState extends State<WeatherPage> {
                               ),
                             ],
                           ),
+                        ),
+                      ),
+                      // Étoile : mémorise ce lieu dans les favoris.
+                      FutureBuilder<String?>(
+                        future: _name,
+                        builder: (_, snap) => FavoriteStar(
+                          size: 30,
+                          place: snap.connectionState == ConnectionState.done
+                              ? Place(
+                                  name:
+                                      snap.data ??
+                                      '${widget.point.latitude.toStringAsFixed(3)}, '
+                                          '${widget.point.longitude.toStringAsFixed(3)}',
+                                  point: widget.point,
+                                )
+                              : null,
                         ),
                       ),
                     ],
