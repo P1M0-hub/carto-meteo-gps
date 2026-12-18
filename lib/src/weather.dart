@@ -932,6 +932,7 @@ class GridCell {
   final List<double> windDir;
 
   /// Nébulosité : nuages bas, moyens et hauts (%), heure par heure.
+  /// Précipitations : une seule liste, la part tombée en neige (0 à 1).
   /// Orages : une seule liste, le code météo WMO (95 à 99 = orage prévu).
   final List<List<double>> layers;
 }
@@ -955,7 +956,7 @@ class WeatherGrid {
 
 String _varFor(WeatherField f) => switch (f) {
   WeatherField.temperature => 'temperature_2m',
-  WeatherField.precipitation => 'precipitation',
+  WeatherField.precipitation => 'precipitation,snowfall',
   WeatherField.cloudCover =>
     'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high',
   WeatherField.snowDepth => 'snow_depth',
@@ -1064,6 +1065,7 @@ Future<WeatherGrid> fetchWeatherGrid({
       WeatherField.wind => 'wind_speed_10m',
       WeatherField.cloudCover => 'cloud_cover',
       WeatherField.thunder => 'cape',
+      WeatherField.precipitation => 'precipitation',
       _ => _varFor(field),
     };
     final raw = pickSeries(h, key, models);
@@ -1073,7 +1075,15 @@ Future<WeatherGrid> fetchWeatherGrid({
     if (field == WeatherField.snowDepth) {
       values = values.map((v) => v * 100).toList(); // m -> cm
     }
-    final layers = field == WeatherField.thunder
+    final snow = field == WeatherField.precipitation
+        ? pickSeries(h, 'snowfall', models)
+        : const <double>[];
+    final layers = field == WeatherField.precipitation
+        ? [
+            // Part tombée en neige (0 à 1) : 1 cm de neige ≈ 0,7 mm d'eau.
+            [for (final k in keep) precipSnowShare(at(raw, k), at(snow, k))],
+          ]
+        : field == WeatherField.thunder
         ? [
             [
               for (final k in keep)
@@ -1117,6 +1127,14 @@ Future<WeatherGrid> fetchWeatherGrid({
     dLat: g.dLat,
     dLon: g.dLon,
   );
+}
+
+/// Part des précipitations [mm] tombée en neige, d'après la neige
+/// fraîche [snowCm] du modèle (1 cm ≈ 0,7 mm d'eau). 0 si rien ne tombe ou
+/// si le modèle ne donne pas la neige.
+double precipSnowShare(double mm, double snowCm) {
+  if (mm.isNaN || mm <= 0 || snowCm.isNaN || snowCm <= 0) return 0;
+  return math.min(1, snowCm * 0.7 / mm);
 }
 
 /// Codes météo WMO -> (emoji, libellé).

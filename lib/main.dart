@@ -1,6 +1,7 @@
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'src/favorites.dart';
 import 'src/home_screen.dart';
 import 'src/offline.dart';
 import 'src/om_cache.dart';
@@ -14,6 +15,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('fr_FR');
   await loadSelectedModel();
+  await loadFavorites();
   loadOmCache(); // mémoire tampon Open-Meteo, lue en arrière-plan
   await loadSettings();
   await loadTutorialSettings();
