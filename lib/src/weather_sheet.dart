@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'favorites.dart';
 import 'geocoding.dart';
+import 'meteo3d.dart';
 import 'meteogram.dart';
 import 'settings.dart';
 import 'snow.dart';
@@ -300,7 +301,31 @@ class _WeatherPageState extends State<WeatherPage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  ModelChip(onChanged: _reload),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      ModelChip(onChanged: _reload),
+                      // Météo en 3D autour du point (Android et iOS).
+                      if (meteo3dAvailable)
+                        ActionChip(
+                          avatar: const Icon(Icons.view_in_ar, size: 18),
+                          label: const Text('Météo en 3D'),
+                          onPressed: () async {
+                            final name = await _name;
+                            if (!context.mounted) return;
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => Meteo3dPage(
+                                  point: widget.point,
+                                  name: name,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
                   FutureBuilder<PointWeather>(
                     future: _future,
                     builder: (context, snap) {

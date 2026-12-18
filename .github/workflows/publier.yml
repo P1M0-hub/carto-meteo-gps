@@ -145,6 +145,8 @@ jobs:
           # (/spot-versions/) et sur n'importe quel hébergement, à la racine
           # ou dans un sous-dossier.
           sed -i 's#<base href="/">#<base href="./">#' build/web/index.html
+          # Météo 3D : page autonome à côté de l'appli (…/meteo3d/?lat=…&lon=…).
+          tool/meteo3d_web.sh build/web
           touch build/web/.nojekyll
           (cd build/web && zip -qr "$GITHUB_WORKSPACE/spot-web.zip" .)
           # Même site + serveur PHP (webcams, sorties, stations SLF) pour un
