@@ -89,6 +89,8 @@ jobs:
       # un sous-dossier (https://exemple.fr/spot/).
       - run: |
           sed -i 's#<base href="/">#<base href="./">#' build/web/index.html
+          # Météo 3D : page autonome à côté de l'appli (…/meteo3d/?lat=…&lon=…).
+          tool/meteo3d_web.sh build/web
           (cd build/web && zip -qr "$GITHUB_WORKSPACE/spot-web.zip" .)
           server/assembler.sh build/web spot-web-serveur.zip
       - run: for f in server/api/*.php; do php -l "$f"; done

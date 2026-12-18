@@ -132,8 +132,12 @@ const $ = id => document.getElementById(id);
 
 const SKY = {0:'Ciel clair',1:'Peu nuageux',2:'Partiellement nuageux',3:'Couvert',45:'Brouillard',48:'Brouillard givrant',51:'Bruine',53:'Bruine',55:'Bruine forte',61:'Pluie faible',63:'Pluie',65:'Pluie forte',66:'Pluie verglaçante',67:'Pluie verglaçante',71:'Neige faible',73:'Neige',75:'Neige forte',77:'Grains de neige',80:'Averses',81:'Averses',82:'Fortes averses',85:'Averses de neige',86:'Fortes averses de neige',95:'Orage',96:'Orage et grêle',99:'Orage et grêle'};
 
-// Point de départ donné par Spot (window.SPOT_START), sinon par l'adresse.
-const START = window.SPOT_START || null;
+// Point de départ donné par Spot : window.SPOT_START dans l'appli Android,
+// ?lat=…&lon=…&nom=… dans Spot web ; sinon #lat,lon dans l'adresse.
+const START = window.SPOT_START || (() => {
+  const q = new URLSearchParams(location.search), lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon'));
+  return isFinite(lat) && isFinite(lon) ? {lat, lon, name: q.get('nom') || undefined} : null;
+})();
 let center = (() => {
   if (START) return {lat:START.lat, lon:START.lon};
   const m = location.hash.slice(1).split(',').map(Number);
@@ -261,7 +265,7 @@ map.addControl(new maplibregl.NavigationControl({visualizePitch:true}), 'top-rig
   const b = document.createElement('button'), t = document.createElement('div');
   b.id = 'ibtn'; b.textContent = 'i'; b.setAttribute('aria-label', 'Crédits');
   t.id = 'credits'; t.hidden = true;
-  t.innerHTML = '© <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA), © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Relief : Terrain Tiles (AWS) · Météo : <a href="https://open-meteo.com">Open-Meteo</a>';
+  t.innerHTML = '© <a target="_blank" rel="noopener" href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA), © <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Relief : Terrain Tiles (AWS) · Météo : <a target="_blank" rel="noopener" href="https://open-meteo.com">Open-Meteo</a>';
   b.addEventListener('click', () => { t.hidden = !t.hidden; });
   document.body.append(b, t);
 }

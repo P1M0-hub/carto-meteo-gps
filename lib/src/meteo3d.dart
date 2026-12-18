@@ -7,17 +7,31 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'meteo3d_frame.dart'
+    if (dart.library.js_interop) 'meteo3d_frame_web.dart';
+
 /// Météo en 3D autour d'un point : relief, nuages, pluie ou neige qui
 /// tombe, vent et température selon l'altitude, avec le météogramme de 5
 /// jours. La page est une page web embarquée (assets/meteo3d/meteo3d.html,
 /// MapLibre GL inclus) affichée dans une vue web ; elle charge elle-même
 /// les prévisions Open-Meteo et les tuiles de relief.
 
-/// La vue web n'existe que sur Android et iOS.
+/// Android et iOS : vue web dans l'appli. Spot web : la page du site
+/// (…/meteo3d/), hébergée avec l'appli, dans un cadre.
 bool get meteo3dAvailable =>
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS);
+    kIsWeb ||
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
+
+/// Adresse de la page 3D dans Spot web, relative au site de l'appli.
+String meteo3dWebUrl(LatLng point, String? name) => Uri(
+  path: 'meteo3d/',
+  queryParameters: {
+    'lat': point.latitude.toStringAsFixed(4),
+    'lon': point.longitude.toStringAsFixed(4),
+    'nom': ?name,
+  },
+).toString();
 
 /// Page web complète : MapLibre inséré dans la page, point de départ donné
 /// par [start].
@@ -49,6 +63,7 @@ class Meteo3dPage extends StatefulWidget {
 
 class _Meteo3dPageState extends State<Meteo3dPage> {
   static const _base = 'https://spot.local/';
+  // Créée seulement hors navigateur (pas de vue web dans Spot web).
   late final WebViewController _web = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
     ..setBackgroundColor(const Color(0xFF0A2540))
@@ -68,6 +83,7 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) return;
     meteo3dHtml(
       widget.point,
       widget.name,
@@ -79,7 +95,11 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
     backgroundColor: const Color(0xFF0A2540),
     body: Stack(
       children: [
-        SafeArea(child: WebViewWidget(controller: _web)),
+        SafeArea(
+          child: kIsWeb
+              ? meteo3dFrame(meteo3dWebUrl(widget.point, widget.name))
+              : WebViewWidget(controller: _web),
+        ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(8),
