@@ -92,3 +92,9 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 - `lib/src/offline.dart` : cartes hors ligne
 - `lib/src/snow.dart` : avalanches, webcams, neige fine, ensoleillement
 - `lib/src/map_screen.dart` : écran carte
+
+## Droits d'auteur
+
+© 2026 Jérôme PETER. Tous droits réservés.
+
+Spot (code, application Android, version web, applications de bureau, nom, logo et écrans) est protégé par le droit d'auteur. Toute copie, modification, rediffusion ou exploitation commerciale est interdite sans accord écrit. Conditions complètes : [LICENSE](LICENSE), reprises dans l'appli (Paramètres > Droits d'auteur et conditions d'utilisation).

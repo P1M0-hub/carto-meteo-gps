@@ -15,6 +15,7 @@ import 'gpx.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
+import 'legal.dart';
 import 'offline.dart';
 import 'om_cache.dart';
 import 'outings.dart';
@@ -1659,6 +1660,18 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.copyright),
+                  title: const Text(
+                    'Droits d\'auteur et conditions d\'utilisation',
+                  ),
+                  onTap: () => Navigator.of(ctx).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          Theme(data: _darkTheme(), child: const LegalPage()),
+                    ),
+                  ),
+                ),
                 if (updatesSupported) ...[
                   section('Mises à jour'),
                   FutureBuilder<String>(
@@ -1728,6 +1741,13 @@ class _MapScreenState extends State<MapScreen> {
                         style: TextStyle(fontSize: 12, color: Colors.white),
                       ),
                     ],
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(
+                    spotCopyright,
+                    style: TextStyle(fontSize: 11, color: Colors.white54),
                   ),
                 ),
               ],
