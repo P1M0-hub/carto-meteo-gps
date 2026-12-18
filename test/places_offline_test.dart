@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:carto_meteo_gps/src/geocoding.dart';
 import 'package:carto_meteo_gps/src/places_offline.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:latlong2/latlong.dart';
 
 const _tsv =
@@ -82,5 +83,39 @@ void main() {
     expect(first('munich'), 'Munich (DE)');
     // ignore: avoid_print
     print('lecture $parse ms, 8 recherches ${sw.elapsedMilliseconds} ms');
+  });
+
+  testWidgets('fenêtre des lieux : toucher un lieu le choisit', (t) async {
+    // Base lue d'avance, hors de l'horloge simulée du test.
+    await t.runAsync(() => loadOfflinePlaces());
+    Place? chosen;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: PlaceSearchBar(place: null, onSelected: (p) => chosen = p),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.byType(TextField));
+    await t.enterText(find.byType(TextField), 'arolla');
+    // Délai de frappe, puis lecture de la base (vraie tâche asynchrone).
+    await t.pump(const Duration(milliseconds: 500));
+    for (
+      var i = 0;
+      i < 30 && find.text('Valais, Suisse').evaluate().isEmpty;
+      i++
+    ) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Valais, Suisse'), findsWidgets);
+    await t.tap(find.text('Valais, Suisse').first);
+    await t.pump();
+    expect(chosen?.name, 'Arolla');
   });
 }
