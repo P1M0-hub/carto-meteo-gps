@@ -31,6 +31,7 @@ import 'tracking.dart';
 import 'tracks_screen.dart';
 import 'tutorial.dart';
 import 'updates.dart';
+import 'usage_ping.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
@@ -1691,6 +1692,19 @@ class _MapScreenState extends State<MapScreen> {
                     setPage(() {});
                     if (_webcams) _loadWebcams();
                   },
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: usageEnabled,
+                  builder: (_, on, _) => SwitchListTile(
+                    secondary: const Icon(Icons.bar_chart_outlined),
+                    title: const Text('Compter mon utilisation'),
+                    subtitle: const Text(
+                      'Anonyme : un signal par jour, sans position ni '
+                      'donnée personnelle',
+                    ),
+                    value: on,
+                    onChanged: setUsageEnabled,
+                  ),
                 ),
                 ListTile(
                   leading: const Icon(Icons.home_outlined),

@@ -26,6 +26,10 @@ Fonctions communes :
 - **Météo par point** : touchez la carte n'importe où. Conditions actuelles, 24 prochaines heures, 4 jours, isotherme 0 °C. Source : Open-Meteo (modèles MeteoSwiss et Météo-France choisis automatiquement).
 - **Traces GPS** : bouton « Enregistrer ». Sur Android l'enregistrement continue écran éteint (notification permanente). Pause/reprise, distance, durée, dénivelé positif. Traces sauvegardées en GPX, consultables et partageables via le bouton « Mes traces ».
 
+## Comptage anonyme des utilisateurs
+
+Depuis la 2.19, Spot envoie au plus un signal par jour au serveur (https://spot.maxofficine.fr) : un numéro tiré au hasard à l'installation, la plateforme (Android, web…) et la version. Ni position, ni donnée personnelle ; le serveur ne garde pas l'adresse IP. Les chiffres (utilisateurs par jour, semaine, mois, nouveaux, versions) sont sur https://spot.maxofficine.fr/stats. Désactivable dans Paramètres > Comptes. Code : `lib/src/usage_ping.dart` ; côté serveur, branche `serveur` du dépôt spot-versions.
+
 ## Télécharger une version de test
 
 À chaque envoi de code, GitHub construit l'app (10 min environ) et la publie dans **Releases** : https://github.com/P1M0-hub/carto-meteo-gps/releases

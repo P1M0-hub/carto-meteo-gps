@@ -7,6 +7,7 @@ import 'src/om_cache.dart';
 import 'src/settings.dart';
 import 'src/spot_server.dart';
 import 'src/tutorial.dart';
+import 'src/usage_ping.dart';
 import 'src/weather.dart';
 
 Future<void> main() async {
@@ -19,6 +20,7 @@ Future<void> main() async {
   await initOffline();
   await detectServer();
   runApp(const CartoApp());
+  sendDailyUsagePing(); // comptage anonyme, en arrière-plan
 }
 
 class CartoApp extends StatelessWidget {
