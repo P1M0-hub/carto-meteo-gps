@@ -1791,8 +1791,8 @@ class _MapScreenState extends State<MapScreen> {
 
   static const _searchBarHeight = 44.0;
 
-  /// Hauteur de la ligne d'attribution sous la barre de recherche.
-  static const _attributionHeight = 13.0;
+  /// Marge entre le bord gauche de l'écran et le curseur du temps.
+  static const _sliderEdgeGap = 24.0;
 
   /// Bandeau du bas : une ligne par flux affiché, avec sa légende et la
   /// source ou le modèle utilisé.
@@ -1853,70 +1853,66 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
     ];
-    // Espace sous l'attribution pour que la barre de recherche soit centrée
-    // sur le logo soleil (téléphone, clavier fermé).
+    // La barre de recherche est tout en bas du bandeau.
     final bottomPad = 2 + MediaQuery.paddingOf(context).bottom;
-    final alignGap =
-        _isWide(size) || MediaQuery.viewInsetsOf(context).bottom > 0
-        ? 0.0
-        : math.max(
-            0.0,
-            size.height -
-                spot.dot.center.dy -
-                bottomPad -
-                _attributionHeight -
-                _searchBarHeight / 2,
-          );
     // Le point jaune (logo) est intégré au bandeau, à droite : le bandeau
     // monte au moins jusqu'à lui et le contenu s'arrête avant.
-    return Material(
-      color: Colors.white.withValues(alpha: 0.94),
-      elevation: 6,
-      child: ConstrainedBox(
-        // Grand écran : le bandeau prend juste la hauteur de son contenu,
-        // la carte garde tout le reste de la fenêtre.
-        constraints: BoxConstraints(
-          minHeight: _isWide(MediaQuery.sizeOf(context))
-              ? 0
-              : size.height - spot.dot.top + 12,
-        ),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            10,
-            4,
-            size.width - spot.dot.left + 10,
-            bottomPad,
+    // Bandeau noir, texte clair (comme la barre de recherche).
+    final dark = ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: spotYellow,
+        brightness: Brightness.dark,
+        surface: Colors.black,
+      ),
+    );
+    return Theme(
+      data: dark,
+      child: Material(
+        color: Colors.black,
+        elevation: 6,
+        textStyle: const TextStyle(color: Colors.white),
+        child: ConstrainedBox(
+          // Grand écran : le bandeau prend juste la hauteur de son contenu,
+          // la carte garde tout le reste de la fenêtre.
+          constraints: BoxConstraints(
+            minHeight: _isWide(MediaQuery.sizeOf(context))
+                ? 0
+                : size.height - spot.dot.top + 12,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < rows.length; i++) ...[
-                if (i > 0) const Divider(height: 6),
-                rows[i],
-              ],
-              // Barre de recherche des villes, sur la même ligne que le
-              // logo soleil (centrée sur lui quand c'est possible).
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: PlaceSearchBar(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              10,
+              4,
+              size.width - spot.dot.left + 10,
+              bottomPad,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  if (i > 0) const Divider(height: 6, color: Colors.white24),
+                  rows[i],
+                ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 0, 2),
+                  child: Text(
+                    _attribution(),
+                    style: const TextStyle(fontSize: 9, color: Colors.white54),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                // Barre de recherche des lieux, tout en bas du bandeau.
+                PlaceSearchBar(
                   place: _place,
                   onSelected: _searchPlace,
                   height: _searchBarHeight,
+                  near: () => _map.camera.center,
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 2, 0, 0),
-                child: Text(
-                  _attribution(),
-                  style: const TextStyle(fontSize: 9, color: Colors.black54),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              SizedBox(height: alignGap),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1953,7 +1949,7 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                           TextSpan(
                             text: '  ·  $source',
-                            style: const TextStyle(color: Colors.black54),
+                            style: const TextStyle(color: Colors.white60),
                           ),
                         ],
                       ),
@@ -2019,7 +2015,7 @@ class _MapScreenState extends State<MapScreen> {
     child: Container(
       padding: const EdgeInsets.fromLTRB(6, 1, 2, 1),
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.black26),
+        border: Border.all(color: Colors.white38),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -2027,9 +2023,9 @@ class _MapScreenState extends State<MapScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 12, color: Colors.black87),
+            style: const TextStyle(fontSize: 12, color: Colors.white),
           ),
-          const Icon(Icons.arrow_drop_down, size: 18, color: Colors.black54),
+          const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white70),
         ],
       ),
     ),
@@ -2039,7 +2035,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget _opacitySlider(String id) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      const Icon(Icons.opacity, size: 15, color: Colors.black54),
+      const Icon(Icons.opacity, size: 15, color: Colors.white70),
       SizedBox(
         width: 74,
         height: 28,
@@ -2048,8 +2044,8 @@ class _MapScreenState extends State<MapScreen> {
             trackHeight: 2.5,
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
             overlayShape: SliderComponentShape.noOverlay,
-            activeTrackColor: Colors.black87,
-            inactiveTrackColor: Colors.black26,
+            activeTrackColor: Colors.white,
+            inactiveTrackColor: Colors.white24,
             thumbColor: spotYellow,
           ),
           child: Slider(
@@ -2170,42 +2166,54 @@ class _MapScreenState extends State<MapScreen> {
           if (_gridError != null)
             Text(
               _gridError!,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
             ),
+          // Écarté du bord gauche : le geste « retour » d'Android part du
+          // bord de l'écran et se confondait avec le curseur.
           if (g != null && g.times.length > 1)
-            SizedBox(
-              height: 44,
-              // Bouton du curseur agrandi (×1,7) pour le doigt.
-              child: SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 6,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 17,
+            Padding(
+              padding: const EdgeInsets.only(left: _sliderEdgeGap),
+              child: SizedBox(
+                height: 44,
+                // Bouton du curseur agrandi (×1,7) pour le doigt.
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 6,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 17,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 26,
+                    ),
                   ),
-                  overlayShape: const RoundSliderOverlayShape(
-                    overlayRadius: 26,
+                  child: Slider(
+                    value: _gridHour.toDouble(),
+                    min: 0,
+                    max: (g.times.length - 1).toDouble(),
+                    divisions: g.times.length - 1,
+                    label: fmt.format(g.times[_gridHour]),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    onChanged: (v) => _setHour(v.round()),
+                    onChangeStart: (_) {
+                      _scrubHide?.cancel();
+                      setState(() => _scrubbing = true);
+                    },
+                    onChangeEnd: (_) {
+                      _keepBanner();
+                    },
                   ),
-                ),
-                child: Slider(
-                  value: _gridHour.toDouble(),
-                  min: 0,
-                  max: (g.times.length - 1).toDouble(),
-                  divisions: g.times.length - 1,
-                  label: fmt.format(g.times[_gridHour]),
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  onChanged: (v) => _setHour(v.round()),
-                  onChangeStart: (_) {
-                    _scrubHide?.cancel();
-                    setState(() => _scrubbing = true);
-                  },
-                  onChangeEnd: (_) {
-                    _keepBanner();
-                  },
                 ),
               ),
             ),
           if (g != null && g.times.length > 1)
-            TimeTicks(times: g.times, daily: daily, current: _gridHour),
+            Padding(
+              padding: const EdgeInsets.only(left: _sliderEdgeGap),
+              child: TimeTicks(
+                times: g.times,
+                daily: daily,
+                current: _gridHour,
+              ),
+            ),
         ],
       ),
       child: WeatherLegend(field: f),
@@ -2225,7 +2233,7 @@ class _MapScreenState extends State<MapScreen> {
       extra: _avaError != null
           ? Text(
               _avaError!,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
             )
           : null,
       child: Row(
