@@ -38,7 +38,7 @@ section.min #opts{display:none}
 .row form input{padding:4px 8px}.row button,.row select{min-height:32px}
 input[type=range]{flex:1;min-width:120px;accent-color:var(--pink)}
 #found{list-style:none;margin:0;padding:0}
-#legend{display:flex;gap:14px;flex:2;min-width:260px}#legend>div{flex:1}
+
 #found:empty,#err:empty{display:none}#err{margin:2px 0}
 #found button{background:#ffffff14;width:100%;text-align:left;margin:2px 0;font-size:14px}
 .place{display:flex;flex-direction:column;align-items:center;pointer-events:none}
@@ -50,6 +50,8 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--pink)}
 #lieu{flex:1;display:flex;align-items:center;gap:2px;min-width:60px;font-weight:700;font-size:16px}
 #pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pclose{background:#ffffff22;width:32px;min-height:32px;padding:0;font-size:18px}
+body.spot #goto,body.spot #found,body.spot #pclose{display:none}
+#opts #lieu{font-size:16px}
 #bar{flex-wrap:nowrap}
 aside.min{width:auto;right:auto;padding:6px 8px 6px 14px}
 aside.min>*:not(#head):not(#big){display:none}
@@ -63,16 +65,18 @@ select{font:16px inherit;padding:6px 8px;border-radius:8px;border:0}
 #ibtn{position:absolute;right:12px;bottom:var(--foot,360px);width:30px;min-height:30px;border-radius:50%;padding:0;background:var(--glass);font-weight:700;font-style:italic;font-family:Georgia,serif}
 #credits{position:absolute;right:50px;bottom:var(--foot,360px);max-width:min(520px,calc(100% - 70px));background:var(--glass);border-radius:10px;padding:6px 10px;font-size:12px;color:var(--soft)}
 #credits a{color:var(--sky)}
+#tilt{position:absolute;right:10px;top:12px;bottom:calc(var(--foot,360px) + 44px);max-height:300px;width:46px;display:flex;flex-direction:column;align-items:center;gap:6px;background:var(--glass);border-radius:12px;padding:8px 0;font-size:11px;color:var(--soft)}
+#tilt input{writing-mode:vertical-lr;flex:1;min-width:0;width:30px;margin:0}
 .maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left{bottom:var(--foot,360px)}
 summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--sky);font-weight:600}
 #layers label{white-space:nowrap}
-@media(max-width:640px){#lieu{font-size:14px}#bar{gap:6px}#opts .row:first-child{flex-wrap:nowrap;overflow-x:auto}#layers{flex-wrap:nowrap;flex:none}.cop{flex:none;min-width:240px}#legend{min-width:100%}#gram{height:100px}#when{font-size:14px}#date button{width:32px}#play{width:38px}}
+@media(max-width:640px){#lieu{font-size:14px}#bar{gap:6px}#layers{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%}.cop{flex:1 1 100%}#gram{height:100px}#when{font-size:14px}#date button{width:32px}#play{width:38px}}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <section id="foot">
-  <div id="bar"><button id="play" aria-label="Lecture">▶</button><div id="date"><button id="prev" aria-label="Heure précédente">‹</button><span id="when">–</span><button id="next" aria-label="Heure suivante">›</button></div><div id="lieu"><span id="pname">…</span><button id="pclose" aria-label="Changer de lieu">×</button></div><button id="gfold" class="ghost" aria-label="Réduire les réglages" aria-expanded="true">–</button></div>
+  <div id="bar"><button id="play" aria-label="Lecture">▶</button><div id="date"><button id="prev" aria-label="Heure précédente">‹</button><span id="when">–</span><button id="next" aria-label="Heure suivante">›</button></div><button id="gfold" class="ghost" aria-label="Réduire les réglages" aria-expanded="true">–</button></div>
   <canvas id="gram" aria-label="Météogramme 5 jours, touchez pour choisir l'heure"></canvas>
   <div id="opts">
     <div class="row">
@@ -86,7 +90,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var
       <label class="cop">Transparence nuages <input type="range" id="cop" min="0" max="90" step="5" value="0"><span id="copv">0 %</span></label>
     </div>
     <div class="row">
-      <div id="legend"></div>
+      <div id="lieu"><span id="pname">…</span><button id="pclose" aria-label="Changer de lieu">×</button></div>
       <form id="goto"><input id="q" aria-label="Lieu" placeholder="Lieu ou 45.045, 6.306" autocomplete="off"><button>Aller</button></form>
       <select id="radius" aria-label="Rayon"><option value="10">10 km</option><option value="20">20 km</option></select>
     </div>
@@ -259,7 +263,16 @@ const map = window.map = new maplibregl.Map({
     sky: {'sky-color':'#6fa8dc','horizon-color':'#dfeaf4','fog-color':'#e6eef5','sky-horizon-blend':0.6,'horizon-fog-blend':0.3,'fog-ground-blend':0.97}
   }
 });
-map.addControl(new maplibregl.NavigationControl({visualizePitch:true}), 'top-right');
+// angle de vue : curseur vertical, en haut vu de dessus, en bas vu de côté
+{
+  const w = document.createElement('div'), r = document.createElement('input');
+  w.id = 'tilt'; r.type = 'range'; r.min = 0; r.max = 85; r.step = 1; r.value = Math.round(map.getPitch());
+  r.setAttribute('aria-label', 'Angle de vue');
+  w.innerHTML = '<span>Dessus</span>'; w.append(r); w.insertAdjacentHTML('beforeend', '<span>Côté</span>');
+  r.addEventListener('input', () => map.jumpTo({center:[center.lon, center.lat], pitch:+r.value}));
+  map.on('pitch', () => { r.value = Math.round(map.getPitch()); });
+  document.body.append(w);
+}
 // crédits repliés : ils s'ouvrent en touchant le « i »
 {
   const b = document.createElement('button'), t = document.createElement('div');
@@ -570,6 +583,7 @@ function render() {
 }
 
 function legend() {
+  return; // pas d'échelle de couleur (demande de François)
   const bar = (title, pal, unit, stepped) => {
     const n = pal.length, g = stepped ? pal.map(([,c],i) => `${c} ${i/n*100}% ${(i+1)/n*100}%`).join(',') : pal.map(([,c],i) => `${c} ${i/(n-1)*100}%`).join(',');
     return `<div><div class="lgv"><span>${title}</span><span>${unit}</span></div><div class="lg" style="background:linear-gradient(90deg,${g})"></div><div class="lgv">${pal.filter((_,i) => i % 2 === 0 || i === n-1).map(p => `<span>${p[0]}</span>`).join('')}</div></div>`;
@@ -671,6 +685,7 @@ const stepHour = d => { if (!D) return; h = Math.max(0, Math.min(D.times.length-
 $('prev').addEventListener('click', () => stepHour(-1)); $('next').addEventListener('click', () => stepHour(1));
 // transparence des nuages
 $('cop').addEventListener('input', e => { sky3d.op = 1 - e.target.value/100; $('copv').textContent = e.target.value + ' %'; map.triggerRepaint(); });
+if (START) document.body.classList.add('spot');
 if (START?.name) { placeName = START.name; pname.textContent = START.name; } else reverseName(center);
 }
 </script>
