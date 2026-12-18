@@ -81,7 +81,9 @@ Future<SpotUpdate?> findUpdate() async {
     final installed = await installedVersion();
     final res = await http
         .get(
-          Uri.parse('https://api.github.com/repos/$releasesRepo/releases/latest'),
+          Uri.parse(
+            'https://api.github.com/repos/$releasesRepo/releases/latest',
+          ),
           headers: {'Accept': 'application/vnd.github+json'},
         )
         .timeout(const Duration(seconds: 8));
@@ -138,7 +140,9 @@ Future<void> showUpdateDialog(BuildContext context, SpotUpdate update) async {
       title: Text('Spot ${update.version} est disponible'),
       content: SingleChildScrollView(
         child: Text(
-          update.notes.isEmpty ? 'Une nouvelle version est prête.' : update.notes,
+          update.notes.isEmpty
+              ? 'Une nouvelle version est prête.'
+              : update.notes,
         ),
       ),
       actions: [
@@ -319,7 +323,9 @@ class _DownloadDialogState extends State<_DownloadDialog> {
           LinearProgressIndicator(value: _progress),
           const SizedBox(height: 12),
           Text(
-            _progress == null ? 'Préparation…' : '${(_progress! * 100).round()} %',
+            _progress == null
+                ? 'Préparation…'
+                : '${(_progress! * 100).round()} %',
           ),
         ],
       ),

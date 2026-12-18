@@ -29,9 +29,13 @@ void main() {
   });
 
   test('parseLatestRelease ignore une version identique ou sans APK', () {
-    expect(parseLatestRelease(release('v2.11.0', ['spot.apk']), '2.11.0'),
-        isNull);
-    expect(parseLatestRelease(release('v2.12.0', ['spot.zip']), '2.11.0'),
-        isNull);
+    expect(
+      parseLatestRelease(release('v2.11.0', ['spot.apk']), '2.11.0'),
+      isNull,
+    );
+    expect(
+      parseLatestRelease(release('v2.12.0', ['spot.zip']), '2.11.0'),
+      isNull,
+    );
   });
 }

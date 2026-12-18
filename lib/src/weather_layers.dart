@@ -40,6 +40,56 @@ const Scale precipitationScale = [
   (60, Color(0xFFAC00DB)),
 ];
 
+/// Précipitations tombant en neige (mm/h d'eau) : mêmes paliers que la
+/// pluie, en bleus pâles et lilas, pour voir la neige et la pluie en même
+/// temps sur la carte (comme MétéoSuisse).
+const Scale snowPrecipScale = [
+  (0.2, Color(0xFFD5E1F2)),
+  (1, Color(0xFFB4CCF0)),
+  (2, Color(0xFF93B2EF)),
+  (4, Color(0xFF8E97F0)),
+  (6, Color(0xFF7E7CE8)),
+  (10, Color(0xFF6E5FDC)),
+  (20, Color(0xFF5E43C8)),
+  (40, Color(0xFF4C2AAE)),
+  (60, Color(0xFF3A1590)),
+];
+
+/// Type de précipitation d'après la part tombée en neige.
+enum PrecipKind { rain, mixed, snow }
+
+PrecipKind precipKind(double snowShare) => snowShare.isNaN || snowShare < 0.3
+    ? PrecipKind.rain
+    : snowShare > 0.7
+    ? PrecipKind.snow
+    : PrecipKind.mixed;
+
+/// Couleur des précipitations [mm] (mm/h) selon leur type : nuancier pluie,
+/// nuancier neige à partir de la moitié en neige. Null sous 0,2 mm/h.
+Color? precipColor(double mm, double snowShare) {
+  if (mm.isNaN || mm < precipitationScale.first.$1) return null;
+  final s = !snowShare.isNaN && snowShare >= 0.5
+      ? snowPrecipScale
+      : precipitationScale;
+  Color c = s.first.$2;
+  for (final (min, col) in s) {
+    if (mm >= min) c = col;
+  }
+  return c;
+}
+
+/// Couleur d'une case de la grille à l'heure [h].
+Color? cellColor(WeatherField f, GridCell c, int h) {
+  final v = h < c.values.length ? c.values[h] : double.nan;
+  if (f == WeatherField.precipitation) {
+    return precipColor(v, _layerAt(c, 0, h));
+  }
+  return colorFor(f, v);
+}
+
+double _layerAt(GridCell c, int l, int h) =>
+    l < c.layers.length && h < c.layers[l].length ? c.layers[l][h] : double.nan;
+
 /// Nébulosité : nuages bas, moyens et hauts. Plus le ciel est couvert,
 /// plus la couleur est opaque.
 const cloudLowColor = Color(0xFF5882C1);
@@ -188,7 +238,7 @@ List<Widget> weatherMapLayers(
             child: PolygonLayer(
               polygons: [
                 for (final c in g.cells)
-                  if (colorFor(f, c.values[h]) case final col?)
+                  if (cellColor(f, c, h) case final col?)
                     Polygon(
                       points: [
                         LatLng(
@@ -236,6 +286,16 @@ List<Widget> weatherMapLayers(
   }
 
   if (f == WeatherField.pressure) return [...colors, ..._isobarLayers(g, h)];
+
+  if (f == WeatherField.precipitation) {
+    // Symboles par-dessus les couleurs : flocon (neige), goutte (pluie),
+    // les deux en alternance (pluie et neige mêlées).
+    return [
+      ...colors,
+      PrecipSymbolsLayer(grid: g, hour: h),
+      if (labels) _labelLayer(g, h),
+    ];
+  }
 
   if (f == WeatherField.thunder) {
     // Éclair là où le modèle prévoit un orage (codes WMO 95 à 99).
@@ -541,7 +601,8 @@ Future<ui.Image?> gridImage(
   final rows = ((b.north - b.south) / g.dLat).round();
   if (cols <= 0 || rows <= 0 || cols * rows > 200000) return Future.value();
   final clouds = g.field == WeatherField.cloudCover;
-  final nv = clouds ? 4 : 1;
+  final precip = g.field == WeatherField.precipitation;
+  final nv = clouds ? 4 : (precip ? 2 : 1);
   // Valeurs par case (NaN = case absente).
   final grid = List.generate(
     nv,
@@ -553,12 +614,8 @@ Future<ui.Image?> gridImage(
     if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
     final i = y * cols + x;
     grid[0][i] = h < c.values.length ? c.values[h] : double.nan;
-    if (clouds) {
-      for (var l = 0; l < 3; l++) {
-        grid[l + 1][i] = l < c.layers.length && h < c.layers[l].length
-            ? c.layers[l][h]
-            : double.nan;
-      }
+    for (var l = 0; l < nv - 1; l++) {
+      grid[l + 1][i] = _layerAt(c, l, h);
     }
   }
   // Environ 900 px sur le plus grand côté, sans dépasser 1,5 Mpx.
@@ -615,7 +672,7 @@ Future<ui.Image?> gridImage(
         if (p == null) continue;
         (r, gg, bb, a) = p;
       } else {
-        final col = colorFor(g.field, v[0]);
+        final col = precip ? precipColor(v[0], v[1]) : colorFor(g.field, v[0]);
         if (col == null) continue;
         (r, gg, bb, a) = (col.r, col.g, col.b, 1.0);
       }
@@ -812,6 +869,7 @@ class WeatherLegend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (field == WeatherField.cloudCover) return const CloudLegend();
+    if (field == WeatherField.precipitation) return const PrecipLegend();
     final s = scaleFor(field);
     if (field == WeatherField.thunder) {
       return Row(
@@ -980,4 +1038,259 @@ class CloudLegend extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Légende des précipitations : une barre pour la pluie, une pour la neige,
+/// chacune précédée de son symbole.
+class PrecipLegend extends StatelessWidget {
+  const PrecipLegend({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor =
+        DefaultTextStyle.of(context).style.color ?? Colors.black87;
+    Widget row(PrecipKind k, Scale s, String unit) => Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 16,
+          height: 14,
+          child: CustomPaint(
+            painter: _SymbolPainter(k, const Color(0xFF5A6B80)),
+          ),
+        ),
+        const SizedBox(width: 4),
+        LegendBar(
+          colors: [for (final (_, c) in s) c],
+          labels: [for (final (v, _) in s) legendNumber(v)],
+          unit: unit,
+          segment: 22,
+          textColor: textColor,
+        ),
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row(PrecipKind.rain, precipitationScale, 'mm/h pluie'),
+        const SizedBox(height: 2),
+        row(PrecipKind.snow, snowPrecipScale, 'mm/h neige'),
+      ],
+    );
+  }
+}
+
+class _SymbolPainter extends CustomPainter {
+  _SymbolPainter(this.kind, this.color);
+  final PrecipKind kind;
+  final Color color;
+
+  @override
+  void paint(Canvas c, Size size) {
+    final o = size.center(Offset.zero);
+    if (kind == PrecipKind.snow) {
+      drawSnowflake(c, o, 5.5, color, null);
+    } else {
+      drawRaindrop(c, o, 6, color, null);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SymbolPainter old) =>
+      old.kind != kind || old.color != color;
+}
+
+/// Flocon à six branches de rayon [r] centré en [o].
+void drawSnowflake(Canvas c, Offset o, double r, Color color, Color? halo) {
+  void spokes(Paint p) {
+    for (var i = 0; i < 3; i++) {
+      final a = i * math.pi / 3 + math.pi / 2;
+      final d = Offset(math.cos(a), math.sin(a)) * r;
+      c.drawLine(o - d, o + d, p);
+      // Petites barbes au bout de chaque branche.
+      for (final sgn in [-1.0, 1.0]) {
+        final tip = o + d * sgn, base = o + d * sgn * 0.55;
+        final n = Offset(-d.dy, d.dx) / r * (r * 0.3);
+        c.drawLine(base + n, tip, p);
+        c.drawLine(base - n, tip, p);
+      }
+    }
+  }
+
+  if (halo != null) {
+    spokes(
+      Paint()
+        ..color = halo
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+  spokes(
+    Paint()
+      ..color = color
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round,
+  );
+}
+
+/// Goutte de hauteur [h] centrée en [o], pointe en haut.
+void drawRaindrop(Canvas c, Offset o, double h, Color color, Color? halo) {
+  final r = h * 0.36;
+  final cy = o.dy + h / 2 - r;
+  final path = ui.Path()
+    ..moveTo(o.dx, o.dy - h / 2)
+    ..quadraticBezierTo(o.dx + r * 1.1, cy - r * 0.2, o.dx + r, cy)
+    ..arcToPoint(Offset(o.dx - r, cy), radius: Radius.circular(r))
+    ..quadraticBezierTo(o.dx - r * 1.1, cy - r * 0.2, o.dx, o.dy - h / 2)
+    ..close();
+  if (halo != null) {
+    c.drawPath(
+      path,
+      Paint()
+        ..color = halo
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+  c.drawPath(path, Paint()..color = color);
+}
+
+/// Valeurs interpolées de la grille à une position (précipitations et part
+/// de neige), pour poser les symboles entre les centres des cases.
+class _PrecipSampler {
+  _PrecipSampler(WeatherGrid g, int h)
+    : b = gridBounds(g),
+      dLat = g.dLat,
+      dLon = g.dLon {
+    cols = ((b.east - b.west) / dLon).round();
+    rows = ((b.north - b.south) / dLat).round();
+    final n = math.max(0, cols * rows);
+    mm = Float64List(n)..fillRange(0, n, double.nan);
+    share = Float64List(n)..fillRange(0, n, double.nan);
+    for (final c in g.cells) {
+      final x = ((c.center.longitude - b.west) / dLon - 0.5).round();
+      final y = ((b.north - c.center.latitude) / dLat - 0.5).round();
+      if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
+      mm[y * cols + x] = h < c.values.length ? c.values[h] : double.nan;
+      share[y * cols + x] = _layerAt(c, 0, h);
+    }
+  }
+
+  final LatLngBounds b;
+  final double dLat, dLon;
+  late final int cols, rows;
+  late final Float64List mm, share;
+
+  /// (mm/h, part de neige) au point, ou null hors de la grille.
+  (double, double)? at(LatLng p) {
+    if (cols <= 0 || rows <= 0) return null;
+    final fx = (p.longitude - b.west) / dLon - 0.5;
+    final fy = (b.north - p.latitude) / dLat - 0.5;
+    if (fx < -0.5 || fy < -0.5 || fx > cols - 0.5 || fy > rows - 0.5) {
+      return null;
+    }
+    final cx = fx.clamp(0.0, cols - 1.0), cy = fy.clamp(0.0, rows - 1.0);
+    final x0 = cx.floor(), y0 = cy.floor();
+    final x1 = math.min(x0 + 1, cols - 1), y1 = math.min(y0 + 1, rows - 1);
+    final tx = cx - x0, ty = cy - y0;
+    // Case la plus proche absente : rien (même règle que l'image).
+    final near = (ty < 0.5 ? y0 : y1) * cols + (tx < 0.5 ? x0 : x1);
+    if (mm[near].isNaN) return null;
+    double lerp(Float64List v) {
+      var sum = 0.0, ws = 0.0;
+      void add(int i, double w) {
+        if (w <= 0 || v[i].isNaN) return;
+        sum += v[i] * w;
+        ws += w;
+      }
+
+      add(y0 * cols + x0, (1 - tx) * (1 - ty));
+      add(y0 * cols + x1, tx * (1 - ty));
+      add(y1 * cols + x0, (1 - tx) * ty);
+      add(y1 * cols + x1, tx * ty);
+      return ws > 0 ? sum / ws : double.nan;
+    }
+
+    return (lerp(mm), lerp(share));
+  }
+}
+
+(WeatherGrid, int, _PrecipSampler)? _samplerCache;
+
+/// Symboles des précipitations posés sur un quadrillage régulier de
+/// l'écran (fixe par rapport à la carte quand on la déplace) : flocon pour
+/// la neige, goutte pour la pluie, les deux en alternance quand elles se
+/// mêlent. Rien sous 0,2 mm/h.
+class PrecipSymbolsLayer extends StatelessWidget {
+  const PrecipSymbolsLayer({super.key, required this.grid, required this.hour});
+  final WeatherGrid grid;
+  final int hour;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final cached = _samplerCache;
+    final sampler = cached != null && cached.$1 == grid && cached.$2 == hour
+        ? cached.$3
+        : (_samplerCache = (grid, hour, _PrecipSampler(grid, hour))).$3;
+    return MobileLayerTransformer(
+      child: IgnorePointer(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _PrecipSymbolsPainter(camera, sampler),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrecipSymbolsPainter extends CustomPainter {
+  _PrecipSymbolsPainter(this.camera, this.sampler);
+  final MapCamera camera;
+  final _PrecipSampler sampler;
+
+  static const _step = 32.0;
+  static const _ink = Color(0xE6FFFFFF);
+  static const _halo = Color(0x59000000);
+
+  @override
+  void paint(Canvas c, Size size) {
+    final origin = camera.pixelOrigin;
+    // Marge pour couvrir les coins quand la carte est tournée.
+    final m = size.longestSide * 0.3;
+    final iy0 = ((origin.dy - m) / _step).floor();
+    final iy1 = ((origin.dy + size.height + m) / _step).ceil();
+    final ix0 = ((origin.dx - m) / _step).floor();
+    final ix1 = ((origin.dx + size.width + m) / _step).ceil();
+    for (var iy = iy0; iy <= iy1; iy++) {
+      // Rangées décalées d'un demi-pas : motif en quinconce.
+      final shift = iy.isOdd ? _step / 2 : 0.0;
+      for (var ix = ix0; ix <= ix1; ix++) {
+        final world = Offset(ix * _step + shift, iy * _step);
+        final v = sampler.at(camera.unprojectAtZoom(world));
+        if (v == null) continue;
+        final (mm, share) = v;
+        if (mm.isNaN || mm < 0.2) continue;
+        final o = world - origin;
+        switch (precipKind(share)) {
+          case PrecipKind.snow:
+            drawSnowflake(c, o, 6, _ink, _halo);
+          case PrecipKind.rain:
+            drawRaindrop(c, o, 9, _ink, _halo);
+          case PrecipKind.mixed:
+            if ((ix + iy).isEven) {
+              drawSnowflake(c, o, 6, _ink, _halo);
+            } else {
+              drawRaindrop(c, o, 9, _ink, _halo);
+            }
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PrecipSymbolsPainter old) =>
+      old.camera != camera || old.sampler != sampler;
 }
