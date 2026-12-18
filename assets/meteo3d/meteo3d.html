@@ -47,7 +47,7 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--pink)}
 #head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 #fold,.ghost{width:40px;min-height:36px;padding:0;background:#ffffff22;font-size:20px;line-height:1}
 #gfold{margin-left:auto}
-#lieu{flex:1;display:flex;align-items:center;gap:2px;min-width:0;font-weight:700;font-size:16px}
+#lieu{flex:1;display:flex;align-items:center;gap:2px;min-width:60px;font-weight:700;font-size:16px}
 #pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pclose{background:#ffffff22;width:32px;min-height:32px;padding:0;font-size:18px}
 #bar{flex-wrap:nowrap}
@@ -559,7 +559,8 @@ function render() {
   const t2 = val('temperature_2m');
   if (!placeName) pname.textContent = `${Math.round(D.elev)} m · ${t2.toFixed(0)} °C`;
   const d = new Date(D.times[h] + ':00Z');
-  const w = d.toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long', timeZone:'UTC'}) + ' · ' + D.times[h].slice(11,13) + ':00';
+  const narrow = innerWidth < 640;
+  const w = d.toLocaleDateString('fr-FR', narrow ? {weekday:'short', day:'numeric', month:'short', timeZone:'UTC'} : {weekday:'long', day:'numeric', month:'long', timeZone:'UTC'}) + ' · ' + D.times[h].slice(11,13) + ':00';
   $('when').textContent = w[0].toUpperCase() + w.slice(1);
   legend(); gram();
 }
