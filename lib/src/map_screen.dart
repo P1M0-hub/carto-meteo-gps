@@ -15,6 +15,7 @@ import 'gpx.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
+import 'legal.dart';
 import 'offline.dart';
 import 'om_cache.dart';
 import 'outings.dart';
@@ -31,6 +32,7 @@ import 'tracking.dart';
 import 'tracks_screen.dart';
 import 'tutorial.dart';
 import 'updates.dart';
+import 'usage_ping.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
@@ -1659,6 +1661,18 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.copyright),
+                  title: const Text(
+                    'Droits d\'auteur et conditions d\'utilisation',
+                  ),
+                  onTap: () => Navigator.of(ctx).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          Theme(data: _darkTheme(), child: const LegalPage()),
+                    ),
+                  ),
+                ),
                 if (updatesSupported) ...[
                   section('Mises à jour'),
                   FutureBuilder<String>(
@@ -1691,6 +1705,19 @@ class _MapScreenState extends State<MapScreen> {
                     setPage(() {});
                     if (_webcams) _loadWebcams();
                   },
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: usageEnabled,
+                  builder: (_, on, _) => SwitchListTile(
+                    secondary: const Icon(Icons.bar_chart_outlined),
+                    title: const Text('Compter mon utilisation'),
+                    subtitle: const Text(
+                      'Anonyme : un signal par jour, sans position ni '
+                      'donnée personnelle',
+                    ),
+                    value: on,
+                    onChanged: setUsageEnabled,
+                  ),
                 ),
                 ListTile(
                   leading: const Icon(Icons.home_outlined),
@@ -1728,6 +1755,13 @@ class _MapScreenState extends State<MapScreen> {
                         style: TextStyle(fontSize: 12, color: Colors.white),
                       ),
                     ],
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(
+                    spotCopyright,
+                    style: TextStyle(fontSize: 11, color: Colors.white54),
                   ),
                 ),
               ],

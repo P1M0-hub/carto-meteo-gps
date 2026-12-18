@@ -89,11 +89,11 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "ch.francois" "\0"
+            VALUE "CompanyName", "Jerome PETER" "\0"
             VALUE "FileDescription", "Spot" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "carto_meteo_gps" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 ch.francois. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Jerome PETER. Tous droits reserves." "\0"
             VALUE "OriginalFilename", "carto_meteo_gps.exe" "\0"
             VALUE "ProductName", "Spot" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

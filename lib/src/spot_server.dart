@@ -24,6 +24,9 @@ Set<String> _features = const {};
 /// outings (Camptocamp), skitour, webcams (Windy), slf (stations).
 bool serverHas(String feature) => _base != null && _features.contains(feature);
 
+/// Vrai si un serveur Spot a été trouvé (version web hébergée avec lui).
+bool get serverFound => _base != null;
+
 /// Adresse du service [route] du serveur, avec les paramètres [query].
 Uri serverUri(String route, [Map<String, String>? query]) =>
     _base!.replace(queryParameters: {'r': route, ...?query});

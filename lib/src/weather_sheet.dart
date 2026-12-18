@@ -5,7 +5,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'favorites.dart';
 import 'geocoding.dart';
+import 'meteo3d.dart';
 import 'meteogram.dart';
 import 'settings.dart';
 import 'snow.dart';
@@ -280,10 +282,50 @@ class _WeatherPageState extends State<WeatherPage> {
                           ),
                         ),
                       ),
+                      // Étoile : mémorise ce lieu dans les favoris.
+                      FutureBuilder<String?>(
+                        future: _name,
+                        builder: (_, snap) => FavoriteStar(
+                          size: 30,
+                          place: snap.connectionState == ConnectionState.done
+                              ? Place(
+                                  name:
+                                      snap.data ??
+                                      '${widget.point.latitude.toStringAsFixed(3)}, '
+                                          '${widget.point.longitude.toStringAsFixed(3)}',
+                                  point: widget.point,
+                                )
+                              : null,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  ModelChip(onChanged: _reload),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      ModelChip(onChanged: _reload),
+                      // Météo en 3D autour du point (Android et iOS).
+                      if (meteo3dAvailable)
+                        ActionChip(
+                          avatar: const Icon(Icons.view_in_ar, size: 18),
+                          label: const Text('Météo en 3D'),
+                          onPressed: () async {
+                            final name = await _name;
+                            if (!context.mounted) return;
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => Meteo3dPage(
+                                  point: widget.point,
+                                  name: name,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
                   FutureBuilder<PointWeather>(
                     future: _future,
                     builder: (context, snap) {
