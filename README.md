@@ -101,4 +101,4 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 
 © 2026 Jérôme PETER. Tous droits réservés.
 
-Spot (code, application Android, version web, applications de bureau, nom, logo et écrans) est protégé par le droit d'auteur. Toute copie, modification, rediffusion ou exploitation commerciale est interdite sans accord écrit. Conditions complètes : [LICENSE](LICENSE), reprises dans l'appli (Paramètres > Droits d'auteur et conditions d'utilisation).
+Spot (code, application Android, version web, applications de bureau, nom, logo et écrans) est protégé par le droit d'auteur. Toute copie, modification, rediffusion ou exploitation commerciale est interdite sans accord écrit. Le code est consultable publiquement, mais ce n'est pas un logiciel libre : le lire n'autorise pas à le copier ni à le réutiliser. Conditions complètes : [LICENSE](LICENSE), reprises dans l'appli (Paramètres > Droits d'auteur et conditions d'utilisation).

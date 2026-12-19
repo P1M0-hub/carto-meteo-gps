@@ -31,7 +31,12 @@ CONDITIONS D'UTILISATION
    leurs propres licences, citées dans l'application. Les polices et
    bibliothèques libres utilisées restent sous leur licence d'origine.
 
-4. Absence de garantie. Spot est fourni « tel quel », sans garantie
+4. Code source consultable. Le dépôt du code source de Spot est public pour
+   que chacun puisse le lire. Cette publication ne vaut pas licence : elle
+   n'accorde aucun des droits interdits à l'article 2 (copie, modification,
+   rediffusion, exploitation). Lire le code n'autorise pas à le réutiliser.
+
+5. Absence de garantie. Spot est fourni « tel quel », sans garantie
    d'aucune sorte. Les informations affichées (météo, neige, risque
    d'avalanche, pentes) sont indicatives et ne remplacent ni les bulletins
    officiels ni le jugement de l'utilisateur en montagne. Jérôme PETER ne
