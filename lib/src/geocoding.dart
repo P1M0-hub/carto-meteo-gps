@@ -493,6 +493,11 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
         alignment: Alignment.centerLeft,
         child: Row(
           children: [
+            // Loupe dans le champ.
+            Padding(
+              padding: EdgeInsets.only(right: h * 0.14),
+              child: SpotSearchIcon(size: h * 0.46),
+            ),
             Expanded(
               child: TextField(
                 controller: _ctrl,
@@ -526,25 +531,6 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                   color: spotYellow,
                 ),
               ),
-            // Étoile : ouvre ou ferme la liste des lieux favoris.
-            TapRegion(
-              groupId: _favGroup,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleFavs,
-                child: Tooltip(
-                  message: 'Lieux favoris',
-                  child: Padding(
-                    padding: EdgeInsets.only(left: h * 0.15),
-                    child: Icon(
-                      _favs ? Icons.star_rounded : Icons.star_outline_rounded,
-                      size: h * 0.5,
-                      color: favoriteColor,
-                    ),
-                  ),
-                ),
-              ),
-            ),
             // Croix : ferme la barre (la loupe seule reste affichée).
             GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -574,9 +560,24 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       ),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: () => _focus.requestFocus(),
-            child: SpotSearchIcon(size: h * 0.8),
+          // Étoile : ouvre ou ferme la liste des lieux favoris.
+          TapRegion(
+            groupId: _favGroup,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggleFavs,
+              child: Tooltip(
+                message: 'Lieux favoris',
+                child: SizedBox.square(
+                  dimension: h * 0.8,
+                  child: Icon(
+                    _favs ? Icons.star_rounded : Icons.star_outline_rounded,
+                    size: h * 0.66,
+                    color: favoriteColor,
+                  ),
+                ),
+              ),
+            ),
           ),
           SizedBox(width: h * 0.08),
           Expanded(child: field),

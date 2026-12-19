@@ -29,7 +29,8 @@ section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glas
 #date button{background:none;color:#FFD400;font-size:26px;line-height:1;width:40px;min-height:34px;padding:0}
 #when{font-size:16px;font-weight:700;color:#fff;padding:0 2px}
 #opts{border-top:1px solid #ffffff22;margin-top:4px;padding-top:2px}
-section.min #opts{display:none}
+section.min #gram,section.min .cop,section.min #opts .row+.row{display:none}
+#hour{display:none;width:100%;margin:4px 0 2px}section.min #hour{display:block}
 #layers{display:flex;flex-wrap:wrap;gap:0 12px;margin:0;flex:2}
 #layers label{min-height:30px;font-size:14px}
 .cop{flex:1;min-width:220px;min-height:30px;font-size:14px;white-space:nowrap}
@@ -77,15 +78,16 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var
 <div id="map"></div>
 <section id="foot">
   <div id="bar"><button id="play" aria-label="Lecture">▶</button><div id="date"><button id="prev" aria-label="Heure précédente">‹</button><span id="when">–</span><button id="next" aria-label="Heure suivante">›</button></div><button id="gfold" class="ghost" aria-label="Réduire les réglages" aria-expanded="true">–</button></div>
+  <input type="range" id="hour" min="0" max="0" value="0" aria-label="Heure affichée">
   <canvas id="gram" aria-label="Météogramme 5 jours, touchez pour choisir l'heure"></canvas>
   <div id="opts">
     <div class="row">
       <fieldset id="layers">
-        <label><input type="checkbox" id="L-temp" checked> Température</label>
+        <label><input type="checkbox" id="L-temp"> Température</label>
         <label><input type="checkbox" id="L-snow"> Neige au sol</label>
         <label><input type="checkbox" id="L-cloud" checked> Nuages</label>
         <label><input type="checkbox" id="L-rain" checked> Pluie et neige</label>
-        <label><input type="checkbox" id="L-wind" checked> Vent</label>
+        <label><input type="checkbox" id="L-wind"> Vent</label>
       </fieldset>
       <label class="cop">Transparence nuages <input type="range" id="cop" min="0" max="90" step="5" value="0"><span id="copv">0 %</span></label>
     </div>
@@ -140,15 +142,29 @@ const SKY = {0:'Ciel clair',1:'Peu nuageux',2:'Partiellement nuageux',3:'Couvert
 // ?lat=…&lon=…&nom=… dans Spot web ; sinon #lat,lon dans l'adresse.
 const START = window.SPOT_START || (() => {
   const q = new URLSearchParams(location.search), lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon'));
-  return isFinite(lat) && isFinite(lon) ? {lat, lon, name: q.get('nom') || undefined} : null;
+  return isFinite(lat) && isFinite(lon) ? {lat, lon, name: q.get('nom') || undefined, models: q.get('modeles')?.split(',').filter(Boolean)} : null;
 })();
 let center = (() => {
   if (START) return {lat:START.lat, lon:START.lon};
   const m = location.hash.slice(1).split(',').map(Number);
   return m.length === 2 && m.every(isFinite) ? {lat:m[0], lon:m[1]} : {lat:45.0450, lon:6.3060};
 })();
+// Modèles du météogramme de Spot (du plus précis au moins précis) : pour
+// chaque heure et chaque variable, la valeur du premier modèle qui la donne.
+const MODELS = START?.models?.length ? [...new Set([...START.models, 'best_match'])] : null;
+function mergeModels(r) {
+  const src = r.hourly, out = {time: src.time}, n = src.time.length;
+  const byLen = [...MODELS].sort((a, b) => b.length - a.length), vars = new Set();
+  for (const k of Object.keys(src)) { if (k === 'time') continue; const m = byLen.find(m => k.endsWith('_' + m)); vars.add(m ? k.slice(0, -m.length - 1) : k); }
+  for (const v of vars) {
+    if (src[v]) { out[v] = src[v]; continue; }
+    const cols = MODELS.map(m => src[v + '_' + m]).filter(Boolean);
+    out[v] = Array.from({length: n}, (_, i) => { for (const c of cols) if (c[i] != null) return c[i]; return null; });
+  }
+  return {...r, hourly: out};
+}
 let D = null, h = 0, timer = null, cells = null;
-const on = {temp:true, cloud:true, rain:true, snow:false, wind:true};
+const on = {temp:false, cloud:true, rain:true, snow:false, wind:false};
 
 const geo = () => {
   const kLat = 1/111320, kLon = 1/(111320*Math.cos(center.lat*Math.PI/180));
@@ -394,10 +410,12 @@ async function load() {
   const lv = 'cape,' + LEVELS.flatMap(p => [`cloud_cover_${p}hPa`,`geopotential_height_${p}hPa`,`temperature_${p}hPa`]).join(',');
   try {
     const get = u => fetch(u).then(r => r.ok ? r.json() : r.json().then(j => { throw new Error(j.reason || r.status); }));
-    const [grid, prof] = await Promise.all([
-      get(`${base}&latitude=${pts.map(p => p[0].toFixed(5))}&longitude=${pts.map(p => p[1].toFixed(5))}&hourly=${surf}`),
-      get(`${base}&latitude=${center.lat.toFixed(5)}&longitude=${center.lon.toFixed(5)}&hourly=${lv}`)
+    const md = MODELS ? '&models=' + MODELS.join(',') : '';
+    let [grid, prof] = await Promise.all([
+      get(`${base}${md}&latitude=${pts.map(p => p[0].toFixed(5))}&longitude=${pts.map(p => p[1].toFixed(5))}&hourly=${surf}`),
+      get(`${base}${md}&latitude=${center.lat.toFixed(5)}&longitude=${center.lon.toFixed(5)}&hourly=${lv}`)
     ]);
+    if (MODELS) { grid = [].concat(grid).map(mergeModels); prof = mergeModels(prof); }
     D = {grid, prof, times: prof.hourly.time, off: prof.utc_offset_seconds, elev: prof.elevation};
     const now = new Date(Date.now() + D.off*1000).toISOString().slice(0,13);
     h = Math.max(0, D.times.findIndex(t => t.slice(0,13) === now));
@@ -579,6 +597,7 @@ function render() {
   const narrow = innerWidth < 640;
   const w = d.toLocaleDateString('fr-FR', narrow ? {weekday:'short', day:'numeric', month:'short', timeZone:'UTC'} : {weekday:'long', day:'numeric', month:'long', timeZone:'UTC'}) + ' · ' + D.times[h].slice(11,13) + ':00';
   $('when').textContent = w[0].toUpperCase() + w.slice(1);
+  const hr = $('hour'); hr.max = D.times.length - 1; hr.value = h;
   legend(); gram();
 }
 
@@ -632,13 +651,14 @@ $('play').addEventListener('click', () => {
 });
 const fold = (el, btn, label) => btn.addEventListener('click', () => {
   const m = el.classList.toggle('min'); btn.textContent = m ? '+' : '–'; btn.setAttribute('aria-expanded', !m); btn.setAttribute('aria-label', (m ? 'Ouvrir ' : 'Réduire ') + label);
-  try { localStorage.setItem('fold-'+el.id, m ? '1' : ''); } catch {}
+  try { localStorage.setItem('fold-'+el.id+'2', m ? '1' : ''); } catch {}
   document.body.style.setProperty('--foot', $('foot').offsetHeight + 18 + 'px');
   if (!m && el.id === 'foot' && D) gram();
 });
-fold($('foot'), $('gfold'), 'les réglages');
-// sur téléphone, réglages repliés au départ : on voit le météogramme et la carte
-let folded = innerWidth <= 640; try { const v = localStorage.getItem('fold-foot'); if (v !== null) folded = !!v; } catch {}
+fold($('foot'), $('gfold'), 'le météogramme');
+$('hour').addEventListener('input', e => { if (!D) return; h = +e.target.value; render(); });
+// déplié au départ ; replié, il ne reste que la date, les couches et le curseur du temps
+let folded = false; try { folded = !!localStorage.getItem('fold-foot2'); } catch {}
 if (folded) $('gfold').click();
 // le point central reste au milieu de la partie visible de la carte, au-dessus des réglages
 new ResizeObserver(() => {
