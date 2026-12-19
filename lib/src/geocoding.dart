@@ -9,11 +9,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'favorites.dart';
 import 'places_offline.dart';
-import 'spot_brand.dart';
 
 /// Recherche de lieu par son nom : d'abord dans la base embarquée
 /// (hors ligne, voir places_offline.dart), puis, s'il y a du réseau, via
 /// l'API de géocodage d'Open-Meteo (gratuite, sans clé, comme la météo).
+/// Couleurs de la barre de recherche (proposition C « Ciel ») : bleu ciel,
+/// pour que l'étoile ambre des favoris ressorte.
+const searchSky = Color(0xFF8FD3FF);
+const searchBlue = Color(0xFF1E88E5);
+
 class Place {
   const Place({
     required this.name,
@@ -352,7 +356,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       elevation: 8,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: spotYellow, width: 1.5),
+        side: const BorderSide(color: searchSky, width: 1.5),
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -386,7 +390,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                           if (p.detail.isNotEmpty) p.detail,
                           if (p.elevation != null) '${p.elevation!.round()} m',
                         ].join(' · '),
-                        style: const TextStyle(color: spotYellow),
+                        style: const TextStyle(color: searchSky),
                       ),
                       trailing: FavoriteStar(place: p),
                       onTap: () => _pick(p),
@@ -442,7 +446,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                             if (p.elevation != null)
                               '${p.elevation!.round()} m',
                           ].join(' · '),
-                          style: const TextStyle(color: spotYellow),
+                          style: const TextStyle(color: searchSky),
                         ),
                   trailing: FavoriteStar(place: p),
                   onTap: () => _pick(p),
@@ -469,7 +473,11 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                 shape: CircleBorder(),
                 color: Colors.black,
               ),
-              child: SpotSearchIcon(size: h * 0.8),
+              child: Icon(
+                Icons.search_rounded,
+                size: h * 0.62,
+                color: searchSky,
+              ),
             ),
           ),
         ),
@@ -482,7 +490,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       padding: const EdgeInsets.all(2),
       decoration: const ShapeDecoration(
         shape: StadiumBorder(),
-        gradient: LinearGradient(colors: [spotYellow, spotOrange]),
+        gradient: LinearGradient(colors: [searchSky, searchBlue]),
       ),
       child: Container(
         decoration: const ShapeDecoration(
@@ -496,14 +504,18 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
             // Loupe dans le champ.
             Padding(
               padding: EdgeInsets.only(right: h * 0.14),
-              child: SpotSearchIcon(size: h * 0.46),
+              child: Icon(
+                Icons.search_rounded,
+                size: h * 0.46,
+                color: searchSky,
+              ),
             ),
             Expanded(
               child: TextField(
                 controller: _ctrl,
                 focusNode: _focus,
                 textInputAction: TextInputAction.search,
-                cursorColor: spotYellow,
+                cursorColor: searchSky,
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: h * 0.34,
@@ -528,7 +540,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                 height: 14,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: spotYellow,
+                  color: searchSky,
                 ),
               ),
             // Croix : ferme la barre (la loupe seule reste affichée).

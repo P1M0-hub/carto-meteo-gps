@@ -16,9 +16,11 @@ import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
 import 'legal.dart';
+import 'meteo3d.dart';
 import 'offline.dart';
 import 'om_cache.dart';
 import 'outings.dart';
+import 'place_actions.dart';
 import 'permissions.dart';
 import 'settings.dart';
 import 'share_spot.dart';
@@ -158,6 +160,10 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Ville cherchée avec la loupe : point bleu, météogramme au toucher.
   Place? _place;
+
+  /// Icônes météogramme et 3D sous le lieu choisi : 10 secondes.
+  bool _placeActions = false;
+  Timer? _placeActionsHide;
   List<TrackPoint>? _shownTrack;
   bool _follow = false;
   Timer? _clock;
@@ -307,6 +313,7 @@ class _MapScreenState extends State<MapScreen> {
     _clock?.cancel();
     _moveDebounce?.cancel();
     _scrubHide?.cancel();
+    _placeActionsHide?.cancel();
     _recorder.removeListener(_onRecorder);
     _recorder.dispose();
     super.dispose();
@@ -337,14 +344,45 @@ class _MapScreenState extends State<MapScreen> {
     if (r != null) {
       _showAvalanche(r, p);
     } else {
-      _showWeather(p);
+      _pickPoint(p);
     }
   }
+
+  /// Point touché sur la carte : point bleu, son nom et les deux icônes
+  /// (météogramme, 3D) ; toucher le point ouvre aussi le météogramme.
+  Future<void> _pickPoint(LatLng p) async {
+    const fallback = 'Point choisi';
+    final place = Place(name: fallback, point: p);
+    setState(() => _place = place);
+    _showPlaceActions();
+    final name = await reverseGeocode(p);
+    if (!mounted || name == null || !identical(_place, place)) return;
+    setState(() => _place = Place(name: name, point: p));
+  }
+
+  void _showPlaceActions() {
+    _placeActionsHide?.cancel();
+    setState(() => _placeActions = true);
+    _placeActionsHide = Timer(const Duration(seconds: 10), () {
+      if (mounted) setState(() => _placeActions = false);
+    });
+  }
+
+  void _show3d(Place pl) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => Meteo3dPage(
+        point: pl.point,
+        name: pl.name == 'Point choisi' ? null : pl.name,
+        models: selectedModel.value.requestModels,
+      ),
+    ),
+  );
 
   /// Ville choisie dans la barre de recherche : la marque d'un point bleu
   /// et cadre la carte sur 100 km autour d'elle.
   void _searchPlace(Place p) {
     setState(() => _place = p);
+    _showPlaceActions();
     const d = Distance();
     _map.fitCamera(
       CameraFit.coordinates(
@@ -2616,6 +2654,33 @@ class _MapScreenState extends State<MapScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+                    // Sous le nom du lieu : météogramme et 3D, 10 secondes.
+                    if (_place case final pl?)
+                      Marker(
+                        point: pl.point,
+                        width: 100,
+                        height: 62,
+                        alignment: Alignment.bottomCenter,
+                        child: IgnorePointer(
+                          ignoring: !_placeActions,
+                          child: AnimatedOpacity(
+                            opacity: _placeActions ? 1 : 0,
+                            duration: const Duration(milliseconds: 400),
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 24),
+                              child: Center(
+                                child: PlaceActions(
+                                  onGram: () =>
+                                      _showWeather(pl.point, title: pl.name),
+                                  on3d: meteo3dAvailable
+                                      ? () => _show3d(pl)
+                                      : null,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),

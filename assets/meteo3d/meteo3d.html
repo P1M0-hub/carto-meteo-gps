@@ -151,7 +151,9 @@ let center = (() => {
 })();
 // Modèles du météogramme de Spot (du plus précis au moins précis) : pour
 // chaque heure et chaque variable, la valeur du premier modèle qui la donne.
-const MODELS = START?.models?.length ? [...new Set([...START.models, 'best_match'])] : null;
+// un modèle seul est complété par Open-Meteo auto ; une chaîne (Pimotatique,
+// Automatique) finit déjà par un modèle qui couvre tout (ECMWF)
+const MODELS = !START?.models?.length ? null : START.models.length > 1 ? START.models : [...new Set([...START.models, 'best_match'])];
 function mergeModels(r) {
   const src = r.hourly, out = {time: src.time}, n = src.time.length;
   const byLen = [...MODELS].sort((a, b) => b.length - a.length), vars = new Set();
