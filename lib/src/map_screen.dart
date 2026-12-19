@@ -1617,6 +1617,20 @@ class _MapScreenState extends State<MapScreen> {
                     },
                   ),
                 ),
+                // Mêmes réglages que le petit logo du volet des cartes.
+                section('Cartes'),
+                ListTile(
+                  leading: const SpotLogo(size: 26, mono: true),
+                  title: const Text('Réglages des cartes'),
+                  subtitle: const Text(
+                    'Cartes proposées, carte des couches, téléchargements',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await _openMapSettings();
+                    setPage(() {});
+                  },
+                ),
                 section('Météo'),
                 ListTile(
                   leading: const Icon(Icons.auto_awesome),
