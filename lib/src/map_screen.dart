@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart' show Position;
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -841,6 +842,54 @@ class _MapScreenState extends State<MapScreen> {
         },
       ),
     );
+  }
+
+  /// Trace en cours : ligne rouge bordée de blanc (lisible sur toutes les
+  /// couches), reliée à la position actuelle, et point de départ.
+  List<Widget> _liveTrackLayers(Position? pos) {
+    final pts = [for (final p in _recorder.points) p.position];
+    // Le dernier tronçon suit la position en direct (sauf en pause).
+    if (_recorder.recording && !_recorder.paused && pos != null) {
+      pts.add(LatLng(pos.latitude, pos.longitude));
+    }
+    return [
+      if (pts.length > 1)
+        PolylineLayer(
+          // Pas de simplification : le tracé suit chaque point reçu.
+          simplificationTolerance: 0,
+          polylines: [
+            Polyline(
+              points: pts,
+              color: const Color(0xFFE53935),
+              strokeWidth: 5,
+              borderColor: Colors.white,
+              borderStrokeWidth: 2,
+              strokeCap: StrokeCap.round,
+              strokeJoin: StrokeJoin.round,
+            ),
+          ],
+        ),
+      if (_recorder.points.isNotEmpty)
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: _recorder.points.first.position,
+              width: 16,
+              height: 16,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2E7D32),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 3),
+                  boxShadow: const [
+                    BoxShadow(blurRadius: 3, color: Colors.black38),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+    ];
   }
 
   List<Widget> _outingLayers() => [
@@ -2538,18 +2587,6 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                     ],
                   ),
-                if (_recorder.points.length > 1)
-                  PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: _recorder.points
-                            .map((p) => p.position)
-                            .toList(),
-                        color: Colors.red,
-                        strokeWidth: 4,
-                      ),
-                    ],
-                  ),
                 if (_outings) ..._outingLayers(),
                 if (_webcams)
                   MarkerLayer(
@@ -2586,6 +2623,9 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                     ],
                   ),
+                // Trace en cours d'enregistrement, au-dessus des couches météo
+                // et des sorties, juste sous la position.
+                if (_recorder.points.isNotEmpty) ..._liveTrackLayers(pos),
                 MarkerLayer(
                   markers: [
                     if (pos != null)
