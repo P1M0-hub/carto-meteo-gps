@@ -49,6 +49,8 @@ dependencies:
   archive: ^4.7.1
   webview_flutter: ^4.14.1
   web: ^1.1.1
+  image_picker: ^1.2.4
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:

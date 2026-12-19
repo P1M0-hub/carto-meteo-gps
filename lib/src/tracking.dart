@@ -17,6 +17,23 @@ class TrackRecorder extends ChangeNotifier {
   bool recording = false;
   bool paused = false;
   DateTime? startedAt;
+
+  /// Début de la pause en cours, et total des pauses terminées.
+  DateTime? _pausedAt;
+  Duration _pausedTotal = Duration.zero;
+
+  /// Appelé à chaque point enregistré (partage de position en direct).
+  void Function(List<TrackPoint> points)? onPoint;
+
+  /// Durée de la sortie, pauses non comptées (figée pendant une pause).
+  Duration get activeDuration {
+    if (startedAt == null) return Duration.zero;
+    final end = _pausedAt ?? DateTime.now();
+    return end.difference(startedAt!) - _pausedTotal;
+  }
+
+  /// Fichier GPX en cours (nom), pour relier la trace à « Ma sortie ».
+  String? get currentFileName => _currentFile?.name;
   StoredTrack? _currentFile;
   String? _currentName;
   StreamSubscription<Position>? _sub;
@@ -146,6 +163,8 @@ class TrackRecorder extends ChangeNotifier {
     points.clear();
     recording = true;
     paused = false;
+    _pausedAt = null;
+    _pausedTotal = Duration.zero;
     startedAt = DateTime.now();
     _currentName = 'Trace ${DateFormat('yyyy-MM-dd HH:mm').format(startedAt!)}';
     _currentFile = await newTrack(
@@ -157,6 +176,12 @@ class TrackRecorder extends ChangeNotifier {
 
   void togglePause() {
     paused = !paused;
+    if (paused) {
+      _pausedAt = DateTime.now();
+    } else if (_pausedAt != null) {
+      _pausedTotal += DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
+    }
     notifyListeners();
   }
 
@@ -164,6 +189,7 @@ class TrackRecorder extends ChangeNotifier {
   Future<StoredTrack?> stop() async {
     recording = false;
     paused = false;
+    _pausedAt = null;
     // On garde le suivi de position, mais sans service en arrière-plan.
     await _listen(background: false);
     final f = await _save();
@@ -194,6 +220,7 @@ class TrackRecorder extends ChangeNotifier {
         );
         // Sauvegarde régulière pour ne rien perdre si l'app est fermée.
         if (points.length % 20 == 0) _save();
+        onPoint?.call(points);
       }
     }
     notifyListeners();
