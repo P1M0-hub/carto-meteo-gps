@@ -8,6 +8,12 @@ on:
 permissions:
   contents: write
 
+# Une nouvelle poussée sur la même branche annule la construction en cours :
+# seule la dernière version compte (économie de minutes GitHub).
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -17,6 +23,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -48,29 +55,9 @@ jobs:
           "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep SHA-256
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 2
           name: carto-meteo-gps-android
           path: build/app/outputs/flutter-apk/app-release.apk
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      # L'image Windows de GitHub n'a plus unzip, dont flutter-action a besoin.
-      - run: choco install unzip --no-progress -y
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - run: flutter pub get
-      - run: flutter build windows --release --dart-define=WINDY_KEY="$env:WINDY_KEY" --dart-define=SKITOUR_KEY="$env:SKITOUR_KEY"
-        env:
-          WINDY_KEY: ${{ secrets.WINDY_KEY }}
-          SKITOUR_KEY: ${{ secrets.SKITOUR_API_KEY }}
-      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath carto-meteo-gps-windows.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: carto-meteo-gps-windows
-          path: carto-meteo-gps-windows.zip
 
   # Version web (navigateur : iPhone, Windows, Mac…). Construite ici pour
   # vérifier qu'elle compile ; elle n'est mise en ligne que par « Publier une
@@ -96,13 +83,14 @@ jobs:
       - run: for f in server/api/*.php; do php -l "$f"; done
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 2
           name: spot-web
           path: |
             spot-web.zip
             spot-web-serveur.zip
 
   release:
-    needs: [android, windows, web]
+    needs: [android, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -118,11 +106,9 @@ jobs:
           body: |
             Version de test construite automatiquement.
             - Android : télécharger carto-meteo-gps.apk sur le téléphone puis l'ouvrir.
-            - Windows : décompresser carto-meteo-gps-windows.zip puis lancer carto_meteo_gps.exe.
             - Web : spot-web.zip, à décompresser sur un hébergement en HTTPS.
             - Web avec serveur PHP (webcams, sorties, stations SLF) : spot-web-serveur.zip, voir INSTALLER.txt dedans.
           files: |
             carto-meteo-gps.apk
-            carto-meteo-gps-windows.zip
             spot-web.zip
             spot-web-serveur.zip
