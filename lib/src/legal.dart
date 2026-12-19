@@ -42,6 +42,12 @@ class LegalPage extends StatelessWidget {
           'licences, citées dans « Sources des données ».',
     ),
     (
+      'Code source consultable',
+      'Le code source de Spot est public pour que chacun puisse le lire. '
+          'Cette publication ne vaut pas licence : lire le code n\'autorise '
+          'ni à le copier, ni à le modifier, ni à le réutiliser.',
+    ),
+    (
       'Absence de garantie',
       'Spot est fourni « tel quel », sans garantie. Les informations '
           'affichées (météo, neige, risque d\'avalanche, pentes) sont '

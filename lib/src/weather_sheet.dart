@@ -319,6 +319,7 @@ class _WeatherPageState extends State<WeatherPage> {
                                 builder: (_) => Meteo3dPage(
                                   point: widget.point,
                                   name: name,
+                                  models: selectedModel.value.requestModels,
                                 ),
                               ),
                             );

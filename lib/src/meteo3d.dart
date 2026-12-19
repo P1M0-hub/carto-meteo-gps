@@ -24,18 +24,27 @@ bool get meteo3dAvailable =>
     defaultTargetPlatform == TargetPlatform.iOS;
 
 /// Adresse de la page 3D dans Spot web, relative au site de l'appli.
-String meteo3dWebUrl(LatLng point, String? name) => Uri(
+String meteo3dWebUrl(
+  LatLng point,
+  String? name, {
+  List<String> models = const [],
+}) => Uri(
   path: 'meteo3d/',
   queryParameters: {
     'lat': point.latitude.toStringAsFixed(4),
     'lon': point.longitude.toStringAsFixed(4),
     'nom': ?name,
+    if (models.isNotEmpty) 'modeles': models.join(','),
   },
 ).toString();
 
 /// Page web complète : MapLibre inséré dans la page, point de départ donné
 /// par [start].
-Future<String> meteo3dHtml(LatLng point, String? name) async {
+Future<String> meteo3dHtml(
+  LatLng point,
+  String? name, {
+  List<String> models = const [],
+}) async {
   final html = await rootBundle.loadString('assets/meteo3d/meteo3d.html');
   final css = await rootBundle.loadString('assets/meteo3d/maplibre-gl.css');
   final js = await rootBundle.loadString('assets/meteo3d/maplibre-gl.js');
@@ -43,6 +52,7 @@ Future<String> meteo3dHtml(LatLng point, String? name) async {
     'lat': point.latitude,
     'lon': point.longitude,
     'name': ?name,
+    if (models.isNotEmpty) 'models': models,
   });
   return html
       .replaceFirst(
@@ -53,9 +63,17 @@ Future<String> meteo3dHtml(LatLng point, String? name) async {
 }
 
 class Meteo3dPage extends StatefulWidget {
-  const Meteo3dPage({super.key, required this.point, this.name});
+  const Meteo3dPage({
+    super.key,
+    required this.point,
+    this.name,
+    this.models = const [],
+  });
   final LatLng point;
   final String? name;
+
+  /// Modèles du météogramme (Open-Meteo), du plus précis au moins précis.
+  final List<String> models;
 
   @override
   State<Meteo3dPage> createState() => _Meteo3dPageState();
@@ -87,6 +105,7 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
     meteo3dHtml(
       widget.point,
       widget.name,
+      models: widget.models,
     ).then((h) => _web.loadHtmlString(h, baseUrl: _base));
   }
 
@@ -97,7 +116,13 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
       children: [
         SafeArea(
           child: kIsWeb
-              ? meteo3dFrame(meteo3dWebUrl(widget.point, widget.name))
+              ? meteo3dFrame(
+                  meteo3dWebUrl(
+                    widget.point,
+                    widget.name,
+                    models: widget.models,
+                  ),
+                )
               : WebViewWidget(controller: _web),
         ),
         SafeArea(
