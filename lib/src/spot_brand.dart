@@ -381,8 +381,11 @@ class _SpotDotState extends State<SpotDot> with SingleTickerProviderStateMixin {
 
 /// Petit « spot. » pour l'en-tête de la page des options.
 class SpotSmall extends StatelessWidget {
-  const SpotSmall({super.key, this.size = 34});
+  const SpotSmall({super.key, this.size = 34, this.rec = false});
   final double size;
+
+  /// Spot REC (Ma sortie) : point rouge plein à la place du soleil jaune.
+  final bool rec;
 
   @override
   Widget build(BuildContext context) {
@@ -402,7 +405,16 @@ class SpotSmall extends StatelessWidget {
             baseline: TextBaseline.alphabetic,
             child: Padding(
               padding: EdgeInsets.only(left: size * _dotGap),
-              child: SpotLogo(size: size * _dotRadius * 2),
+              child: rec
+                  ? Container(
+                      width: size * _dotRadius * 2,
+                      height: size * _dotRadius * 2,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFE53935),
+                        shape: BoxShape.circle,
+                      ),
+                    )
+                  : SpotLogo(size: size * _dotRadius * 2),
             ),
           ),
         ],

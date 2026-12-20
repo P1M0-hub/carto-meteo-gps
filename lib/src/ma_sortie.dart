@@ -1,0 +1,517 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'gpx.dart';
+import 'ma_sortie_store.dart';
+
+/// Module « Ma sortie » : enregistrer sa sortie, la garder dans l'appli,
+/// la publier 7 jours sur Spot, partager sa position en direct.
+///
+/// Les sorties gardées restent sur le téléphone (fichier JSON + photos dans
+/// le dossier de l'appli). Seule une sortie publiée part sur le serveur de
+/// Spot, qui l'efface au bout de 7 jours.
+
+// ------------------------------------------------------------------ Réglages
+
+/// Paramètres > Enregistrer ma sortie.
+class SortieSettings {
+  /// Module actif (sinon le bouton du volet redevient une simple trace).
+  static final enabled = ValueNotifier<bool>(true);
+
+  /// Proposer la publication sur Spot.
+  static final publishEnabled = ValueNotifier<bool>(true);
+
+  /// Proposer le partage de position en direct.
+  static final liveEnabled = ValueNotifier<bool>(true);
+
+  /// Cacher les participants (rester anonyme) par défaut.
+  static final anonymous = ValueNotifier<bool>(false);
+
+  static const _kEnabled = 'sortieEnabled';
+  static const _kPublish = 'sortiePublish';
+  static const _kLive = 'sortieLive';
+  static const _kAnon = 'sortieAnonymous';
+
+  static Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    enabled.value = p.getBool(_kEnabled) ?? true;
+    publishEnabled.value = p.getBool(_kPublish) ?? true;
+    liveEnabled.value = p.getBool(_kLive) ?? true;
+    anonymous.value = p.getBool(_kAnon) ?? false;
+  }
+
+  static Future<void> set(ValueNotifier<bool> n, bool v) async {
+    n.value = v;
+    final key = identical(n, enabled)
+        ? _kEnabled
+        : identical(n, publishEnabled)
+        ? _kPublish
+        : identical(n, liveEnabled)
+        ? _kLive
+        : _kAnon;
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(key, v);
+  }
+}
+
+// ------------------------------------------------------------------- Modèle
+
+/// Orientations proposées dans le formulaire.
+const sortieOrientations = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+
+/// Cotations de ski de randonnée (montée et descente).
+const sortieDifficultes = [
+  'F',
+  'PD-',
+  'PD',
+  'PD+',
+  'AD-',
+  'AD',
+  'AD+',
+  'D-',
+  'D',
+  'D+',
+  'TD-',
+  'TD',
+  'TD+',
+];
+
+/// Types de neige proposés.
+const sortieNeiges = [
+  'Poudreuse',
+  'Soupe',
+  'Croûte',
+  'Béton',
+  'Damé',
+  'Trafolée',
+  'Moquette',
+];
+
+/// Conditions de neige sur une tranche d'altitude.
+class SnowBand {
+  SnowBand({this.altitudes = '', this.type = 'Poudreuse', this.epaisseur});
+
+  /// Tranche libre, par exemple « 1800-2400 m ».
+  String altitudes;
+  String type;
+
+  /// Épaisseur de poudreuse en cm.
+  int? epaisseur;
+
+  Map<String, dynamic> toJson() => {
+    'altitudes': altitudes,
+    'type': type,
+    if (epaisseur != null) 'epaisseur': epaisseur,
+  };
+
+  factory SnowBand.fromJson(Map<String, dynamic> j) => SnowBand(
+    altitudes: j['altitudes'] as String? ?? '',
+    type: j['type'] as String? ?? 'Poudreuse',
+    epaisseur: (j['epaisseur'] as num?)?.toInt(),
+  );
+
+  @override
+  String toString() => [
+    if (altitudes.trim().isNotEmpty) altitudes.trim(),
+    type,
+    if (type == 'Poudreuse' && epaisseur != null) '$epaisseur cm',
+  ].join(' · ');
+}
+
+/// Une sortie de l'utilisateur.
+class Sortie {
+  Sortie({
+    required this.id,
+    required this.date,
+    this.trackFile,
+    this.createdAt,
+  });
+
+  final String id;
+  DateTime date;
+  DateTime? createdAt;
+
+  /// Fichier GPX de « Mes traces » (null : sortie sans trace).
+  String? trackFile;
+
+  /// Garder la sortie dans l'appli (sinon : publication seule).
+  bool keep = true;
+
+  /// L'utilisateur veut la publier (part dès que possible).
+  bool publish = false;
+
+  /// Formulaire rempli au moins une fois.
+  bool infoDone = false;
+
+  /// L'utilisateur a choisi « Ne plus me rappeler ».
+  bool reminderOff = false;
+
+  String participants = '';
+  bool anonymous = false;
+  String nom = '';
+  int? altitudeSommet;
+  String massif = '';
+  LatLng? sommet;
+  int? denivele;
+  String? orientation;
+  String? diffMontee;
+  String? diffDescente;
+  int? altitudeDepart;
+  int? altitudeChaussage;
+  String? heureDepart;
+  String? heureArrivee;
+
+  /// Prévision mémorisée au départ (texte court).
+  String meteoPrevue = '';
+
+  /// Case « Spot avait raison ».
+  bool meteoJuste = false;
+  String meteoCommentaire = '';
+  List<SnowBand> neige = [];
+  String avalanches = '';
+  String commentaire = '';
+
+  /// Chemins des photos (copiées dans le dossier de l'appli).
+  List<String> photos = [];
+
+  /// Publication sur Spot : identifiant et code secret de l'auteur.
+  String? publishedId;
+  String? publishedToken;
+  DateTime? publishedAt;
+
+  bool get hasTrack => trackFile != null;
+
+  /// Publiée et encore visible (moins de 7 jours).
+  bool get isOnline =>
+      publishedAt != null &&
+      DateTime.now().difference(publishedAt!) < const Duration(days: 7);
+
+  /// Sans informations depuis moins de 24 h : Spot le rappelle.
+  bool get needsInfo =>
+      !infoDone &&
+      !reminderOff &&
+      DateTime.now().difference(createdAt ?? date) < const Duration(hours: 24);
+
+  String get title => nom.trim().isNotEmpty ? nom.trim() : 'Sortie sans nom';
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'date': date.toIso8601String(),
+    if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+    'trackFile': ?trackFile,
+    'keep': keep,
+    'publish': publish,
+    'infoDone': infoDone,
+    'reminderOff': reminderOff,
+    'participants': participants,
+    'anonymous': anonymous,
+    'nom': nom,
+    'altitudeSommet': ?altitudeSommet,
+    'massif': massif,
+    if (sommet != null) 'sommet': [sommet!.latitude, sommet!.longitude],
+    'denivele': ?denivele,
+    'orientation': ?orientation,
+    'diffMontee': ?diffMontee,
+    'diffDescente': ?diffDescente,
+    'altitudeDepart': ?altitudeDepart,
+    'altitudeChaussage': ?altitudeChaussage,
+    'heureDepart': ?heureDepart,
+    'heureArrivee': ?heureArrivee,
+    'meteoPrevue': meteoPrevue,
+    'meteoJuste': meteoJuste,
+    'meteoCommentaire': meteoCommentaire,
+    'neige': [for (final n in neige) n.toJson()],
+    'avalanches': avalanches,
+    'commentaire': commentaire,
+    'photos': photos,
+    'publishedId': ?publishedId,
+    'publishedToken': ?publishedToken,
+    if (publishedAt != null) 'publishedAt': publishedAt!.toIso8601String(),
+  };
+
+  factory Sortie.fromJson(Map<String, dynamic> j) {
+    final s = Sortie(
+      id: j['id'] as String,
+      date: DateTime.tryParse(j['date'] as String? ?? '') ?? DateTime.now(),
+      trackFile: j['trackFile'] as String?,
+      createdAt: DateTime.tryParse(j['createdAt'] as String? ?? ''),
+    );
+    int? i(String k) => (j[k] as num?)?.toInt();
+    String str(String k) => j[k] as String? ?? '';
+    final som = j['sommet'];
+    s
+      ..keep = j['keep'] as bool? ?? true
+      ..publish = j['publish'] as bool? ?? false
+      ..infoDone = j['infoDone'] as bool? ?? false
+      ..reminderOff = j['reminderOff'] as bool? ?? false
+      ..participants = str('participants')
+      ..anonymous = j['anonymous'] as bool? ?? false
+      ..nom = str('nom')
+      ..altitudeSommet = i('altitudeSommet')
+      ..massif = str('massif')
+      ..sommet = som is List && som.length == 2
+          ? LatLng((som[0] as num).toDouble(), (som[1] as num).toDouble())
+          : null
+      ..denivele = i('denivele')
+      ..orientation = j['orientation'] as String?
+      ..diffMontee = j['diffMontee'] as String?
+      ..diffDescente = j['diffDescente'] as String?
+      ..altitudeDepart = i('altitudeDepart')
+      ..altitudeChaussage = i('altitudeChaussage')
+      ..heureDepart = j['heureDepart'] as String?
+      ..heureArrivee = j['heureArrivee'] as String?
+      ..meteoPrevue = str('meteoPrevue')
+      ..meteoJuste = j['meteoJuste'] as bool? ?? false
+      ..meteoCommentaire = str('meteoCommentaire')
+      ..neige = [
+        for (final n in (j['neige'] as List? ?? const []))
+          SnowBand.fromJson((n as Map).cast<String, dynamic>()),
+      ]
+      ..avalanches = str('avalanches')
+      ..commentaire = str('commentaire')
+      ..photos = [for (final p in (j['photos'] as List? ?? const [])) '$p']
+      ..publishedId = j['publishedId'] as String?
+      ..publishedToken = j['publishedToken'] as String?
+      ..publishedAt = DateTime.tryParse(j['publishedAt'] as String? ?? '');
+    return s;
+  }
+
+  /// Fiche envoyée au serveur (sans les chemins locaux ni le code secret).
+  Map<String, dynamic> toPublicJson() => {
+    'date': _day(date),
+    if (!anonymous && participants.trim().isNotEmpty)
+      'participants': participants.trim(),
+    'nom': title,
+    'altitude_sommet': ?altitudeSommet,
+    if (massif.trim().isNotEmpty) 'massif': massif.trim(),
+    if (sommet != null)
+      'sommet': [_r5(sommet!.latitude), _r5(sommet!.longitude)],
+    'denivele': ?denivele,
+    'orientation': ?orientation,
+    'diff_montee': ?diffMontee,
+    'diff_descente': ?diffDescente,
+    'altitude_depart': ?altitudeDepart,
+    'altitude_chaussage': ?altitudeChaussage,
+    'heure_depart': ?heureDepart,
+    'heure_arrivee': ?heureArrivee,
+    if (meteoPrevue.isNotEmpty) 'meteo_prevue': meteoPrevue,
+    'meteo_juste': meteoJuste,
+    if (meteoCommentaire.trim().isNotEmpty)
+      'meteo_commentaire': meteoCommentaire.trim(),
+    if (neige.isNotEmpty) 'neige': [for (final n in neige) n.toJson()],
+    if (avalanches.trim().isNotEmpty) 'avalanches': avalanches.trim(),
+    if (commentaire.trim().isNotEmpty) 'commentaire': commentaire.trim(),
+  };
+}
+
+double _r5(double v) => (v * 1e5).roundToDouble() / 1e5;
+
+String _day(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Identifiant local d'une sortie (16 caractères).
+String newSortieId([Random? random]) {
+  final r = random ?? Random.secure();
+  return List.generate(
+    8,
+    (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
+
+// ------------------------------------------------------------------ Stockage
+
+/// Liste des sorties de l'utilisateur, la plus récente en premier.
+class SortieStore extends ChangeNotifier {
+  SortieStore._();
+  static final instance = SortieStore._();
+
+  final List<Sortie> items = [];
+  bool _loaded = false;
+
+  Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final raw = await readSortiesFile();
+      if (raw != null && raw.isNotEmpty) {
+        final list = jsonDecode(raw) as List;
+        items
+          ..clear()
+          ..addAll([
+            for (final j in list)
+              Sortie.fromJson((j as Map).cast<String, dynamic>()),
+          ]);
+        _sort();
+      }
+    } catch (e) {
+      debugPrint('Mes sorties illisibles : $e');
+    }
+    notifyListeners();
+  }
+
+  void _sort() => items.sort((a, b) => b.date.compareTo(a.date));
+
+  Future<void> save(Sortie s) async {
+    final i = items.indexWhere((x) => x.id == s.id);
+    if (i < 0) {
+      items.add(s);
+    } else {
+      items[i] = s;
+    }
+    _sort();
+    await _write();
+    notifyListeners();
+  }
+
+  Future<void> remove(Sortie s) async {
+    items.removeWhere((x) => x.id == s.id);
+    for (final p in s.photos) {
+      await deleteSortiePhoto(p);
+    }
+    await _write();
+    notifyListeners();
+  }
+
+  Future<void> _write() => writeSortiesFile(
+    jsonEncode([
+      for (final s in items)
+        // Une sortie seulement publiée disparaît d'ici après ses 7 jours.
+        if (s.keep || s.isOnline || !s.infoDone) s.toJson(),
+    ]),
+  );
+
+  /// Sortie la plus récente qui attend encore ses informations (24 h).
+  Sortie? get waitingForInfo => items.where((s) => s.needsInfo).firstOrNull;
+}
+
+// ---------------------------------------------------------- Pré-remplissage
+
+/// Valeurs calculées à partir d'une trace.
+class TrackFacts {
+  TrackFacts({
+    required this.highest,
+    this.highestElevation,
+    this.startElevation,
+    this.ascent,
+    this.orientation,
+    this.start,
+    this.end,
+  });
+
+  /// Point le plus haut (ou le plus éloigné du départ sans altitude).
+  final LatLng highest;
+  final double? highestElevation;
+  final double? startElevation;
+  final int? ascent;
+  final String? orientation;
+  final DateTime? start;
+  final DateTime? end;
+}
+
+/// Calcule ce qui peut l'être à partir de la trace.
+TrackFacts? trackFacts(List<TrackPoint> pts) {
+  if (pts.isEmpty) return null;
+  final smooth = smoothElevations(pts);
+  var hi = -1;
+  for (var i = 0; i < pts.length; i++) {
+    if (smooth[i] != null && (hi < 0 || smooth[i]! > smooth[hi]!)) hi = i;
+  }
+  if (hi < 0) {
+    // Pas d'altitude : le point le plus éloigned du départ.
+    const d = Distance();
+    var best = 0.0;
+    hi = 0;
+    for (var i = 0; i < pts.length; i++) {
+      final m = d(pts.first.position, pts[i].position);
+      if (m > best) {
+        best = m;
+        hi = i;
+      }
+    }
+  }
+  final startEle = smooth.firstWhere((e) => e != null, orElse: () => null);
+  return TrackFacts(
+    highest: pts[hi].position,
+    highestElevation: smooth[hi],
+    startElevation: startEle,
+    ascent: smooth.any((e) => e != null) ? smoothedAscent(smooth) : null,
+    orientation: descentOrientation(pts, smooth, hi),
+    start: pts.first.time.millisecondsSinceEpoch == 0 ? null : pts.first.time,
+    end: pts.last.time.millisecondsSinceEpoch == 0 ? null : pts.last.time,
+  );
+}
+
+/// Altitudes lissées (moyenne glissante sur 5 points) : l'altitude GPS
+/// saute de plusieurs mètres d'un point à l'autre.
+List<double?> smoothElevations(List<TrackPoint> pts, {int half = 2}) => [
+  for (var i = 0; i < pts.length; i++)
+    () {
+      if (pts[i].elevation == null) return null;
+      var sum = 0.0, n = 0;
+      for (var k = max(0, i - half); k <= min(pts.length - 1, i + half); k++) {
+        final e = pts[k].elevation;
+        if (e != null) {
+          sum += e;
+          n++;
+        }
+      }
+      return sum / n;
+    }(),
+];
+
+/// Dénivelé positif avec une hystérésis de 10 m (le bruit restant ne compte pas).
+int smoothedAscent(List<double?> ele, {double threshold = 10}) {
+  double? ref;
+  var up = 0.0;
+  for (final e in ele) {
+    if (e == null) continue;
+    if (ref == null) {
+      ref = e;
+    } else if (e - ref >= threshold) {
+      up += e - ref;
+      ref = e;
+    } else if (ref - e >= threshold) {
+      ref = e;
+    }
+  }
+  return up.round();
+}
+
+/// Orientation de la pente descendue : direction moyenne de la descente,
+/// du sommet jusqu'à 300 m plus bas (ou la moitié du dénivelé descendu).
+String? descentOrientation(List<TrackPoint> pts, List<double?> ele, int top) {
+  final topEle = ele[top];
+  if (topEle == null || top >= pts.length - 1) return null;
+  double? low;
+  for (var i = top + 1; i < pts.length; i++) {
+    final e = ele[i];
+    if (e != null && (low == null || e < low)) low = e;
+  }
+  if (low == null || topEle - low < 50) return null;
+  final target = topEle - min(300.0, (topEle - low) / 2);
+  var j = top + 1;
+  while (j < pts.length - 1 && (ele[j] == null || ele[j]! > target)) {
+    j++;
+  }
+  final b = bearing(pts[top].position, pts[j].position);
+  return sortieOrientations[((b + 22.5) % 360 ~/ 45)];
+}
+
+/// Cap de [a] vers [b], en degrés (0 = nord, 90 = est).
+double bearing(LatLng a, LatLng b) {
+  final p1 = a.latitudeInRad, p2 = b.latitudeInRad;
+  final dl = b.longitudeInRad - a.longitudeInRad;
+  final y = sin(dl) * cos(p2);
+  final x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl);
+  return (atan2(y, x) * 180 / pi + 360) % 360;
+}
+
+/// Heure au format « 08:45 ».
+String hhmm(DateTime t) {
+  final l = t.toLocal();
+  return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+}

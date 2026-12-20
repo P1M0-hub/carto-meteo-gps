@@ -4,11 +4,17 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart' show Position;
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import 'ma_sortie.dart';
+import 'ma_sortie_net.dart' show forecastSummary;
+import 'ma_sortie_ui.dart';
+import 'spot_cloud.dart';
 
 import 'geocoding.dart';
 import 'gpx.dart';
@@ -152,6 +158,21 @@ class _MapScreenState extends State<MapScreen> {
   String? _outingMsg;
   bool _outingLoading = false;
   int _outingReq = 0;
+
+  // Sorties publiées par les utilisateurs de Spot (7 jours).
+  bool _spotOutings = false;
+  List<PublishedSortie> _spotList = const [];
+  String? _spotMsg;
+  bool _spotLoading = false;
+
+  // Ma sortie en cours : partage de position, prévision du départ.
+  LiveShare? _live;
+  String _meteoPrevue = '';
+  bool _wantForecast = false;
+  bool _reminded = false;
+
+  /// Parties des paramètres ouvertes (les autres ne montrent que leur titre).
+  final Set<String> _openSettingsParts = {};
   int _avaDay = 0;
   bool _avaLoading = false;
   String? _avaError;
@@ -179,7 +200,67 @@ class _MapScreenState extends State<MapScreen> {
     _recorder.explain = (kind) async =>
         mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
+    _recorder.onPoint = _onRecordedPoint;
     _loadPrefs();
+    if (!kIsWeb) _loadSorties();
+  }
+
+  /// Réglages et liste de « Ma sortie », puis rappel d'une sortie à compléter.
+  Future<void> _loadSorties() async {
+    await SortieSettings.load();
+    await SortieStore.instance.load();
+    if (mounted) setState(() {});
+    _remindSortie();
+  }
+
+  /// Pendant 24 h, à l'ouverture de Spot, rappelle qu'une sortie attend ses
+  /// informations. L'utilisateur peut aussi abandonner (« Ne plus me rappeler »).
+  Future<void> _remindSortie() async {
+    final s = SortieStore.instance.waitingForInfo;
+    if (s == null || _reminded || !mounted) return;
+    _reminded = true;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => recThemed(
+        AlertDialog(
+          title: const RecTitle('Ma sortie', size: 20),
+          content: Text(
+            'Votre sortie du ${DateFormat('EEEE d MMMM', 'fr_FR').format(s.date)} '
+            'attend ses informations.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'jamais'),
+              child: const Text('Ne plus me rappeler'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Plus tard'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'remplir'),
+              child: const Text('Compléter'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'remplir') {
+      await _openSortieForm(s);
+    } else if (choice == 'jamais') {
+      s.reminderOff = true;
+      await SortieStore.instance.save(s);
+    }
+  }
+
+  /// Chaque point enregistré : prévision du départ, partage en direct.
+  void _onRecordedPoint(List<TrackPoint> pts) {
+    if (_wantForecast && pts.isNotEmpty) {
+      _wantForecast = false;
+      forecastSummary(pts.first.position).then((t) => _meteoPrevue = t ?? '');
+    }
+    _live?.push(pts);
   }
 
   Future<void> _loadPrefs() async {
@@ -226,6 +307,8 @@ class _MapScreenState extends State<MapScreen> {
           (_neige && (p.getBool('webcams') ?? false));
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
+      // Sorties Spot : affichées avec les sorties ski de rando.
+      _spotOutings = _outings;
       _usage = {
         for (final k in p.getKeys())
           if (k.startsWith('use_${_m}_'))
@@ -240,6 +323,7 @@ class _MapScreenState extends State<MapScreen> {
       if (_webcams) _loadWebcams();
       if (_avalanche) _loadAvalanche();
       if (_outings) _loadOutings();
+      if (_spotOutings) _loadSpotOutings();
     });
   }
 
@@ -258,6 +342,8 @@ class _MapScreenState extends State<MapScreen> {
       _webcamMsg = null;
       _outingList = const [];
       _outingMsg = null;
+      _spotList = const [];
+      _spotMsg = null;
     });
     await _loadPrefs();
   }
@@ -810,7 +896,93 @@ class _MapScreenState extends State<MapScreen> {
     });
     _savePrefs();
     if (v) _loadOutings();
+    _setSpotOutings(v);
   }
+
+  Future<void> _loadSpotOutings() async {
+    if (!_spotOutings) return;
+    setState(() => _spotLoading = true);
+    try {
+      final list = await fetchPublishedSorties();
+      if (!mounted || !_spotOutings) return;
+      setState(() {
+        _spotList = list;
+        _spotMsg = list.isEmpty
+            ? 'Aucune sortie publiée ces 7 derniers jours'
+            : '${list.length} sorties publiées en 7 jours · touchez-en une';
+      });
+    } catch (e) {
+      if (mounted) setState(() => _spotMsg = 'Sorties Spot indisponibles : $e');
+    } finally {
+      if (mounted) setState(() => _spotLoading = false);
+    }
+  }
+
+  void _setSpotOutings(bool v) {
+    setState(() {
+      _spotOutings = v;
+      _spotMsg = null;
+      if (!v) _spotList = const [];
+    });
+    _savePrefs();
+    if (v) _loadSpotOutings();
+  }
+
+  void _showSpotOuting(PublishedSortie o) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF141414),
+      builder: (ctx) => recThemed(
+        PublishedSortieSheet(
+          sortie: o,
+          onShowTrack: (pts) {
+            Navigator.of(ctx).pop();
+            setState(() {
+              _follow = false;
+              _shownTrack = [
+                for (final p in pts) TrackPoint(p, DateTime.now()),
+              ];
+            });
+            _map.fitCamera(
+              CameraFit.coordinates(
+                coordinates: pts,
+                padding: const EdgeInsets.all(48),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _spotOutingLayers() => [
+    MarkerLayer(
+      markers: [
+        for (final o in _spotList.reversed)
+          Marker(
+            point: o.position,
+            width: 30,
+            height: 30,
+            child: GestureDetector(
+              onTap: () => _showSpotOuting(o),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: spotYellow, width: 2),
+                  boxShadow: const [
+                    BoxShadow(blurRadius: 3, color: Colors.black38),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: const RecIcon(size: 18),
+              ),
+            ),
+          ),
+      ],
+    ),
+  ];
 
   /// Couleur d'une sortie selon son ancienneté.
   static Color _outingColor(Outing o) {
@@ -841,6 +1013,54 @@ class _MapScreenState extends State<MapScreen> {
         },
       ),
     );
+  }
+
+  /// Trace en cours : ligne rouge bordée de blanc (lisible sur toutes les
+  /// couches), reliée à la position actuelle, et point de départ.
+  List<Widget> _liveTrackLayers(Position? pos) {
+    final pts = [for (final p in _recorder.points) p.position];
+    // Le dernier tronçon suit la position en direct (sauf en pause).
+    if (_recorder.recording && !_recorder.paused && pos != null) {
+      pts.add(LatLng(pos.latitude, pos.longitude));
+    }
+    return [
+      if (pts.length > 1)
+        PolylineLayer(
+          // Pas de simplification : le tracé suit chaque point reçu.
+          simplificationTolerance: 0,
+          polylines: [
+            Polyline(
+              points: pts,
+              color: const Color(0xFFE53935),
+              strokeWidth: 5,
+              borderColor: Colors.white,
+              borderStrokeWidth: 2,
+              strokeCap: StrokeCap.round,
+              strokeJoin: StrokeJoin.round,
+            ),
+          ],
+        ),
+      if (_recorder.points.isNotEmpty)
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: _recorder.points.first.position,
+              width: 16,
+              height: 16,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2E7D32),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 3),
+                  boxShadow: const [
+                    BoxShadow(blurRadius: 3, color: Colors.black38),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+    ];
   }
 
   List<Widget> _outingLayers() => [
@@ -1248,20 +1468,29 @@ class _MapScreenState extends State<MapScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      _drawerButton(
-                        Icon(
-                          _recorder.recording
-                              ? Icons.stop
-                              : Icons.fiber_manual_record,
-                          color: _recorder.recording ? Colors.red : spotYellow,
-                          size: 28,
-                        ),
-                        _recorder.recording ? 'Arrêter' : 'Trace',
-                        () async {
+                      // Ma sortie (REC) : pas dans la version web.
+                      if (!kIsWeb && SortieSettings.enabled.value)
+                        _sortieButton(() async {
                           if (!persistent) Navigator.pop(ctx);
-                          await _toggleRecording();
-                        },
-                      ),
+                          await _onSortieButton();
+                        })
+                      else if (!kIsWeb)
+                        _drawerButton(
+                          Icon(
+                            _recorder.recording
+                                ? Icons.stop
+                                : Icons.fiber_manual_record,
+                            color: _recorder.recording
+                                ? Colors.red
+                                : spotYellow,
+                            size: 28,
+                          ),
+                          _recorder.recording ? 'Arrêter' : 'Trace',
+                          () async {
+                            if (!persistent) Navigator.pop(ctx);
+                            await _toggleRecording();
+                          },
+                        ),
                       _drawerButton(
                         Icon(
                           _follow
@@ -1292,6 +1521,58 @@ class _MapScreenState extends State<MapScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Bouton « Ma sortie » : au repos, REC (clignote) ou Pause, avec la durée.
+  Widget _sortieButton(VoidCallback onTap) {
+    final rec = _recorder.recording;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 28,
+              child: Center(
+                child: RecIcon(
+                  size: 26,
+                  recording: rec,
+                  paused: rec && _recorder.paused,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            if (!rec)
+              const Text(
+                'Ma sortie',
+                style: TextStyle(fontSize: 12, color: Colors.white),
+              )
+            else ...[
+              Text(
+                _recorder.paused ? 'Pause' : 'REC',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _recorder.paused ? Colors.white : recRed,
+                  fontWeight: _recorder.paused ? null : FontWeight.bold,
+                  letterSpacing: _recorder.paused ? null : 1,
+                ),
+              ),
+              Text(
+                fmtDuration(_recorder.activeDuration),
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: Colors.white70,
+                  fontFeatures: [ui.FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -1501,6 +1782,24 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Page noire des paramètres (appui long sur le point jaune). Le point
   /// reste à sa place et referme la page.
+  Widget _settingSwitch(
+    StateSetter setPage,
+    ValueNotifier<bool> n,
+    String title,
+    String subtitle,
+    Widget icon,
+  ) => SwitchListTile(
+    secondary: icon,
+    title: Text(title),
+    subtitle: Text(subtitle),
+    value: n.value,
+    onChanged: (v) async {
+      await SortieSettings.set(n, v);
+      setPage(() {});
+      if (mounted) setState(() {});
+    },
+  );
+
   void _openSettings() {
     Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -1526,6 +1825,32 @@ class _MapScreenState extends State<MapScreen> {
       padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
       child: Text(t.toUpperCase(), style: title),
     );
+    // Parties repliées : seul le titre s'affiche, un appui les ouvre.
+    List<Widget> fold(String t, List<Widget> kids) {
+      final open = _openSettingsParts.contains(t);
+      return [
+        InkWell(
+          onTap: () => setPage(
+            () =>
+                open ? _openSettingsParts.remove(t) : _openSettingsParts.add(t),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
+            child: Row(
+              children: [
+                Expanded(child: Text(t.toUpperCase(), style: title)),
+                Icon(
+                  open ? Icons.expand_less : Icons.expand_more,
+                  color: spotYellow,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (open) ...kids,
+        const Divider(color: Colors.white12, height: 1, indent: 16),
+      ];
+    }
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -1568,195 +1893,274 @@ class _MapScreenState extends State<MapScreen> {
                     },
                   ),
                 ),
-                section('Météo'),
-                ListTile(
-                  leading: const Icon(Icons.auto_awesome),
-                  title: const Text('Choix des modèles'),
-                  subtitle: Text(
-                    '${modelMode.value.label} · ${modelMode.value.detail}',
-                  ),
-                  onTap: () async {
-                    if (await showModelModePicker(ctx)) _loadGrid();
-                    setPage(() {});
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.tune),
-                  title: Text(
-                    modelMode.value == ModelMode.pimo
-                        ? 'Pays par défaut'
-                        : 'Modèle météo par défaut',
-                  ),
-                  subtitle: Text(
-                    '${selectedModel.value.name} · '
-                    '${selectedModel.value.detail}',
-                  ),
-                  onTap: () async {
-                    if (await showModelPicker(ctx)) _loadGrid();
-                    setPage(() {});
-                  },
-                ),
-                if (modelMode.value == ModelMode.pimo)
+                if (!kIsWeb)
                   ListTile(
-                    leading: const Icon(Icons.flag_outlined),
-                    title: const Text('Pays utilisés'),
-                    subtitle: Text(
-                      [
-                        for (final c in modelCountries)
-                          if (enabledCountries.value.contains(c.code)) c.name,
-                      ].join(', '),
+                    leading: const Padding(
+                      padding: EdgeInsets.all(3),
+                      child: RecIcon(size: 20),
                     ),
+                    title: const Text('Mes sorties'),
+                    subtitle: const Text('Tableau, et affichage sur la carte'),
+                    trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
-                      await showCountriesPicker(ctx);
-                      setPage(() {});
-                    },
-                  )
-                else
-                  ListTile(
-                    leading: const Icon(Icons.checklist),
-                    title: Text(
-                      modelMode.value == ModelMode.auto
-                          ? 'Modèles compilés'
-                          : 'Modèles proposés',
-                    ),
-                    subtitle: Text(
-                      '${enabledModelIds.value.length} sur '
-                      '${weatherModels.length}'
-                      '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · dans le bandeau et le météogramme'}',
-                    ),
-                    onTap: () async {
-                      await showEnabledModelsPicker(ctx);
-                      setPage(() {});
+                      Navigator.pop(ctx);
+                      await _openSorties();
                     },
                   ),
-                ValueListenableBuilder<double>(
-                  valueListenable: omCallsToday,
-                  builder: (_, n, _) => ListTile(
-                    leading: const Icon(Icons.data_usage),
-                    title: Text(
-                      'Appels Open-Meteo aujourd\'hui : ${n.round()} '
-                      'sur 10 000',
-                    ),
-                    subtitle: const Text(
-                      'Les données déjà chargées sont gardées et ne sont '
-                      'redemandées qu\'à la sortie d\'un nouveau calcul du modèle.',
-                    ),
-                  ),
-                ),
-                section('Tuto'),
-                ListTile(
-                  leading: const Icon(Icons.play_circle_outline),
-                  title: const Text('Revoir le tuto'),
-                  subtitle: const Text('Toucher l\'écran l\'arrête'),
-                  onTap: () => showTutorial(ctx),
-                ),
-                ValueListenableBuilder<int>(
-                  valueListenable: tutorialAutoPlays,
-                  builder: (_, n, _) => SwitchListTile(
-                    secondary: const Icon(Icons.school_outlined),
-                    title: const Text('Tuto au démarrage'),
-                    subtitle: Text(
-                      tutorialAutoEnabled
-                          ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
-                                'il se désactive'
-                          : 'Désactivé · le réactiver pour '
-                                '$tutorialMaxAutoPlays démarrages',
-                    ),
-                    value: tutorialAutoEnabled,
-                    onChanged: setTutorialAuto,
-                  ),
-                ),
-                section('Traces GPS'),
-                ListTile(
-                  leading: const Icon(Icons.route),
-                  title: const Text('Mes traces'),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await _openTracks();
-                  },
-                ),
-                section('Sources'),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Text(
-                    'Spot fonctionne avec des flux de données libres. '
-                    'Les modèles les plus précis pour l\'arc alpin sont '
-                    'disponibles. La limitation des modèles gratuits est la '
-                    'durée de la prévision.',
-                    style: TextStyle(color: Colors.white70, height: 1.35),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.info_outline),
-                  title: const Text(
-                    'Voir tous les modèles disponibles, leur période et '
-                    'leurs pas',
-                  ),
-                  onTap: () => Navigator.of(ctx).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          Theme(data: _darkTheme(), child: const SourcesPage()),
-                    ),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.copyright),
-                  title: const Text(
-                    'Droits d\'auteur et conditions d\'utilisation',
-                  ),
-                  onTap: () => Navigator.of(ctx).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          Theme(data: _darkTheme(), child: const LegalPage()),
-                    ),
-                  ),
-                ),
-                if (updatesSupported) ...[
-                  section('Mises à jour'),
-                  FutureBuilder<String>(
-                    future: installedVersion(),
-                    builder: (_, snap) => ListTile(
-                      leading: const Icon(Icons.system_update_outlined),
-                      title: const Text('Rechercher une mise à jour'),
-                      subtitle: Text(
-                        snap.hasData
-                            ? 'Version installée : ${snap.data}'
-                            : 'Version installée : …',
+                if (!kIsWeb)
+                  ...fold('Enregistrer ma sortie', [
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.enabled,
+                      'Module « Ma sortie »',
+                      'Désactivé : le bouton enregistre une simple trace',
+                      const Padding(
+                        padding: EdgeInsets.all(3),
+                        child: RecIcon(size: 20),
                       ),
-                      onTap: () => checkForUpdateManually(ctx),
                     ),
-                  ),
-                ],
-                section('Comptes'),
-                ListTile(
-                  leading: const Icon(Icons.videocam_outlined),
-                  title: const Text('Clé webcams (Windy)'),
-                  subtitle: Text(
-                    windyKey.value.isNotEmpty
-                        ? 'Renseignée'
-                        : serverHas('webcams')
-                        ? 'Non nécessaire : fournie par le serveur'
-                        : 'Non renseignée',
-                  ),
-                  onTap: () async {
-                    await showWindyKeyDialog(ctx);
-                    setPage(() {});
-                    if (_webcams) _loadWebcams();
-                  },
-                ),
-                ValueListenableBuilder<bool>(
-                  valueListenable: usageEnabled,
-                  builder: (_, on, _) => SwitchListTile(
-                    secondary: const Icon(Icons.bar_chart_outlined),
-                    title: const Text('Compter mon utilisation'),
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.publishEnabled,
+                      'Partage sur Spot',
+                      'Proposer de publier la sortie 7 jours',
+                      const Icon(Icons.public),
+                    ),
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.liveEnabled,
+                      'Partage en temps réel',
+                      'Proposer d\'envoyer un lien qui suit ma position',
+                      const Icon(Icons.share_location),
+                    ),
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.anonymous,
+                      'Rester anonyme',
+                      'Ne pas publier les participants (par défaut)',
+                      const Icon(Icons.visibility_off_outlined),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: Text(
+                        'Spot diffuse les sorties de façon anonyme et ne garde '
+                        'aucune donnée au-delà de 7 jours : sorties publiées, '
+                        'photos et positions partagées sont effacées du '
+                        'serveur. Les sorties gardées restent sur ce téléphone.',
+                        style: TextStyle(color: Colors.white70, height: 1.35),
+                      ),
+                    ),
+                  ]),
+                ...fold('Cartes', [
+                  ListTile(
+                    leading: const SpotLogo(size: 26, mono: true),
+                    title: const Text('Réglages des cartes'),
                     subtitle: const Text(
-                      'Anonyme : un signal par jour, sans position ni '
-                      'donnée personnelle',
+                      'Cartes proposées, carte des couches, téléchargements',
                     ),
-                    value: on,
-                    onChanged: setUsageEnabled,
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await _openMapSettings();
+                      setPage(() {});
+                    },
                   ),
-                ),
+                ]),
+                ...fold('Météo', [
+                  ListTile(
+                    leading: const Icon(Icons.auto_awesome),
+                    title: const Text('Choix des modèles'),
+                    subtitle: Text(
+                      '${modelMode.value.label} · ${modelMode.value.detail}',
+                    ),
+                    onTap: () async {
+                      if (await showModelModePicker(ctx)) _loadGrid();
+                      setPage(() {});
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.tune),
+                    title: Text(
+                      modelMode.value == ModelMode.pimo
+                          ? 'Pays par défaut'
+                          : 'Modèle météo par défaut',
+                    ),
+                    subtitle: Text(
+                      '${selectedModel.value.name} · '
+                      '${selectedModel.value.detail}',
+                    ),
+                    onTap: () async {
+                      if (await showModelPicker(ctx)) _loadGrid();
+                      setPage(() {});
+                    },
+                  ),
+                  if (modelMode.value == ModelMode.pimo)
+                    ListTile(
+                      leading: const Icon(Icons.flag_outlined),
+                      title: const Text('Pays utilisés'),
+                      subtitle: Text(
+                        [
+                          for (final c in modelCountries)
+                            if (enabledCountries.value.contains(c.code)) c.name,
+                        ].join(', '),
+                      ),
+                      onTap: () async {
+                        await showCountriesPicker(ctx);
+                        setPage(() {});
+                      },
+                    )
+                  else
+                    ListTile(
+                      leading: const Icon(Icons.checklist),
+                      title: Text(
+                        modelMode.value == ModelMode.auto
+                            ? 'Modèles compilés'
+                            : 'Modèles proposés',
+                      ),
+                      subtitle: Text(
+                        '${enabledModelIds.value.length} sur '
+                        '${weatherModels.length}'
+                        '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · dans le bandeau et le météogramme'}',
+                      ),
+                      onTap: () async {
+                        await showEnabledModelsPicker(ctx);
+                        setPage(() {});
+                      },
+                    ),
+                  ValueListenableBuilder<double>(
+                    valueListenable: omCallsToday,
+                    builder: (_, n, _) => ListTile(
+                      leading: const Icon(Icons.data_usage),
+                      title: Text(
+                        'Appels Open-Meteo aujourd\'hui : ${n.round()} '
+                        'sur 10 000',
+                      ),
+                      subtitle: const Text(
+                        'Les données déjà chargées sont gardées et ne sont '
+                        'redemandées qu\'à la sortie d\'un nouveau calcul du modèle.',
+                      ),
+                    ),
+                  ),
+                ]),
+                ...fold('Tuto', [
+                  ListTile(
+                    leading: const Icon(Icons.play_circle_outline),
+                    title: const Text('Revoir le tuto'),
+                    subtitle: const Text('Toucher l\'écran l\'arrête'),
+                    onTap: () => showTutorial(ctx),
+                  ),
+                  ValueListenableBuilder<int>(
+                    valueListenable: tutorialAutoPlays,
+                    builder: (_, n, _) => SwitchListTile(
+                      secondary: const Icon(Icons.school_outlined),
+                      title: const Text('Tuto au démarrage'),
+                      subtitle: Text(
+                        tutorialAutoEnabled
+                            ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
+                                  'il se désactive'
+                            : 'Désactivé · le réactiver pour '
+                                  '$tutorialMaxAutoPlays démarrages',
+                      ),
+                      value: tutorialAutoEnabled,
+                      onChanged: setTutorialAuto,
+                    ),
+                  ),
+                ]),
+                ...fold('Traces GPS', [
+                  ListTile(
+                    leading: const Icon(Icons.route),
+                    title: const Text('Mes traces'),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      await _openTracks();
+                    },
+                  ),
+                ]),
+                ...fold('Sources', [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: Text(
+                      'Spot fonctionne avec des flux de données libres. '
+                      'Les modèles les plus précis pour l\'arc alpin sont '
+                      'disponibles. La limitation des modèles gratuits est la '
+                      'durée de la prévision.',
+                      style: TextStyle(color: Colors.white70, height: 1.35),
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text(
+                      'Voir tous les modèles disponibles, leur période et '
+                      'leurs pas',
+                    ),
+                    onTap: () => Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => Theme(
+                          data: _darkTheme(),
+                          child: const SourcesPage(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.copyright),
+                    title: const Text(
+                      'Droits d\'auteur et conditions d\'utilisation',
+                    ),
+                    onTap: () => Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            Theme(data: _darkTheme(), child: const LegalPage()),
+                      ),
+                    ),
+                  ),
+                ]),
+                if (updatesSupported)
+                  ...fold('Mises à jour', [
+                    FutureBuilder<String>(
+                      future: installedVersion(),
+                      builder: (_, snap) => ListTile(
+                        leading: const Icon(Icons.system_update_outlined),
+                        title: const Text('Rechercher une mise à jour'),
+                        subtitle: Text(
+                          snap.hasData
+                              ? 'Version installée : ${snap.data}'
+                              : 'Version installée : …',
+                        ),
+                        onTap: () => checkForUpdateManually(ctx),
+                      ),
+                    ),
+                  ]),
+                ...fold('Comptes', [
+                  ListTile(
+                    leading: const Icon(Icons.videocam_outlined),
+                    title: const Text('Clé webcams (Windy)'),
+                    subtitle: Text(
+                      windyKey.value.isNotEmpty
+                          ? 'Renseignée'
+                          : serverHas('webcams')
+                          ? 'Non nécessaire : fournie par le serveur'
+                          : 'Non renseignée',
+                    ),
+                    onTap: () async {
+                      await showWindyKeyDialog(ctx);
+                      setPage(() {});
+                      if (_webcams) _loadWebcams();
+                    },
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: usageEnabled,
+                    builder: (_, on, _) => SwitchListTile(
+                      secondary: const Icon(Icons.bar_chart_outlined),
+                      title: const Text('Compter mon utilisation'),
+                      subtitle: const Text(
+                        'Anonyme : un signal par jour, sans position ni '
+                        'donnée personnelle',
+                      ),
+                      value: on,
+                      onChanged: setUsageEnabled,
+                    ),
+                  ),
+                ]),
                 ListTile(
                   leading: const Icon(Icons.home_outlined),
                   title: const Text('Revenir à l\'accueil'),
@@ -1841,6 +2245,179 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
+  // ------------------------------------------------------------- Ma sortie
+
+  /// Bouton « Ma sortie » : menu de départ, ou commandes pendant la sortie.
+  Future<void> _onSortieButton() async {
+    if (_recorder.recording) return _sortieRunningSheet();
+    final r = await showSortieStartSheet(context);
+    if (r == null || !mounted) return;
+    final (choice, share) = r;
+    if (choice == SortieStart.noTrack) {
+      final s = newSortie()..publish = SortieSettings.publishEnabled.value;
+      await _openSortieForm(s);
+      return;
+    }
+    _meteoPrevue = '';
+    _wantForecast = true;
+    await _recorder.start();
+    if (!_recorder.recording) return;
+    setState(() => _follow = true);
+    if (share) await _startLiveShare();
+  }
+
+  Future<void> _startLiveShare() async {
+    try {
+      _live = await LiveShare.create();
+      _live!.push(_recorder.points, force: true);
+      await shareLiveLink(_live!.link);
+    } catch (e) {
+      _live = null;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Partage de position impossible : $e')),
+        );
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Pendant la sortie : pause, fin, partage de position.
+  Future<void> _sortieRunningSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: const Color(0xFF141414),
+      builder: (ctx) => recThemed(
+        SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 4),
+                child: RecTitle('Ma sortie', size: 20),
+              ),
+              ListTile(
+                leading: Icon(
+                  _recorder.paused ? Icons.play_arrow : Icons.pause,
+                  size: 30,
+                ),
+                title: Text(_recorder.paused ? 'Reprendre' : 'Pause'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _recorder.togglePause();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.stop, size: 30, color: recRed),
+                title: const Text('Terminer la sortie'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _endSortie();
+                },
+              ),
+              if (_live != null)
+                ListTile(
+                  leading: const Icon(Icons.share_location, size: 28),
+                  title: const Text('Renvoyer le lien de ma position'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    shareLiveLink(_live!.link);
+                  },
+                )
+              else if (SortieSettings.liveEnabled.value)
+                ListTile(
+                  leading: const Icon(Icons.share_location, size: 28),
+                  title: const Text('Partager ma position'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    if (await explainLiveShare(context)) _startLiveShare();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Fin de la sortie : la trace est gardée, puis garder / publier / remplir.
+  Future<void> _endSortie() async {
+    final started = _recorder.startedAt ?? DateTime.now();
+    final pts = List.of(_recorder.points);
+    final f = await _recorder.stop();
+    final live = _live;
+    _live = null;
+    if (live != null) await live.push(pts, end: true);
+    if (!mounted) return;
+    if (f == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Aucun point enregistré.')));
+      return;
+    }
+    final c = await askEndChoice(context);
+    if (!mounted) return;
+    if (c == null) {
+      // « Ne rien enregistrer » : la trace est effacée.
+      await f.delete();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sortie effacée, rien n\'est gardé.')),
+        );
+      }
+      return;
+    }
+    final s = newSortie(trackFile: f.name, date: started)
+      ..keep = c.keep
+      ..publish = c.publish
+      ..meteoPrevue = _meteoPrevue;
+    await SortieStore.instance.save(s);
+    if (c.fillNow) {
+      await _openSortieForm(s);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Sortie gardée. Spot vous rappellera de la compléter pendant 24 h '
+            '(Paramètres > Mes sorties).',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openSortieForm(Sortie s) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<bool>(builder: (_) => SortieFormScreen(sortie: s)),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// « Mes sorties » : la trace (ou le sommet) choisie s'affiche sur la carte.
+  Future<void> _openSorties() async {
+    final pts = await Navigator.push<List<TrackPoint>>(
+      context,
+      MaterialPageRoute(builder: (_) => const MesSortiesScreen()),
+    );
+    if (pts == null || pts.isEmpty || !mounted) return;
+    setState(() {
+      _shownTrack = pts;
+      _follow = false;
+    });
+    if (pts.length == 1) {
+      _map.move(pts.first.position, 13);
+    } else {
+      _map.fitCamera(
+        CameraFit.coordinates(
+          coordinates: pts.map((p) => p.position).toList(),
+          padding: const EdgeInsets.all(40),
+        ),
+      );
+    }
+  }
+
   Future<void> _openTracks() async {
     final pts = await Navigator.push<List<TrackPoint>>(
       context,
@@ -1908,10 +2485,17 @@ class _MapScreenState extends State<MapScreen> {
         _bandRow(
           title: 'Sorties ski de rando',
           source: 'camptocamp.org, skitour.fr (traces), gipfelbuch.ch…',
-          busy: _outingLoading,
+          busy: _outingLoading || _spotLoading,
           onClose: () => _setOutings(false),
           child: Text(
-            _outingMsg ?? 'Chargement des sorties…',
+            [
+              _outingMsg ?? 'Chargement des sorties…',
+              // Sorties publiées par les utilisateurs de Spot (pastille noire).
+              if (_spotList.isNotEmpty)
+                '${_spotList.length} sorties Spot (pastille noire)'
+              else if (_spotMsg != null && _spotMsg!.contains('indisponibles'))
+                'sorties Spot indisponibles',
+            ].join(' · '),
             style: const TextStyle(fontSize: 12),
           ),
         ),
@@ -2538,19 +3122,8 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                     ],
                   ),
-                if (_recorder.points.length > 1)
-                  PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: _recorder.points
-                            .map((p) => p.position)
-                            .toList(),
-                        color: Colors.red,
-                        strokeWidth: 4,
-                      ),
-                    ],
-                  ),
                 if (_outings) ..._outingLayers(),
+                if (_spotOutings) ..._spotOutingLayers(),
                 if (_webcams)
                   MarkerLayer(
                     markers: [
@@ -2586,6 +3159,9 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                     ],
                   ),
+                // Trace en cours d'enregistrement, au-dessus des couches météo
+                // et des sorties, juste sous la position.
+                if (_recorder.points.isNotEmpty) ..._liveTrackLayers(pos),
                 MarkerLayer(
                   markers: [
                     if (pos != null)
@@ -2764,46 +3340,81 @@ class _MapScreenState extends State<MapScreen> {
                 child: SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.only(top: 52),
-                    child: Center(
-                      child: Card(
-                        color: _recorder.paused
-                            ? Colors.orange.shade100
-                            : Colors.red.shade50,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 2,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${_recorder.paused ? '⏸' : '⏺'}  '
-                                '${(stats.distanceMeters / 1000).toStringAsFixed(2)} km · '
-                                '${_fmtDuration(DateTime.now().difference(_recorder.startedAt!))} · '
-                                '+${stats.ascent.round()} m',
-                              ),
-                              _bandIcon(
-                                _recorder.paused
-                                    ? Icons.play_arrow
-                                    : Icons.pause,
-                                _recorder.paused ? 'Reprendre' : 'Pause',
-                                _recorder.togglePause,
-                              ),
-                              _bandIcon(
-                                Icons.stop,
-                                'Arrêter',
-                                _toggleRecording,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: Center(child: _recPill(stats)),
                   ),
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Pastille noire en haut de la carte pendant l'enregistrement : REC
+  /// (ou Pause), durée, distance, dénivelé. Un appui ouvre les commandes.
+  Widget _recPill(TrackStats stats) {
+    final sortie = !kIsWeb && SortieSettings.enabled.value;
+    final paused = _recorder.paused;
+    return Material(
+      color: Colors.black.withValues(alpha: 0.85),
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: sortie ? _sortieRunningSheet : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RecIcon(size: 16, recording: true, paused: paused),
+              const SizedBox(width: 8),
+              Text(
+                paused ? 'Pause' : 'REC',
+                style: TextStyle(
+                  color: paused ? Colors.white : recRed,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${fmtDuration(_recorder.activeDuration)} · '
+                '${(stats.distanceMeters / 1000).toStringAsFixed(1).replaceAll('.', ',')} km · '
+                '+${stats.ascent.round()} m',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontFeatures: [ui.FontFeature.tabularFigures()],
+                ),
+              ),
+              if (_live != null)
+                const Padding(
+                  padding: EdgeInsets.only(left: 6),
+                  child: Icon(
+                    Icons.share_location,
+                    size: 16,
+                    color: spotYellow,
+                  ),
+                ),
+              IconTheme(
+                data: const IconThemeData(color: Colors.white),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _bandIcon(
+                      paused ? Icons.play_arrow : Icons.pause,
+                      paused ? 'Reprendre' : 'Pause',
+                      _recorder.togglePause,
+                    ),
+                    _bandIcon(
+                      Icons.stop,
+                      'Terminer',
+                      sortie ? _endSortie : _toggleRecording,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
