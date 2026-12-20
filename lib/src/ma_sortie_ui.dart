@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'gpx.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_net.dart';
+import 'ma_sortie_pick.dart';
 import 'ma_sortie_store.dart';
 import 'spot_brand.dart';
 import 'spot_cloud.dart';
@@ -292,6 +293,120 @@ Future<void> shareLiveLink(String link) => SharePlus.instance.share(
   ),
 );
 
+// --------------------------------------------------- Affichage de la trace
+
+/// Réglages d'affichage de la trace : couleur, épaisseur, départ et
+/// arrivée ; avec une trace sur la carte, aussi « Centrer » et « Masquer ».
+Future<void> showTraceStyleSheet(
+  BuildContext context, {
+  VoidCallback? onCenter,
+  VoidCallback? onHide,
+}) {
+  void changed() => TraceStyle.save();
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: const Color(0xFF141414),
+    builder: (ctx) => recThemed(
+      StatefulBuilder(
+        builder: (ctx, set) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const RecTitle('Affichage de la trace', size: 20),
+                const SizedBox(height: 16),
+                const Text('Couleur'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  children: [
+                    for (final c in TraceStyle.colors)
+                      GestureDetector(
+                        onTap: () => set(() {
+                          TraceStyle.color.value = c;
+                          changed();
+                        }),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: Color(c),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: TraceStyle.color.value == c
+                                  ? Colors.white
+                                  : Colors.white24,
+                              width: TraceStyle.color.value == c ? 3 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text('Épaisseur'),
+                const SizedBox(height: 8),
+                SegmentedButton<double>(
+                  segments: const [
+                    ButtonSegment(value: 2.5, label: Text('Fine')),
+                    ButtonSegment(value: 4.0, label: Text('Normale')),
+                    ButtonSegment(value: 7.0, label: Text('Épaisse')),
+                  ],
+                  selected: {
+                    TraceStyle.widths.contains(TraceStyle.width.value)
+                        ? TraceStyle.width.value
+                        : 4.0,
+                  },
+                  onSelectionChanged: (v) => set(() {
+                    TraceStyle.width.value = v.first;
+                    changed();
+                  }),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: TraceStyle.ends.value,
+                  title: const Text('Montrer le départ et l\'arrivée'),
+                  subtitle: const Text(
+                    'Point vert au départ, rouge à l\'arrivée',
+                  ),
+                  onChanged: (v) => set(() {
+                    TraceStyle.ends.value = v;
+                    changed();
+                  }),
+                ),
+                if (onCenter != null || onHide != null) const Divider(),
+                if (onCenter != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.center_focus_strong),
+                    title: const Text('Centrer la carte sur la trace'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      onCenter();
+                    },
+                  ),
+                if (onHide != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.visibility_off_outlined),
+                    title: const Text('Masquer la trace'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      onHide();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 // ------------------------------------------------------------- Fin de sortie
 
 /// Fin de l'enregistrement : garder, publier, remplir maintenant ou plus tard.
@@ -550,6 +665,37 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     s.sommet = m.position;
   }
 
+  /// Le lieu pointé sur la carte remplit le sommet, son altitude et le
+  /// massif ; les autres sommets proches restent proposés.
+  Future<void> _pickOnMap() async {
+    final p = await Navigator.push<LatLng>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PickPlaceScreen(initial: s.sommet ?? pickPlaceCenter),
+      ),
+    );
+    if (p == null || !mounted) return;
+    setState(() {
+      s.sommet = p;
+      _prefillMsg = 'Recherche du sommet…';
+    });
+    try {
+      final list = await nearbySummits(p);
+      if (!mounted) return;
+      setState(() {
+        _nearby = list.take(5).toList();
+        if (list.isNotEmpty) _applySummit(list.first);
+        _prefillMsg = list.isEmpty
+            ? 'Aucun sommet connu ici : lieu gardé, nom à écrire'
+            : null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _prefillMsg = 'Sommet non trouvé (pas de réseau ?)');
+      }
+    }
+  }
+
   Future<void> _searchSummit() async {
     final q = TextEditingController(text: _nom.text);
     final m = await showDialog<Summit>(
@@ -753,10 +899,20 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
               field(
                 _nom,
                 'Nom de la sortie (souvent le sommet)',
-                trailing: IconButton(
-                  tooltip: 'Chercher un sommet',
-                  icon: const Icon(Icons.search),
-                  onPressed: _searchSummit,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Pointer le lieu sur la carte',
+                      icon: const Icon(Icons.add_location_alt_outlined),
+                      onPressed: _pickOnMap,
+                    ),
+                    IconButton(
+                      tooltip: 'Chercher un sommet',
+                      icon: const Icon(Icons.search),
+                      onPressed: _searchSummit,
+                    ),
+                  ],
                 ),
               ),
               if (_prefillMsg != null)
@@ -1300,7 +1456,16 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
     final fmt = DateFormat('d MMM y', 'fr_FR');
     return recThemed(
       Scaffold(
-        appBar: AppBar(title: const RecTitle('Mes sorties')),
+        appBar: AppBar(
+          title: const RecTitle('Mes sorties'),
+          actions: [
+            IconButton(
+              tooltip: 'Affichage de la trace',
+              icon: const Icon(Icons.palette_outlined),
+              onPressed: () => showTraceStyleSheet(context),
+            ),
+          ],
+        ),
         body: ListenableBuilder(
           listenable: store,
           builder: (_, _) {

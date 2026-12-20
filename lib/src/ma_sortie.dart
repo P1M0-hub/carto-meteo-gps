@@ -42,6 +42,7 @@ class SortieSettings {
     publishEnabled.value = p.getBool(_kPublish) ?? true;
     liveEnabled.value = p.getBool(_kLive) ?? true;
     anonymous.value = p.getBool(_kAnon) ?? false;
+    await TraceStyle.load();
   }
 
   static Future<void> set(ValueNotifier<bool> n, bool v) async {
@@ -55,6 +56,40 @@ class SortieSettings {
         : _kAnon;
     final p = await SharedPreferences.getInstance();
     await p.setBool(key, v);
+  }
+}
+
+/// Affichage de la trace montrée sur la carte (couleur, épaisseur, départ
+/// et arrivée). Gardé dans les préférences.
+class TraceStyle {
+  static final color = ValueNotifier<int>(0xFF1E88E5);
+  static final width = ValueNotifier<double>(4);
+  static final ends = ValueNotifier<bool>(true);
+
+  /// Couleurs proposées : bleu, rouge, orange, violet, noir.
+  static const colors = [
+    0xFF1E88E5,
+    0xFFE53935,
+    0xFFFB8C00,
+    0xFF8E24AA,
+    0xFF212121,
+  ];
+
+  /// Épaisseurs proposées : fine, normale, épaisse.
+  static const widths = [2.5, 4.0, 7.0];
+
+  static Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    color.value = p.getInt('traceColor') ?? colors.first;
+    width.value = p.getDouble('traceWidth') ?? 4;
+    ends.value = p.getBool('traceEnds') ?? true;
+  }
+
+  static Future<void> save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt('traceColor', color.value);
+    await p.setDouble('traceWidth', width.value);
+    await p.setBool('traceEnds', ends.value);
   }
 }
 
