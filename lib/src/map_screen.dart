@@ -39,7 +39,6 @@ import 'sources_page.dart';
 import 'spot_brand.dart';
 import 'spot_server.dart';
 import 'tracking.dart';
-import 'tracks_screen.dart';
 import 'tutorial.dart';
 import 'updates.dart';
 import 'usage_ping.dart';
@@ -1296,18 +1295,19 @@ class _MapScreenState extends State<MapScreen> {
       : _fluxIdsAll;
 
   List<String> get _fluxIdsAll => _neige
+      // Mode neige : pentes, sorties, webcams, avalanches d'abord ;
+      // pas de température (demande de François).
       ? const [
           'slopes',
+          'outings',
+          'webcams',
+          'avalanche',
           'wind',
-          'temperature',
           'cloudCover',
           'precipitation',
           'sunshine',
-          'avalanche',
           'snowDepth',
           'freshSnow',
-          'outings',
-          'webcams',
         ]
       : const [
           'temperature',
@@ -1905,20 +1905,28 @@ class _MapScreenState extends State<MapScreen> {
                     },
                   ),
                 ),
-                if (!kIsWeb)
-                  ListTile(
-                    leading: const Padding(
-                      padding: EdgeInsets.all(3),
-                      child: RecIcon(size: 20),
-                    ),
-                    title: const Text('Mes sorties'),
-                    subtitle: const Text('Tableau, et affichage sur la carte'),
-                    trailing: const Icon(Icons.chevron_right),
+                // « Mes sorties » : titre jaune comme les autres parties,
+                // un appui ouvre le tableau.
+                if (!kIsWeb) ...[
+                  const SizedBox(height: 4),
+                  const Divider(color: Colors.white12, height: 1, indent: 16),
+                  InkWell(
                     onTap: () async {
                       Navigator.pop(ctx);
                       await _openSorties();
                     },
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text('MES SORTIES', style: title)),
+                          const Icon(Icons.chevron_right, color: spotYellow),
+                        ],
+                      ),
+                    ),
                   ),
+                  const Divider(color: Colors.white12, height: 1, indent: 16),
+                ],
                 if (!kIsWeb)
                   ...fold('Enregistrer ma sortie', [
                     _settingSwitch(
@@ -2077,16 +2085,6 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
-                ...fold('Traces GPS', [
-                  ListTile(
-                    leading: const Icon(Icons.route),
-                    title: const Text('Mes traces'),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      await _openTracks();
-                    },
-                  ),
-                ]),
                 ...fold('Sources', [
                   const Padding(
                     padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -2143,22 +2141,6 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ]),
                 ...fold('Comptes', [
-                  ListTile(
-                    leading: const Icon(Icons.videocam_outlined),
-                    title: const Text('Clé webcams (Windy)'),
-                    subtitle: Text(
-                      windyKey.value.isNotEmpty
-                          ? 'Renseignée'
-                          : serverHas('webcams')
-                          ? 'Non nécessaire : fournie par le serveur'
-                          : 'Non renseignée',
-                    ),
-                    onTap: () async {
-                      await showWindyKeyDialog(ctx);
-                      setPage(() {});
-                      if (_webcams) _loadWebcams();
-                    },
-                  ),
                   ValueListenableBuilder<bool>(
                     valueListenable: usageEnabled,
                     builder: (_, on, _) => SwitchListTile(
@@ -2577,24 +2559,6 @@ class _MapScreenState extends State<MapScreen> {
       onHide: () => setState(() => _shownTrack = null),
     );
     if (mounted) setState(() {});
-  }
-
-  Future<void> _openTracks() async {
-    final pts = await Navigator.push<List<TrackPoint>>(
-      context,
-      MaterialPageRoute(builder: (_) => const TracksScreen()),
-    );
-    if (pts == null || pts.isEmpty) return;
-    setState(() {
-      _shownTrack = pts;
-      _follow = false;
-    });
-    _map.fitCamera(
-      CameraFit.coordinates(
-        coordinates: pts.map((p) => p.position).toList(),
-        padding: const EdgeInsets.all(40),
-      ),
-    );
   }
 
   // ---------------------------------------------------------------- Bandeau

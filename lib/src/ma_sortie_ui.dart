@@ -1619,8 +1619,8 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
             AlertDialog(
               title: const Text('Supprimer cette sortie ?'),
               content: Text(
-                'La fiche et ses photos sont effacées de ce téléphone. '
-                '${s.hasTrack ? 'La trace reste dans « Mes traces ». ' : ''}'
+                'La fiche, ses photos${s.hasTrack ? ' et sa trace' : ''} '
+                'sont effacées de ce téléphone. '
                 '${s.isOnline ? 'La publication sur Spot est retirée aussi.' : ''}',
               ),
               actions: [
@@ -1641,6 +1641,12 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
           try {
             await unpublishSortie(s);
           } catch (_) {}
+        }
+        // « Mes traces » n'existe plus : la trace part avec la sortie.
+        if (s.trackFile != null) {
+          for (final t in await listTracks()) {
+            if (t.name == s.trackFile) await t.delete();
+          }
         }
         await store.remove(s);
     }
