@@ -154,13 +154,18 @@ let center = (() => {
 // un modèle seul est complété par Open-Meteo auto ; une chaîne (Pimotatique,
 // Automatique) finit déjà par un modèle qui couvre tout (ECMWF)
 const MODELS = !START?.models?.length ? null : START.models.length > 1 ? START.models : [...new Set([...START.models, 'best_match'])];
-function mergeModels(r) {
+// Profil vertical (nuages, température par altitude) : certains modèles ne
+// donnent pas les niveaux de pression (ICON-CH1, ICON-CH2 et ECMWF IFS 9 km,
+// soit toute la chaîne Pimotatique Suisse). Open-Meteo auto complète donc
+// toujours la chaîne pour cette requête.
+const PROF_MODELS = MODELS && [...new Set([...MODELS, 'best_match'])];
+function mergeModels(r, models = MODELS) {
   const src = r.hourly, out = {time: src.time}, n = src.time.length;
-  const byLen = [...MODELS].sort((a, b) => b.length - a.length), vars = new Set();
+  const byLen = [...models].sort((a, b) => b.length - a.length), vars = new Set();
   for (const k of Object.keys(src)) { if (k === 'time') continue; const m = byLen.find(m => k.endsWith('_' + m)); vars.add(m ? k.slice(0, -m.length - 1) : k); }
   for (const v of vars) {
     if (src[v]) { out[v] = src[v]; continue; }
-    const cols = MODELS.map(m => src[v + '_' + m]).filter(Boolean);
+    const cols = models.map(m => src[v + '_' + m]).filter(Boolean);
     out[v] = Array.from({length: n}, (_, i) => { for (const c of cols) if (c[i] != null) return c[i]; return null; });
   }
   return {...r, hourly: out};
@@ -412,12 +417,12 @@ async function load() {
   const lv = 'cape,' + LEVELS.flatMap(p => [`cloud_cover_${p}hPa`,`geopotential_height_${p}hPa`,`temperature_${p}hPa`]).join(',');
   try {
     const get = u => fetch(u).then(r => r.ok ? r.json() : r.json().then(j => { throw new Error(j.reason || r.status); }));
-    const md = MODELS ? '&models=' + MODELS.join(',') : '';
+    const md = MODELS ? '&models=' + MODELS.join(',') : '', mp = PROF_MODELS ? '&models=' + PROF_MODELS.join(',') : '';
     let [grid, prof] = await Promise.all([
       get(`${base}${md}&latitude=${pts.map(p => p[0].toFixed(5))}&longitude=${pts.map(p => p[1].toFixed(5))}&hourly=${surf}`),
-      get(`${base}${md}&latitude=${center.lat.toFixed(5)}&longitude=${center.lon.toFixed(5)}&hourly=${lv}`)
+      get(`${base}${mp}&latitude=${center.lat.toFixed(5)}&longitude=${center.lon.toFixed(5)}&hourly=${lv}`)
     ]);
-    if (MODELS) { grid = [].concat(grid).map(mergeModels); prof = mergeModels(prof); }
+    if (MODELS) { grid = [].concat(grid).map(r => mergeModels(r)); prof = mergeModels(prof, PROF_MODELS); }
     D = {grid, prof, times: prof.hourly.time, off: prof.utc_offset_seconds, elev: prof.elevation};
     const now = new Date(Date.now() + D.off*1000).toISOString().slice(0,13);
     h = Math.max(0, D.times.findIndex(t => t.slice(0,13) === now));
@@ -532,7 +537,8 @@ function fallingPrecip(base) {
 // profil vertical au centre : altitude -> température, recalé sur la température à 2 m
 function profile() {
   const H = D.prof.hourly, pts = LEVELS.map(p => [H[`geopotential_height_${p}hPa`][h], H[`temperature_${p}hPa`][h], H[`cloud_cover_${p}hPa`][h], p]).filter(p => p[0] != null && p[1] != null);
-  const at = z => {
+  // sans niveaux de pression : pas de nuages, température à -6,5 °C/km
+  const at = pts.length < 2 ? z => -0.0065*z : z => {
     if (z <= pts[0][0]) return pts[0][1] + (pts[1][1]-pts[0][1])/(pts[1][0]-pts[0][0])*(z-pts[0][0]);
     for (let i = 1; i < pts.length; i++) if (z <= pts[i][0]) { const f = (z-pts[i-1][0])/(pts[i][0]-pts[i-1][0]); return pts[i-1][1] + (pts[i][1]-pts[i-1][1])*f; }
     return pts[pts.length-1][1];
