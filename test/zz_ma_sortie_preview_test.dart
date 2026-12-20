@@ -224,6 +224,8 @@ void main() {
       'orientation': 'N',
       'heure_depart': '08:30',
       'heure_arrivee': '13:10',
+      'meteo_prevue': 'Averses de neige, -2 / 0 °C, vent 12 km/h, neige 10 cm',
+      'meteo_juste': true,
       'avalanches': 'Rien vu',
       'commentaire': 'Belle poudre en haut.',
     });

@@ -519,6 +519,7 @@ class _WeatherPageState extends State<WeatherPage> {
     final n = w.now!;
     final big = t.titleLarge?.copyWith(fontWeight: FontWeight.bold);
     final snowCm = n.snowDepth.isNaN ? null : (n.snowDepth * 100).round();
+    final fresh3d = w.freshSnow3d.isNaN ? null : w.freshSnow3d.round();
     final segs = w.segments;
     final hm = DateFormat('EEE d à HH', 'fr_FR');
     return Column(
@@ -536,7 +537,21 @@ class _WeatherPageState extends State<WeatherPage> {
             _tile(
               context,
               'Neige au sol',
-              Text(snowCm == null ? '—' : '$snowCm cm', style: big),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(snowCm == null ? '—' : '$snowCm cm', style: big),
+                  // Même présentation que la neige au sol.
+                  if (fresh3d != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Neige fraîche sur 3 j',
+                      style: t.labelSmall?.copyWith(color: Colors.white60),
+                    ),
+                    Text('$fresh3d cm', style: big),
+                  ],
+                ],
+              ),
             ),
             const SizedBox(width: 8),
             _tile(

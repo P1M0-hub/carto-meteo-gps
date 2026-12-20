@@ -83,6 +83,118 @@ class RecTitle extends StatelessWidget {
   );
 }
 
+// ---------------------------------------------------------- Météo du jour
+
+/// Météo du jour d'une sortie, à partir du résumé gardé au départ
+/// (« Éclaircies, -6 / 2 °C, vent 25 km/h, neige 10 cm ») : pictogramme,
+/// températures, vent, neige ou pluie, et « Spot avait raison ».
+class MeteoDuJour extends StatelessWidget {
+  const MeteoDuJour(this.summary, {super.key, this.juste = false});
+  final String summary;
+  final bool juste;
+
+  static (IconData, Color) picto(String word) => switch (word) {
+    'Grand beau' => (Icons.wb_sunny, const Color(0xFFFFC107)),
+    'Éclaircies' => (Icons.wb_cloudy, const Color(0xFFFFD54F)),
+    'Couvert' => (Icons.cloud, const Color(0xFFB0BEC5)),
+    'Brouillard' => (Icons.foggy, const Color(0xFFB0BEC5)),
+    'Bruine' ||
+    'Pluie' ||
+    'Averses' => (Icons.water_drop, const Color(0xFF64B5F6)),
+    'Neige' || 'Averses de neige' => (Icons.ac_unit, const Color(0xFF81D4FA)),
+    'Orages' => (Icons.thunderstorm, const Color(0xFFFFB74D)),
+    _ => (Icons.cloud_queue, const Color(0xFFB0BEC5)),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = summary.split(', ');
+    final word = parts.first;
+    final (icon, color) = picto(word);
+    String? find(bool Function(String) t) => parts.skip(1).where(t).firstOrNull;
+    final temp = find((p) => p.contains('°C'));
+    final vent = find((p) => p.startsWith('vent'));
+    final neige = find((p) => p.startsWith('neige'));
+    final pluie = find((p) => p.startsWith('pluie'));
+    Widget fact(IconData i, String t) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(i, size: 18, color: Colors.white70),
+        const SizedBox(width: 4),
+        Text(t),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1E1E),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: juste ? const Color(0xFF43A047) : Colors.white24,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 40, color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Météo du jour, prévue par Spot',
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                    Text(
+                      word,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              if (temp != null) fact(Icons.thermostat, temp),
+              if (vent != null) fact(Icons.air, vent.replaceFirst('vent ', '')),
+              if (neige != null)
+                fact(Icons.ac_unit, neige.replaceFirst('neige ', '')),
+              if (pluie != null)
+                fact(Icons.water_drop, pluie.replaceFirst('pluie ', '')),
+            ],
+          ),
+          if (juste) ...[
+            const SizedBox(height: 8),
+            const Row(
+              children: [
+                Icon(Icons.check_circle, size: 18, color: Color(0xFF66BB6A)),
+                SizedBox(width: 6),
+                Text(
+                  'Spot avait raison',
+                  style: TextStyle(
+                    color: Color(0xFF66BB6A),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 // ------------------------------------------------------------- Bouton REC
 
 /// Icône du bouton « Ma sortie » : rond rouge dans un cercle blanc, avec
@@ -309,6 +421,9 @@ Future<void> shareLiveLink(String link) => SharePlus.instance.share(
 );
 
 // --------------------------------------------------- Affichage de la trace
+
+/// Sorties de « Mes sorties » affichées sur la carte (par identifiant).
+final shownSorties = ValueNotifier<Map<String, List<TrackPoint>>>({});
 
 /// Réglages d'affichage de la trace : couleur, épaisseur, départ et
 /// arrivée ; avec une trace sur la carte, aussi « Centrer » et « Masquer ».
@@ -591,6 +706,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
   final _commentaire = TextEditingController();
   List<Summit> _nearby = const [];
   String? _prefillMsg;
+  String? _meteoMsg;
   bool _busy = false;
 
   @override
@@ -608,7 +724,11 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     _meteoCom.text = s.meteoCommentaire;
     _avalanches.text = s.avalanches;
     _commentaire.text = s.commentaire;
-    if (!s.infoDone && s.hasTrack) _prefill();
+    if (!s.infoDone && s.hasTrack) {
+      _prefill();
+    } else {
+      _fetchDayWeather();
+    }
   }
 
   @override
@@ -671,6 +791,23 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
         });
       }
     }
+    _fetchDayWeather();
+  }
+
+  /// Sortie sans météo gardée (entrée après coup) : la météo du jour de la
+  /// sortie, au sommet.
+  Future<void> _fetchDayWeather() async {
+    final p = s.sommet;
+    if (s.meteoPrevue.isNotEmpty || p == null) return;
+    setState(() => _meteoMsg = 'Recherche de la météo du jour…');
+    final t = await forecastSummary(p, day: s.date);
+    if (!mounted) return;
+    setState(() {
+      if (t != null && s.meteoPrevue.isEmpty) s.meteoPrevue = t;
+      _meteoMsg = t == null
+          ? 'Météo du jour introuvable (pas de réseau ?)'
+          : null;
+    });
   }
 
   void _applySummit(Summit m) {
@@ -737,6 +874,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
           ? 'Aucun sommet connu ici : lieu gardé, nom à écrire'
           : null;
     });
+    _fetchDayWeather();
   }
 
   Future<void> _searchSummit() async {
@@ -1059,10 +1197,9 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
               ),
               title('Météo'),
               if (s.meteoPrevue.isNotEmpty)
-                Text(
-                  'Prévu par Spot au départ : ${s.meteoPrevue}',
-                  style: const TextStyle(color: Colors.white70),
-                ),
+                MeteoDuJour(s.meteoPrevue, juste: s.meteoJuste)
+              else if (_meteoMsg != null)
+                Text(_meteoMsg!, style: const TextStyle(color: Colors.white60)),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: s.meteoJuste,
@@ -1428,6 +1565,9 @@ class MesSortiesScreen extends StatefulWidget {
 class _MesSortiesScreenState extends State<MesSortiesScreen> {
   final store = SortieStore.instance;
 
+  /// Sorties cochées (actions groupées en haut du tableau).
+  final _sel = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -1443,10 +1583,117 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
       );
       return;
     }
-    Navigator.pop(
-      context,
-      pts.isNotEmpty ? pts : [TrackPoint(s.sommet!, s.date)],
-    );
+    final shown = pts.isNotEmpty ? pts : [TrackPoint(s.sommet!, s.date)];
+    shownSorties.value = {...shownSorties.value, s.id: shown};
+    Navigator.pop(context, shown);
+  }
+
+  /// Supprime une sortie : fiche, photos, trace, et publication.
+  Future<void> _deleteOne(Sortie s) async {
+    if (s.isOnline) {
+      try {
+        await unpublishSortie(s);
+      } catch (_) {}
+    }
+    // « Mes traces » n'existe plus : la trace part avec la sortie.
+    if (s.trackFile != null) {
+      for (final t in await listTracks()) {
+        if (t.name == s.trackFile) await t.delete();
+      }
+    }
+    shownSorties.value = {...shownSorties.value}..remove(s.id);
+    await store.remove(s);
+  }
+
+  void _snack(String m) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    }
+  }
+
+  /// Actions sur les sorties cochées.
+  Future<void> _bulk(String a) async {
+    final list = [
+      for (final s in store.items)
+        if (_sel.contains(s.id)) s,
+    ];
+    if (list.isEmpty) return;
+    switch (a) {
+      case 'afficher':
+        final all = <TrackPoint>[];
+        final add = <String, List<TrackPoint>>{};
+        for (final s in list) {
+          final pts = await sortieTrack(s);
+          final shown = pts.isNotEmpty
+              ? pts
+              : s.sommet != null
+              ? [TrackPoint(s.sommet!, s.date)]
+              : const <TrackPoint>[];
+          if (shown.isEmpty) continue;
+          add[s.id] = shown;
+          all.addAll(shown);
+        }
+        if (!mounted) return;
+        if (add.isEmpty) return _snack('Ni trace ni sommet à montrer.');
+        shownSorties.value = {...shownSorties.value, ...add};
+        Navigator.pop(context, all);
+        return;
+      case 'masquer':
+        shownSorties.value = {
+          for (final e in shownSorties.value.entries)
+            if (!_sel.contains(e.key)) e.key: e.value,
+        };
+        _snack('${list.length} sortie(s) retirée(s) de la carte.');
+      case 'publier':
+        var n = 0;
+        for (final s in list.where((s) => !s.isOnline)) {
+          s.publish = true;
+          await publishWithFeedback(context, s);
+          if (s.isOnline) n++;
+          if (!mounted) return;
+        }
+        _snack('$n sortie(s) publiée(s) sur Spot pour 7 jours.');
+      case 'retirer':
+        var n = 0;
+        for (final s in list.where((s) => s.isOnline)) {
+          try {
+            await unpublishSortie(s);
+            s.publish = false;
+            await store.save(s);
+            n++;
+          } catch (_) {}
+        }
+        _snack('$n sortie(s) retirée(s) de Spot.');
+      case 'supprimer':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => recThemed(
+            AlertDialog(
+              title: Text('Supprimer ${list.length} sortie(s) ?'),
+              content: const Text(
+                'Les fiches, photos et traces sont effacées de ce téléphone, '
+                'et les publications sur Spot sont retirées.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Annuler'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Supprimer'),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (ok != true) return;
+        for (final s in list) {
+          await _deleteOne(s);
+        }
+    }
+    _sel.clear();
+    if (mounted) setState(() {});
   }
 
   Future<void> _edit(Sortie s) async {
@@ -1485,8 +1732,8 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
             AlertDialog(
               title: const Text('Supprimer cette sortie ?'),
               content: Text(
-                'La fiche et ses photos sont effacées de ce téléphone. '
-                '${s.hasTrack ? 'La trace reste dans « Mes traces ». ' : ''}'
+                'La fiche, ses photos${s.hasTrack ? ' et sa trace' : ''} '
+                'sont effacées de ce téléphone. '
                 '${s.isOnline ? 'La publication sur Spot est retirée aussi.' : ''}',
               ),
               actions: [
@@ -1503,12 +1750,9 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
           ),
         );
         if (ok != true) return;
-        if (s.isOnline) {
-          try {
-            await unpublishSortie(s);
-          } catch (_) {}
-        }
-        await store.remove(s);
+        await _deleteOne(s);
+      case 'modifier':
+        await _edit(s);
     }
     if (mounted) setState(() {});
   }
@@ -1520,6 +1764,50 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
       Scaffold(
         appBar: AppBar(
           title: const RecTitle('Mes sorties'),
+          // Sorties cochées : les actions groupées.
+          bottom: _sel.isEmpty
+              ? null
+              : PreferredSize(
+                  preferredSize: const Size.fromHeight(52),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          '${_sel.length} cochée(s)',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        const SizedBox(width: 10),
+                        for (final (a, label, icon) in const [
+                          ('afficher', 'Afficher sur la carte', Icons.map),
+                          (
+                            'masquer',
+                            'Ne pas afficher',
+                            Icons.visibility_off_outlined,
+                          ),
+                          ('publier', 'Publier sur Spot', Icons.public),
+                          (
+                            'retirer',
+                            'Ne plus publier',
+                            Icons.public_off_outlined,
+                          ),
+                          ('supprimer', 'Supprimer', Icons.delete_outline),
+                        ])
+                          if (a != 'publier' ||
+                              SortieSettings.publishEnabled.value)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                avatar: Icon(icon, size: 18),
+                                label: Text(label),
+                                onPressed: () => _bulk(a),
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
+                ),
           actions: [
             IconButton(
               tooltip: 'Affichage de la trace',
@@ -1546,22 +1834,64 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
               scrollDirection: Axis.horizontal,
               child: SingleChildScrollView(
                 child: DataTable(
-                  showCheckboxColumn: false,
+                  showCheckboxColumn: true,
                   columnSpacing: 18,
                   columns: const [
+                    // Menu ⋮ en premier : visible sans faire défiler.
+                    DataColumn(label: Text('')),
                     DataColumn(label: Text('Date')),
                     DataColumn(label: Text('Sortie')),
                     DataColumn(label: Text('Alt.'), numeric: true),
                     DataColumn(label: Text('D+'), numeric: true),
                     DataColumn(label: Text('Or.')),
                     DataColumn(label: Text('Cot.')),
-                    DataColumn(label: Text('')),
                   ],
                   rows: [
                     for (final s in store.items)
                       DataRow(
-                        onSelectChanged: (_) => _edit(s),
+                        selected: _sel.contains(s.id),
+                        onSelectChanged: (v) => setState(
+                          () => v == true ? _sel.add(s.id) : _sel.remove(s.id),
+                        ),
                         cells: [
+                          DataCell(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PopupMenuButton<String>(
+                                  onSelected: (a) => _menu(s, a),
+                                  itemBuilder: (_) => [
+                                    const PopupMenuItem(
+                                      value: 'modifier',
+                                      child: Text('Compléter la fiche'),
+                                    ),
+                                    if (!s.isOnline &&
+                                        SortieSettings.publishEnabled.value)
+                                      const PopupMenuItem(
+                                        value: 'publier',
+                                        child: Text(
+                                          'Publier sur Spot (7 jours)',
+                                        ),
+                                      ),
+                                    if (s.isOnline)
+                                      const PopupMenuItem(
+                                        value: 'retirer',
+                                        child: Text('Retirer de Spot'),
+                                      ),
+                                    const PopupMenuItem(
+                                      value: 'supprimer',
+                                      child: Text('Supprimer'),
+                                    ),
+                                  ],
+                                ),
+                                IconButton(
+                                  tooltip: 'Voir sur la carte',
+                                  icon: const Icon(Icons.map_outlined),
+                                  onPressed: () => _showOnMap(s),
+                                ),
+                              ],
+                            ),
+                          ),
                           DataCell(Text(fmt.format(s.date))),
                           DataCell(
                             Row(
@@ -1588,6 +1918,7 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                                 Text(s.title),
                               ],
                             ),
+                            onTap: () => _edit(s),
                           ),
                           DataCell(Text(s.altitudeSommet?.toString() ?? '')),
                           DataCell(Text(s.denivele?.toString() ?? '')),
@@ -1598,40 +1929,6 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                                 s.diffMontee,
                                 s.diffDescente,
                               ].whereType<String>().join(' / '),
-                            ),
-                          ),
-                          DataCell(
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Voir sur la carte',
-                                  icon: const Icon(Icons.map_outlined),
-                                  onPressed: () => _showOnMap(s),
-                                ),
-                                PopupMenuButton<String>(
-                                  onSelected: (a) => _menu(s, a),
-                                  itemBuilder: (_) => [
-                                    if (!s.isOnline &&
-                                        SortieSettings.publishEnabled.value)
-                                      const PopupMenuItem(
-                                        value: 'publier',
-                                        child: Text(
-                                          'Publier sur Spot (7 jours)',
-                                        ),
-                                      ),
-                                    if (s.isOnline)
-                                      const PopupMenuItem(
-                                        value: 'retirer',
-                                        child: Text('Retirer de Spot'),
-                                      ),
-                                    const PopupMenuItem(
-                                      value: 'supprimer',
-                                      child: Text('Supprimer'),
-                                    ),
-                                  ],
-                                ),
-                              ],
                             ),
                           ),
                         ],
@@ -1812,22 +2109,15 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
                       '${s.s('altitude_depart') != null ? ' · départ ${s.s('altitude_depart')} m' : ''}'
                       '${s.s('altitude_chaussage') != null ? ' · chaussage ${s.s('altitude_chaussage')} m' : ''}',
           ),
-          section(
-            'Météo',
-            [
-                  if (s.s('meteo_prevue') != null)
-                    'Prévu par Spot : ${s.s('meteo_prevue')}',
-                  if (s.data['meteo_juste'] == true) 'Spot avait raison.',
-                  ?s.s('meteo_commentaire'),
-                ].join('\n').trim().isEmpty
-                ? null
-                : [
-                    if (s.s('meteo_prevue') != null)
-                      'Prévu par Spot : ${s.s('meteo_prevue')}',
-                    if (s.data['meteo_juste'] == true) 'Spot avait raison.',
-                    ?s.s('meteo_commentaire'),
-                  ].join('\n'),
-          ),
+          // Météo du jour : pictogramme, températures, vent, neige.
+          if (s.s('meteo_prevue') case final m?)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: MeteoDuJour(m, juste: s.data['meteo_juste'] == true),
+            )
+          else if (s.data['meteo_juste'] == true)
+            section('Météo', 'Spot avait raison.'),
+          section('Commentaire sur la météo', s.s('meteo_commentaire')),
           section('Neige', neige.isEmpty ? null : neige.join('\n')),
           section('Avalanches observées', s.s('avalanches')),
           section('Commentaire', s.s('commentaire')),

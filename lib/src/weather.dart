@@ -473,7 +473,11 @@ class PointWeather {
     this.sunrises = const [],
     this.sunsets = const [],
     this.fallbackModel,
+    this.freshSnow3d = double.nan,
   });
+
+  /// Neige fraîche tombée sur les 72 dernières heures (cm), NaN si inconnue.
+  final double freshSnow3d;
 
   /// Modèle qui complète la prévision au-delà de l'échéance de [model]
   /// (ou qui fournit l'isotherme 0 °C quand [model] ne la donne pas).
@@ -600,10 +604,19 @@ PointWeather parsePointWeather(
     for (final l in cloudPressureLevels) _col(h, 'cloud_cover_${l}hPa', _d, n),
   ];
 
-  final start = (now ?? DateTime.now()).subtract(const Duration(hours: 1));
+  final t0 = now ?? DateTime.now();
+  final start = t0.subtract(const Duration(hours: 1));
+  final from3d = t0.subtract(const Duration(hours: 72));
+  var fresh = 0.0;
+  var freshHours = 0;
   final hours = <HourlyWeather>[];
   for (var i = 0; i < n; i++) {
     final t = DateTime.parse(times[i]);
+    // Cumul de neige fraîche des 3 derniers jours (heures passées).
+    if (t.isAfter(from3d) && !t.isAfter(t0) && !sf[i].isNaN) {
+      fresh += sf[i];
+      freshHours++;
+    }
     if (t.isBefore(start)) continue;
     final hw = HourlyWeather(
       time: t,
@@ -642,6 +655,8 @@ PointWeather parsePointWeather(
     daily: dailyFromHours(hours),
     sunrises: times0('sunrise'),
     sunsets: times0('sunset'),
+    // Au moins 2 jours d'heures passées pour que le cumul ait un sens.
+    freshSnow3d: freshHours >= 48 ? fresh : double.nan,
   );
 }
 
@@ -732,6 +747,7 @@ PointWeather mergeWithFallback(PointWeather main, PointWeather fb) {
         ? main.sunsets
         : fb.sunsets,
     fallbackModel: added || usedFl ? fb.model : null,
+    freshSnow3d: main.freshSnow3d.isNaN ? fb.freshSnow3d : main.freshSnow3d,
   );
 }
 
@@ -741,6 +757,8 @@ Map<String, String> get _pointParams => {
   'daily': 'sunrise,sunset',
   'timezone': 'auto',
   'forecast_days': '5',
+  // 3 jours passés : cumul de neige fraîche (fiche du point).
+  'past_days': '3',
 };
 
 /// Réponse Open-Meteo à plusieurs modèles : chaque variable porte le
@@ -852,6 +870,7 @@ PointWeather mergeChain(WeatherModel model, List<PointWeather> ws) {
     daily: dailyFromHours(hours.where((x) => x.hasData).toList()),
     sunrises: sr,
     sunsets: ss,
+    freshSnow3d: _first(ws.map((w) => w.freshSnow3d)),
   );
 }
 
