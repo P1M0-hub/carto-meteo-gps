@@ -668,32 +668,60 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
   /// Le lieu pointé sur la carte remplit le sommet, son altitude et le
   /// massif ; les autres sommets proches restent proposés.
   Future<void> _pickOnMap() async {
-    final p = await Navigator.push<LatLng>(
+    // Sans trace : on pointe aussi le départ, pour l'altitude de départ,
+    // le dénivelé et l'orientation.
+    final withStart = s.trackFile == null;
+    final r = await Navigator.push<PickedPlaces>(
       context,
       MaterialPageRoute(
-        builder: (_) => PickPlaceScreen(initial: s.sommet ?? pickPlaceCenter),
+        builder: (_) => PickPlaceScreen(
+          initial: s.sommet,
+          initialStart: withStart ? s.depart : null,
+          withStart: withStart,
+        ),
       ),
     );
-    if (p == null || !mounted) return;
+    if (r == null || !mounted) return;
+    final (:start, :summit) = r;
     setState(() {
-      s.sommet = p;
+      s.sommet = summit;
+      if (withStart) s.depart = start;
       _prefillMsg = 'Recherche du sommet…';
     });
+    final elev = elevations([summit, ?start]);
+    List<Summit> list = const [];
+    var offline = false;
     try {
-      final list = await nearbySummits(p);
-      if (!mounted) return;
-      setState(() {
-        _nearby = list.take(5).toList();
-        if (list.isNotEmpty) _applySummit(list.first);
-        _prefillMsg = list.isEmpty
-            ? 'Aucun sommet connu ici : lieu gardé, nom à écrire'
-            : null;
-      });
+      list = await nearbySummits(summit);
     } catch (_) {
-      if (mounted) {
-        setState(() => _prefillMsg = 'Sommet non trouvé (pas de réseau ?)');
-      }
+      offline = true;
     }
+    final alt = await elev;
+    if (!mounted) return;
+    setState(() {
+      _nearby = list.take(5).toList();
+      if (list.isNotEmpty) _applySummit(list.first);
+      // Altitude du sommet : celle du sommet connu, sinon celle du terrain.
+      if ((list.isEmpty || list.first.elevation == null) && alt.first != null) {
+        _altSommet.text = '${alt.first}';
+      }
+      if (start != null) {
+        final a = alt.length > 1 ? alt[1] : null;
+        if (a != null) {
+          _altDepart.text = '$a';
+          _altChaussage.text = '$a';
+          final top = _int(_altSommet);
+          if (top != null && top > a) _denivele.text = '${top - a}';
+        }
+        s.orientation =
+            sortieOrientations[((bearing(summit, start) + 22.5) % 360 ~/ 45)];
+      }
+      _prefillMsg = offline
+          ? 'Sommet non trouvé (pas de réseau ?)'
+          : list.isEmpty
+          ? 'Aucun sommet connu ici : lieu gardé, nom à écrire'
+          : null;
+    });
   }
 
   Future<void> _searchSummit() async {
@@ -896,6 +924,25 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
               ),
               if (!s.anonymous)
                 field(_participants, 'Participants (facultatif)'),
+              // Sortie sans trace : proposer de pointer départ et sommet.
+              if (s.trackFile == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: recRed),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    icon: const Icon(Icons.add_location_alt_outlined),
+                    label: Text(
+                      s.depart == null && s.sommet == null
+                          ? 'Pointer le départ et le sommet sur la carte'
+                          : 'Modifier le départ et le sommet',
+                    ),
+                    onPressed: _pickOnMap,
+                  ),
+                ),
               field(
                 _nom,
                 'Nom de la sortie (souvent le sommet)',

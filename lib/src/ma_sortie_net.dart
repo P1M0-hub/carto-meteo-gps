@@ -131,6 +131,37 @@ List<Summit> parseWaypoints(Object? json) {
   return out;
 }
 
+/// Altitudes (m) des points, par le modèle de terrain d'Open-Meteo.
+/// Null pour un point sans réponse ; liste de null sans réseau.
+Future<List<int?>> elevations(List<LatLng> pts, {http.Client? client}) async {
+  if (pts.isEmpty) return const [];
+  try {
+    final c = client ?? http.Client();
+    final res = await c
+        .get(
+          Uri.parse('https://api.open-meteo.com/v1/elevation').replace(
+            queryParameters: {
+              'latitude': pts
+                  .map((p) => p.latitude.toStringAsFixed(5))
+                  .join(','),
+              'longitude': pts
+                  .map((p) => p.longitude.toStringAsFixed(5))
+                  .join(','),
+            },
+          ),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) return List.filled(pts.length, null);
+    final e = (jsonDecode(res.body) as Map)['elevation'] as List;
+    return [
+      for (var i = 0; i < pts.length; i++)
+        i < e.length && e[i] is num ? (e[i] as num).round() : null,
+    ];
+  } catch (_) {
+    return List.filled(pts.length, null);
+  }
+}
+
 /// Prévision du jour en un texte court, mémorisée au départ de la sortie
 /// (case « Spot avait raison »). Null sans réseau.
 Future<String?> forecastSummary(LatLng p, {http.Client? client}) async {

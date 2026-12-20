@@ -191,6 +191,10 @@ class Sortie {
   int? altitudeSommet;
   String massif = '';
   LatLng? sommet;
+
+  /// Point de départ pointé sur la carte (sortie sans trace). Reste sur le
+  /// téléphone : il n'est pas publié.
+  LatLng? depart;
   int? denivele;
   String? orientation;
   String? diffMontee;
@@ -248,6 +252,7 @@ class Sortie {
     'altitudeSommet': ?altitudeSommet,
     'massif': massif,
     if (sommet != null) 'sommet': [sommet!.latitude, sommet!.longitude],
+    if (depart != null) 'depart': [depart!.latitude, depart!.longitude],
     'denivele': ?denivele,
     'orientation': ?orientation,
     'diffMontee': ?diffMontee,
@@ -278,6 +283,10 @@ class Sortie {
     int? i(String k) => (j[k] as num?)?.toInt();
     String str(String k) => j[k] as String? ?? '';
     final som = j['sommet'];
+    final dep = j['depart'];
+    if (dep is List && dep.length == 2) {
+      s.depart = LatLng((dep[0] as num).toDouble(), (dep[1] as num).toDouble());
+    }
     s
       ..keep = j['keep'] as bool? ?? true
       ..publish = j['publish'] as bool? ?? false
