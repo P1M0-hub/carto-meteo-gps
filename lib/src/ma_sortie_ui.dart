@@ -422,6 +422,9 @@ Future<void> shareLiveLink(String link) => SharePlus.instance.share(
 
 // --------------------------------------------------- Affichage de la trace
 
+/// Sorties de « Mes sorties » affichées sur la carte (par identifiant).
+final shownSorties = ValueNotifier<Map<String, List<TrackPoint>>>({});
+
 /// Réglages d'affichage de la trace : couleur, épaisseur, départ et
 /// arrivée ; avec une trace sur la carte, aussi « Centrer » et « Masquer ».
 Future<void> showTraceStyleSheet(
@@ -1562,6 +1565,9 @@ class MesSortiesScreen extends StatefulWidget {
 class _MesSortiesScreenState extends State<MesSortiesScreen> {
   final store = SortieStore.instance;
 
+  /// Sorties cochées (actions groupées en haut du tableau).
+  final _sel = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -1577,10 +1583,117 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
       );
       return;
     }
-    Navigator.pop(
-      context,
-      pts.isNotEmpty ? pts : [TrackPoint(s.sommet!, s.date)],
-    );
+    final shown = pts.isNotEmpty ? pts : [TrackPoint(s.sommet!, s.date)];
+    shownSorties.value = {...shownSorties.value, s.id: shown};
+    Navigator.pop(context, shown);
+  }
+
+  /// Supprime une sortie : fiche, photos, trace, et publication.
+  Future<void> _deleteOne(Sortie s) async {
+    if (s.isOnline) {
+      try {
+        await unpublishSortie(s);
+      } catch (_) {}
+    }
+    // « Mes traces » n'existe plus : la trace part avec la sortie.
+    if (s.trackFile != null) {
+      for (final t in await listTracks()) {
+        if (t.name == s.trackFile) await t.delete();
+      }
+    }
+    shownSorties.value = {...shownSorties.value}..remove(s.id);
+    await store.remove(s);
+  }
+
+  void _snack(String m) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    }
+  }
+
+  /// Actions sur les sorties cochées.
+  Future<void> _bulk(String a) async {
+    final list = [
+      for (final s in store.items)
+        if (_sel.contains(s.id)) s,
+    ];
+    if (list.isEmpty) return;
+    switch (a) {
+      case 'afficher':
+        final all = <TrackPoint>[];
+        final add = <String, List<TrackPoint>>{};
+        for (final s in list) {
+          final pts = await sortieTrack(s);
+          final shown = pts.isNotEmpty
+              ? pts
+              : s.sommet != null
+              ? [TrackPoint(s.sommet!, s.date)]
+              : const <TrackPoint>[];
+          if (shown.isEmpty) continue;
+          add[s.id] = shown;
+          all.addAll(shown);
+        }
+        if (!mounted) return;
+        if (add.isEmpty) return _snack('Ni trace ni sommet à montrer.');
+        shownSorties.value = {...shownSorties.value, ...add};
+        Navigator.pop(context, all);
+        return;
+      case 'masquer':
+        shownSorties.value = {
+          for (final e in shownSorties.value.entries)
+            if (!_sel.contains(e.key)) e.key: e.value,
+        };
+        _snack('${list.length} sortie(s) retirée(s) de la carte.');
+      case 'publier':
+        var n = 0;
+        for (final s in list.where((s) => !s.isOnline)) {
+          s.publish = true;
+          await publishWithFeedback(context, s);
+          if (s.isOnline) n++;
+          if (!mounted) return;
+        }
+        _snack('$n sortie(s) publiée(s) sur Spot pour 7 jours.');
+      case 'retirer':
+        var n = 0;
+        for (final s in list.where((s) => s.isOnline)) {
+          try {
+            await unpublishSortie(s);
+            s.publish = false;
+            await store.save(s);
+            n++;
+          } catch (_) {}
+        }
+        _snack('$n sortie(s) retirée(s) de Spot.');
+      case 'supprimer':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => recThemed(
+            AlertDialog(
+              title: Text('Supprimer ${list.length} sortie(s) ?'),
+              content: const Text(
+                'Les fiches, photos et traces sont effacées de ce téléphone, '
+                'et les publications sur Spot sont retirées.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Annuler'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Supprimer'),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (ok != true) return;
+        for (final s in list) {
+          await _deleteOne(s);
+        }
+    }
+    _sel.clear();
+    if (mounted) setState(() {});
   }
 
   Future<void> _edit(Sortie s) async {
@@ -1637,18 +1750,9 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
           ),
         );
         if (ok != true) return;
-        if (s.isOnline) {
-          try {
-            await unpublishSortie(s);
-          } catch (_) {}
-        }
-        // « Mes traces » n'existe plus : la trace part avec la sortie.
-        if (s.trackFile != null) {
-          for (final t in await listTracks()) {
-            if (t.name == s.trackFile) await t.delete();
-          }
-        }
-        await store.remove(s);
+        await _deleteOne(s);
+      case 'modifier':
+        await _edit(s);
     }
     if (mounted) setState(() {});
   }
@@ -1660,6 +1764,50 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
       Scaffold(
         appBar: AppBar(
           title: const RecTitle('Mes sorties'),
+          // Sorties cochées : les actions groupées.
+          bottom: _sel.isEmpty
+              ? null
+              : PreferredSize(
+                  preferredSize: const Size.fromHeight(52),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          '${_sel.length} cochée(s)',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        const SizedBox(width: 10),
+                        for (final (a, label, icon) in const [
+                          ('afficher', 'Afficher sur la carte', Icons.map),
+                          (
+                            'masquer',
+                            'Ne pas afficher',
+                            Icons.visibility_off_outlined,
+                          ),
+                          ('publier', 'Publier sur Spot', Icons.public),
+                          (
+                            'retirer',
+                            'Ne plus publier',
+                            Icons.public_off_outlined,
+                          ),
+                          ('supprimer', 'Supprimer', Icons.delete_outline),
+                        ])
+                          if (a != 'publier' ||
+                              SortieSettings.publishEnabled.value)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                avatar: Icon(icon, size: 18),
+                                label: Text(label),
+                                onPressed: () => _bulk(a),
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
+                ),
           actions: [
             IconButton(
               tooltip: 'Affichage de la trace',
@@ -1686,7 +1834,7 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
               scrollDirection: Axis.horizontal,
               child: SingleChildScrollView(
                 child: DataTable(
-                  showCheckboxColumn: false,
+                  showCheckboxColumn: true,
                   columnSpacing: 18,
                   columns: const [
                     // Menu ⋮ en premier : visible sans faire défiler.
@@ -1701,7 +1849,10 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                   rows: [
                     for (final s in store.items)
                       DataRow(
-                        onSelectChanged: (_) => _edit(s),
+                        selected: _sel.contains(s.id),
+                        onSelectChanged: (v) => setState(
+                          () => v == true ? _sel.add(s.id) : _sel.remove(s.id),
+                        ),
                         cells: [
                           DataCell(
                             Row(
@@ -1710,6 +1861,10 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                                 PopupMenuButton<String>(
                                   onSelected: (a) => _menu(s, a),
                                   itemBuilder: (_) => [
+                                    const PopupMenuItem(
+                                      value: 'modifier',
+                                      child: Text('Compléter la fiche'),
+                                    ),
                                     if (!s.isOnline &&
                                         SortieSettings.publishEnabled.value)
                                       const PopupMenuItem(
@@ -1763,6 +1918,7 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                                 Text(s.title),
                               ],
                             ),
+                            onTap: () => _edit(s),
                           ),
                           DataCell(Text(s.altitudeSommet?.toString() ?? '')),
                           DataCell(Text(s.denivele?.toString() ?? '')),

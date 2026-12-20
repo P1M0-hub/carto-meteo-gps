@@ -198,6 +198,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    shownSorties.addListener(_onShownSorties);
     _recorder.explain = (kind) async =>
         mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
@@ -402,6 +403,7 @@ class _MapScreenState extends State<MapScreen> {
     _scrubHide?.cancel();
     _placeActionsHide?.cancel();
     _recorder.removeListener(_onRecorder);
+    shownSorties.removeListener(_onShownSorties);
     _recorder.dispose();
     super.dispose();
   }
@@ -428,7 +430,7 @@ class _MapScreenState extends State<MapScreen> {
 
   void _onTap(LatLng p) {
     // Toucher la trace affichée ouvre ses réglages, pas le point.
-    if (_shownTrack != null && _traceHit.value != null) return;
+    if (_traceHit.value != null && _allShown.isNotEmpty) return;
     final r = _avalanche ? _ava?.regionAt(p) : null;
     if (r != null) {
       _showAvalanche(r, p);
@@ -1320,9 +1322,9 @@ class _MapScreenState extends State<MapScreen> {
           'webcams',
         ];
 
-  /// Une couche est-elle affichée ? (le fond passe alors en gris)
-  bool get _anyLayer =>
-      _wField != null || _avalanche || _slopes || _webcams || _outings;
+  /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond passe
+  /// alors en gris). Sorties, pentes et webcams gardent le fond choisi.
+  bool get _anyLayer => _wField != null || _avalanche;
 
   (String, IconData) _fluxInfo(String id) => switch (id) {
     'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
@@ -2465,7 +2467,9 @@ class _MapScreenState extends State<MapScreen> {
     if (mounted) setState(() {});
   }
 
-  /// « Mes sorties » : la trace (ou le sommet) choisie s'affiche sur la carte.
+  /// « Mes sorties » : les sorties choisies s'affichent sur la carte
+  /// (plusieurs à la fois) ; la carte se cadre sur celles qui viennent
+  /// d'être ajoutées.
   Future<void> _openSorties() async {
     pickPlaceCenter = _map.camera.center;
     final pts = await Navigator.push<List<TrackPoint>>(
@@ -2473,27 +2477,44 @@ class _MapScreenState extends State<MapScreen> {
       MaterialPageRoute(builder: (_) => const MesSortiesScreen()),
     );
     if (pts == null || pts.isEmpty || !mounted) return;
-    setState(() {
-      _shownTrack = pts;
-      _follow = false;
-    });
+    setState(() => _follow = false);
+    _fitPoints(pts.map((p) => p.position).toList());
+  }
+
+  void _fitPoints(List<LatLng> pts) {
+    if (pts.isEmpty) return;
     if (pts.length == 1) {
-      _map.move(pts.first.position, 13);
+      _map.move(pts.first, 13);
     } else {
       _map.fitCamera(
         CameraFit.coordinates(
-          coordinates: pts.map((p) => p.position).toList(),
+          coordinates: pts,
           padding: const EdgeInsets.all(40),
         ),
       );
     }
   }
 
+  /// Traces affichées : celle d'une sortie de rando ou d'un fichier, et les
+  /// sorties choisies dans « Mes sorties ».
+  List<List<LatLng>> get _allShown => [
+    if (_shownTrack case final t?) [for (final p in t) p.position],
+    for (final t in shownSorties.value.values) [for (final p in t) p.position],
+  ];
+
+  void _hideAllTraces() {
+    shownSorties.value = {};
+    setState(() => _shownTrack = null);
+  }
+
+  void _onShownSorties() {
+    if (mounted) setState(() {});
+  }
+
   /// Trace affichée : touchée (ou son étiquette), elle ouvre ses réglages.
   final _traceHit = LayerHitNotifier<String>(null);
 
-  List<Widget> _shownTrackLayers(List<TrackPoint> t) {
-    final pts = t.map((p) => p.position).toList();
+  List<Widget> _shownTrackLayers(List<List<LatLng>> all) {
     final w = TraceStyle.width.value;
     Marker end(LatLng p, Color c) => Marker(
       point: p,
@@ -2517,24 +2538,37 @@ class _MapScreenState extends State<MapScreen> {
           // Zone de toucher plus large que la trace, pour le doigt.
           minimumHitbox: 18,
           polylines: [
-            Polyline(
-              points: pts,
-              color: Color(TraceStyle.color.value),
-              strokeWidth: w,
-              borderColor: Colors.white70,
-              borderStrokeWidth: w >= 4 ? 1.5 : 0,
-              hitValue: 'trace',
-            ),
+            for (final pts in all)
+              if (pts.length > 1)
+                Polyline(
+                  points: pts,
+                  color: Color(TraceStyle.color.value),
+                  strokeWidth: w,
+                  borderColor: Colors.white70,
+                  borderStrokeWidth: w >= 4 ? 1.5 : 0,
+                  hitValue: 'trace',
+                ),
           ],
         ),
       ),
-      if (TraceStyle.ends.value && pts.length > 1)
-        MarkerLayer(
-          markers: [
-            end(pts.first, const Color(0xFF43A047)),
-            end(pts.last, recRed),
-          ],
-        ),
+      MarkerLayer(
+        markers: [
+          for (final pts in all)
+            if (pts.length == 1)
+              // Sortie sans trace : son sommet.
+              Marker(
+                point: pts.first,
+                width: 36,
+                height: 36,
+                alignment: Alignment.topCenter,
+                child: const Icon(Icons.location_on, color: recRed, size: 36),
+              )
+            else if (TraceStyle.ends.value && pts.isNotEmpty) ...[
+              end(pts.first, const Color(0xFF43A047)),
+              end(pts.last, recRed),
+            ],
+        ],
+      ),
     ];
   }
 
@@ -2542,21 +2576,12 @@ class _MapScreenState extends State<MapScreen> {
     await showTraceStyleSheet(
       context,
       onCenter: () {
-        final t = _shownTrack;
-        if (t == null || t.isEmpty) return;
+        final all = [for (final t in _allShown) ...t];
+        if (all.isEmpty) return;
         setState(() => _follow = false);
-        if (t.length == 1) {
-          _map.move(t.first.position, 13);
-        } else {
-          _map.fitCamera(
-            CameraFit.coordinates(
-              coordinates: t.map((p) => p.position).toList(),
-              padding: const EdgeInsets.all(40),
-            ),
-          );
-        }
+        _fitPoints(all);
       },
-      onHide: () => setState(() => _shownTrack = null),
+      onHide: _hideAllTraces,
     );
     if (mounted) setState(() {});
   }
@@ -3244,7 +3269,8 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (_wField == WeatherField.snowDepth && _slfOn)
                     ..._slfLayers(),
-                  if (_shownTrack case final t?) ..._shownTrackLayers(t),
+                  if (_allShown case final all when all.isNotEmpty)
+                    ..._shownTrackLayers(all),
                   if (_outings) ..._outingLayers(),
                   if (_spotOutings) ..._spotOutingLayers(),
                   if (_webcams)
@@ -3407,12 +3433,16 @@ class _MapScreenState extends State<MapScreen> {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      if (_shownTrack != null)
+                      if (_allShown case final all when all.isNotEmpty)
                         InputChip(
                           avatar: const Icon(Icons.route, size: 18),
-                          label: const Text('Trace affichée'),
+                          label: Text(
+                            all.length > 1
+                                ? '${all.length} traces affichées'
+                                : 'Trace affichée',
+                          ),
                           onPressed: _traceSheet,
-                          onDeleted: () => setState(() => _shownTrack = null),
+                          onDeleted: _hideAllTraces,
                         ),
                       if (_webcams && windyKeyNeeded)
                         ActionChip(

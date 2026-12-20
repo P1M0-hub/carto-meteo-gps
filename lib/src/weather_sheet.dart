@@ -541,11 +541,15 @@ class _WeatherPageState extends State<WeatherPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(snowCm == null ? '—' : '$snowCm cm', style: big),
-                  if (fresh3d != null)
+                  // Même présentation que la neige au sol.
+                  if (fresh3d != null) ...[
+                    const SizedBox(height: 6),
                     Text(
-                      'fraîche 3 j : $fresh3d cm',
-                      style: t.bodySmall,
+                      'Neige fraîche sur 3 j',
+                      style: t.labelSmall?.copyWith(color: Colors.white60),
                     ),
+                    Text('$fresh3d cm', style: big),
+                  ],
                 ],
               ),
             ),
