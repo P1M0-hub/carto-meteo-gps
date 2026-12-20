@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/ma_sortie.dart';
 import 'package:carto_meteo_gps/src/ma_sortie_ui.dart';
+import 'package:carto_meteo_gps/src/spot_cloud.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -163,5 +164,79 @@ void main() {
     await tester.tap(find.text('menu'));
     await tester.pump(const Duration(milliseconds: 600));
     await shoot(tester, key, 'bouton-et-menu');
+  }, skip: out == null);
+
+  testWidgets('aperçu du menu de départ', (tester) async {
+    await fonts();
+    tester.view.physicalSize = const Size(412 * 2, 900 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    late BuildContext c;
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          theme: ThemeData(fontFamily: 'Roboto'),
+          home: Builder(
+            builder: (ctx) {
+              c = ctx;
+              return const Scaffold();
+            },
+          ),
+        ),
+      ),
+    );
+    showSortieStartSheet(c);
+    await tester.pumpAndSettle();
+    await shoot(tester, key, 'menu-depart');
+  }, skip: out == null);
+
+  testWidgets('aperçu de la fiche Sortie Spot', (tester) async {
+    await fonts();
+    tester.view.physicalSize = const Size(412 * 2, 900 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    late BuildContext c;
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          theme: ThemeData(fontFamily: 'Roboto'),
+          home: Builder(
+            builder: (ctx) {
+              c = ctx;
+              return const Scaffold();
+            },
+          ),
+        ),
+      ),
+    );
+    final o = PublishedSortie('x', {
+      'nom': 'Croix des Chaux',
+      'date': '2026-12-20',
+      'lat': 46.29,
+      'lon': 7.11,
+      'altitude_sommet': 2241,
+      'massif': 'Alpes vaudoises',
+      'denivele': 950,
+      'orientation': 'N',
+      'heure_depart': '08:30',
+      'heure_arrivee': '13:10',
+      'avalanches': 'Rien vu',
+      'commentaire': 'Belle poudre en haut.',
+    });
+    showModalBottomSheet<void>(
+      context: c,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF141414),
+      builder: (ctx) =>
+          recThemed(PublishedSortieSheet(sortie: o, onShowTrack: (_) {})),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shoot(tester, key, 'fiche-sortie-spot');
   }, skip: out == null);
 }

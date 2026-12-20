@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'gpx.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_net.dart';
+import 'ma_sortie_pick.dart';
 import 'ma_sortie_store.dart';
 import 'spot_brand.dart';
 import 'spot_cloud.dart';
@@ -37,7 +38,22 @@ ThemeData recTheme() => ThemeData(
 );
 
 /// Écran ou fenêtre de Spot REC, dans son thème noir.
-Widget recThemed(Widget child) => Theme(data: recTheme(), child: child);
+/// Le texte et les icônes passent aussi en clair : dans une fenêtre du bas,
+/// le fond vient du thème de l'écran d'origine (souvent clair), et le texte
+/// sans couleur restait noir sur noir.
+Widget recThemed(Widget child) {
+  final t = recTheme();
+  return Theme(
+    data: t,
+    child: DefaultTextStyle.merge(
+      style: t.textTheme.bodyMedium!.copyWith(color: Colors.white),
+      child: IconTheme.merge(
+        data: const IconThemeData(color: Colors.white),
+        child: child,
+      ),
+    ),
+  );
+}
 
 /// Titre « Spot● » (point rouge) suivi de [text].
 class RecTitle extends StatelessWidget {
@@ -56,7 +72,11 @@ class RecTitle extends StatelessWidget {
         child: Text(
           text,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: size * 0.8, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: size * 0.8,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     ],
@@ -185,6 +205,7 @@ Future<(SortieStart, bool)?> showSortieStartSheet(BuildContext context) {
   return showModalBottomSheet<(SortieStart, bool)>(
     context: context,
     showDragHandle: true,
+    backgroundColor: const Color(0xFF141414),
     builder: (ctx) => recThemed(
       StatefulBuilder(
         builder: (ctx, set) => SafeArea(
@@ -280,10 +301,126 @@ Future<bool> explainLiveShare(BuildContext context) async =>
 /// Ouvre le partage Android avec le lien de suivi.
 Future<void> shareLiveLink(String link) => SharePlus.instance.share(
   ShareParams(
-    text: 'Suivez ma sortie en direct sur Spot : $link',
+    text:
+        'Suivez ma sortie en direct sur Spot : $link\n'
+        'Spot, cartes et météo de montagne : https://spot.maxofficine.fr',
     subject: 'Ma sortie en direct',
   ),
 );
+
+// --------------------------------------------------- Affichage de la trace
+
+/// Réglages d'affichage de la trace : couleur, épaisseur, départ et
+/// arrivée ; avec une trace sur la carte, aussi « Centrer » et « Masquer ».
+Future<void> showTraceStyleSheet(
+  BuildContext context, {
+  VoidCallback? onCenter,
+  VoidCallback? onHide,
+}) {
+  void changed() => TraceStyle.save();
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: const Color(0xFF141414),
+    builder: (ctx) => recThemed(
+      StatefulBuilder(
+        builder: (ctx, set) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const RecTitle('Affichage de la trace', size: 20),
+                const SizedBox(height: 16),
+                const Text('Couleur'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  children: [
+                    for (final c in TraceStyle.colors)
+                      GestureDetector(
+                        onTap: () => set(() {
+                          TraceStyle.color.value = c;
+                          changed();
+                        }),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: Color(c),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: TraceStyle.color.value == c
+                                  ? Colors.white
+                                  : Colors.white24,
+                              width: TraceStyle.color.value == c ? 3 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text('Épaisseur'),
+                const SizedBox(height: 8),
+                SegmentedButton<double>(
+                  segments: const [
+                    ButtonSegment(value: 2.5, label: Text('Fine')),
+                    ButtonSegment(value: 4.0, label: Text('Normale')),
+                    ButtonSegment(value: 7.0, label: Text('Épaisse')),
+                  ],
+                  selected: {
+                    TraceStyle.widths.contains(TraceStyle.width.value)
+                        ? TraceStyle.width.value
+                        : 4.0,
+                  },
+                  onSelectionChanged: (v) => set(() {
+                    TraceStyle.width.value = v.first;
+                    changed();
+                  }),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: TraceStyle.ends.value,
+                  title: const Text('Montrer le départ et l\'arrivée'),
+                  subtitle: const Text(
+                    'Point vert au départ, rouge à l\'arrivée',
+                  ),
+                  onChanged: (v) => set(() {
+                    TraceStyle.ends.value = v;
+                    changed();
+                  }),
+                ),
+                if (onCenter != null || onHide != null) const Divider(),
+                if (onCenter != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.center_focus_strong),
+                    title: const Text('Centrer la carte sur la trace'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      onCenter();
+                    },
+                  ),
+                if (onHide != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.visibility_off_outlined),
+                    title: const Text('Masquer la trace'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      onHide();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 // ------------------------------------------------------------- Fin de sortie
 
@@ -543,6 +680,65 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     s.sommet = m.position;
   }
 
+  /// Le lieu pointé sur la carte remplit le sommet, son altitude et le
+  /// massif ; les autres sommets proches restent proposés.
+  Future<void> _pickOnMap() async {
+    // Sans trace : on pointe aussi le départ, pour l'altitude de départ,
+    // le dénivelé et l'orientation.
+    final withStart = s.trackFile == null;
+    final r = await Navigator.push<PickedPlaces>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PickPlaceScreen(
+          initial: s.sommet,
+          initialStart: withStart ? s.depart : null,
+          withStart: withStart,
+        ),
+      ),
+    );
+    if (r == null || !mounted) return;
+    final (:start, :summit) = r;
+    setState(() {
+      s.sommet = summit;
+      if (withStart) s.depart = start;
+      _prefillMsg = 'Recherche du sommet…';
+    });
+    final elev = elevations([summit, ?start]);
+    List<Summit> list = const [];
+    var offline = false;
+    try {
+      list = await nearbySummits(summit);
+    } catch (_) {
+      offline = true;
+    }
+    final alt = await elev;
+    if (!mounted) return;
+    setState(() {
+      _nearby = list.take(5).toList();
+      if (list.isNotEmpty) _applySummit(list.first);
+      // Altitude du sommet : celle du sommet connu, sinon celle du terrain.
+      if ((list.isEmpty || list.first.elevation == null) && alt.first != null) {
+        _altSommet.text = '${alt.first}';
+      }
+      if (start != null) {
+        final a = alt.length > 1 ? alt[1] : null;
+        if (a != null) {
+          _altDepart.text = '$a';
+          _altChaussage.text = '$a';
+          final top = _int(_altSommet);
+          if (top != null && top > a) _denivele.text = '${top - a}';
+        }
+        s.orientation =
+            sortieOrientations[((bearing(summit, start) + 22.5) % 360 ~/ 45)];
+      }
+      _prefillMsg = offline
+          ? 'Sommet non trouvé (pas de réseau ?)'
+          : list.isEmpty
+          ? 'Aucun sommet connu ici : lieu gardé, nom à écrire'
+          : null;
+    });
+  }
+
   Future<void> _searchSummit() async {
     final q = TextEditingController(text: _nom.text);
     final m = await showDialog<Summit>(
@@ -743,13 +939,42 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
               ),
               if (!s.anonymous)
                 field(_participants, 'Participants (facultatif)'),
+              // Sortie sans trace : proposer de pointer départ et sommet.
+              if (s.trackFile == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: recRed),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    icon: const Icon(Icons.add_location_alt_outlined),
+                    label: Text(
+                      s.depart == null && s.sommet == null
+                          ? 'Pointer le départ et le sommet sur la carte'
+                          : 'Modifier le départ et le sommet',
+                    ),
+                    onPressed: _pickOnMap,
+                  ),
+                ),
               field(
                 _nom,
                 'Nom de la sortie (souvent le sommet)',
-                trailing: IconButton(
-                  tooltip: 'Chercher un sommet',
-                  icon: const Icon(Icons.search),
-                  onPressed: _searchSummit,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Pointer le lieu sur la carte',
+                      icon: const Icon(Icons.add_location_alt_outlined),
+                      onPressed: _pickOnMap,
+                    ),
+                    IconButton(
+                      tooltip: 'Chercher un sommet',
+                      icon: const Icon(Icons.search),
+                      onPressed: _searchSummit,
+                    ),
+                  ],
                 ),
               ),
               if (_prefillMsg != null)
@@ -1293,7 +1518,16 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
     final fmt = DateFormat('d MMM y', 'fr_FR');
     return recThemed(
       Scaffold(
-        appBar: AppBar(title: const RecTitle('Mes sorties')),
+        appBar: AppBar(
+          title: const RecTitle('Mes sorties'),
+          actions: [
+            IconButton(
+              tooltip: 'Affichage de la trace',
+              icon: const Icon(Icons.palette_outlined),
+              onPressed: () => showTraceStyleSheet(context),
+            ),
+          ],
+        ),
         body: ListenableBuilder(
           listenable: store,
           builder: (_, _) {
