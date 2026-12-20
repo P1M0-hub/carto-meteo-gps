@@ -38,7 +38,22 @@ ThemeData recTheme() => ThemeData(
 );
 
 /// Écran ou fenêtre de Spot REC, dans son thème noir.
-Widget recThemed(Widget child) => Theme(data: recTheme(), child: child);
+/// Le texte et les icônes passent aussi en clair : dans une fenêtre du bas,
+/// le fond vient du thème de l'écran d'origine (souvent clair), et le texte
+/// sans couleur restait noir sur noir.
+Widget recThemed(Widget child) {
+  final t = recTheme();
+  return Theme(
+    data: t,
+    child: DefaultTextStyle.merge(
+      style: t.textTheme.bodyMedium!.copyWith(color: Colors.white),
+      child: IconTheme.merge(
+        data: const IconThemeData(color: Colors.white),
+        child: child,
+      ),
+    ),
+  );
+}
 
 /// Titre « Spot● » (point rouge) suivi de [text].
 class RecTitle extends StatelessWidget {

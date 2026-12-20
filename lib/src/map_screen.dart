@@ -1387,146 +1387,150 @@ class _MapScreenState extends State<MapScreen> {
       shape: const RoundedRectangleBorder(),
       child: Theme(
         data: _darkTheme(),
-        child: StatefulBuilder(
-          builder: (ctx, setDrawer) => SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Row(
-                    children: [
-                      const SpotSmall(size: 28),
-                      const Spacer(),
-                      Text(
-                        'Mode ${_mode.label}',
-                        style: const TextStyle(color: spotYellow),
-                      ),
-                    ],
+        // Texte clair par défaut : le volet est noir.
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: Colors.white),
+          child: StatefulBuilder(
+            builder: (ctx, setDrawer) => SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Row(
+                      children: [
+                        const SpotSmall(size: 28),
+                        const Spacer(),
+                        Text(
+                          'Mode ${_mode.label}',
+                          style: const TextStyle(color: spotYellow),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: ListView(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                key: ValueKey(_shownLayers.length),
-                                initialValue: _layer.id,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Fond de carte',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                                items: [
-                                  for (final l in _shownLayers)
-                                    DropdownMenuItem(
-                                      value: l.id,
-                                      child: Text(
-                                        l.name,
-                                        overflow: TextOverflow.ellipsis,
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey(_shownLayers.length),
+                                  initialValue: _layer.id,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Fond de carte',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    for (final l in _shownLayers)
+                                      DropdownMenuItem(
+                                        value: l.id,
+                                        child: Text(
+                                          l.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
-                                    ),
-                                ],
-                                onChanged: (id) {
-                                  setState(
-                                    () => _layer = allBaseLayers.firstWhere(
-                                      (l) => l.id == id,
-                                    ),
-                                  );
-                                  setDrawer(() {});
-                                  _savePrefs();
-                                },
+                                  ],
+                                  onChanged: (id) {
+                                    setState(
+                                      () => _layer = allBaseLayers.firstWhere(
+                                        (l) => l.id == id,
+                                      ),
+                                    );
+                                    setDrawer(() {});
+                                    _savePrefs();
+                                  },
+                                ),
                               ),
-                            ),
-                            // Petit logo Spot sobre : réglages des cartes.
-                            IconButton(
-                              tooltip: 'Réglages des cartes',
-                              onPressed: () async {
-                                await _openMapSettings();
-                                setDrawer(() {});
-                              },
-                              icon: const SpotLogo(size: 30, mono: true),
-                            ),
-                          ],
+                              // Petit logo Spot sobre : réglages des cartes.
+                              IconButton(
+                                tooltip: 'Réglages des cartes',
+                                onPressed: () async {
+                                  await _openMapSettings();
+                                  setDrawer(() {});
+                                },
+                                icon: const SpotLogo(size: 30, mono: true),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Divider(color: Colors.white24, height: 8),
-                      for (final id in _fluxIds)
-                        SwitchListTile(
-                          secondary: Icon(_fluxInfo(id).$2),
-                          title: Text(_fluxInfo(id).$1),
-                          value: _fluxOn(id),
-                          onChanged: (_) async {
-                            await _toggleFlux(id, ctx);
-                            setDrawer(() {});
-                          },
-                        ),
-                    ],
+                        const SizedBox(height: 8),
+                        const Divider(color: Colors.white24, height: 8),
+                        for (final id in _fluxIds)
+                          SwitchListTile(
+                            secondary: Icon(_fluxInfo(id).$2),
+                            title: Text(_fluxInfo(id).$1),
+                            value: _fluxOn(id),
+                            onChanged: (_) async {
+                              await _toggleFlux(id, ctx);
+                              setDrawer(() {});
+                            },
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                const Divider(color: Colors.white24, height: 1),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      // Ma sortie (REC) : pas dans la version web.
-                      if (!kIsWeb && SortieSettings.enabled.value)
-                        _sortieButton(() async {
-                          if (!persistent) Navigator.pop(ctx);
-                          await _onSortieButton();
-                        })
-                      else if (!kIsWeb)
+                  const Divider(color: Colors.white24, height: 1),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        // Ma sortie (REC) : pas dans la version web.
+                        if (!kIsWeb && SortieSettings.enabled.value)
+                          _sortieButton(() async {
+                            if (!persistent) Navigator.pop(ctx);
+                            await _onSortieButton();
+                          })
+                        else if (!kIsWeb)
+                          _drawerButton(
+                            Icon(
+                              _recorder.recording
+                                  ? Icons.stop
+                                  : Icons.fiber_manual_record,
+                              color: _recorder.recording
+                                  ? Colors.red
+                                  : spotYellow,
+                              size: 28,
+                            ),
+                            _recorder.recording ? 'Arrêter' : 'Trace',
+                            () async {
+                              if (!persistent) Navigator.pop(ctx);
+                              await _toggleRecording();
+                            },
+                          ),
                         _drawerButton(
                           Icon(
-                            _recorder.recording
-                                ? Icons.stop
-                                : Icons.fiber_manual_record,
-                            color: _recorder.recording
-                                ? Colors.red
-                                : spotYellow,
+                            _follow
+                                ? Icons.my_location
+                                : Icons.location_searching,
+                            color: spotYellow,
                             size: 28,
                           ),
-                          _recorder.recording ? 'Arrêter' : 'Trace',
-                          () async {
+                          'Position',
+                          () {
                             if (!persistent) Navigator.pop(ctx);
-                            await _toggleRecording();
+                            _locate();
                           },
                         ),
-                      _drawerButton(
-                        Icon(
-                          _follow
-                              ? Icons.my_location
-                              : Icons.location_searching,
-                          color: spotYellow,
-                          size: 28,
+                        // Paramètres : le logo soleil sobre, comme pour les
+                        // réglages des cartes.
+                        _drawerButton(
+                          const SpotLogo(size: 28, mono: true),
+                          'Paramètres',
+                          () {
+                            if (!persistent) Navigator.pop(ctx);
+                            _openSettings();
+                          },
                         ),
-                        'Position',
-                        () {
-                          if (!persistent) Navigator.pop(ctx);
-                          _locate();
-                        },
-                      ),
-                      // Paramètres : le logo soleil sobre, comme pour les
-                      // réglages des cartes.
-                      _drawerButton(
-                        const SpotLogo(size: 28, mono: true),
-                        'Paramètres',
-                        () {
-                          if (!persistent) Navigator.pop(ctx);
-                          _openSettings();
-                        },
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
