@@ -1549,19 +1549,54 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                   showCheckboxColumn: false,
                   columnSpacing: 18,
                   columns: const [
+                    // Menu ⋮ en premier : visible sans faire défiler.
+                    DataColumn(label: Text('')),
                     DataColumn(label: Text('Date')),
                     DataColumn(label: Text('Sortie')),
                     DataColumn(label: Text('Alt.'), numeric: true),
                     DataColumn(label: Text('D+'), numeric: true),
                     DataColumn(label: Text('Or.')),
                     DataColumn(label: Text('Cot.')),
-                    DataColumn(label: Text('')),
                   ],
                   rows: [
                     for (final s in store.items)
                       DataRow(
                         onSelectChanged: (_) => _edit(s),
                         cells: [
+                          DataCell(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PopupMenuButton<String>(
+                                  onSelected: (a) => _menu(s, a),
+                                  itemBuilder: (_) => [
+                                    if (!s.isOnline &&
+                                        SortieSettings.publishEnabled.value)
+                                      const PopupMenuItem(
+                                        value: 'publier',
+                                        child: Text(
+                                          'Publier sur Spot (7 jours)',
+                                        ),
+                                      ),
+                                    if (s.isOnline)
+                                      const PopupMenuItem(
+                                        value: 'retirer',
+                                        child: Text('Retirer de Spot'),
+                                      ),
+                                    const PopupMenuItem(
+                                      value: 'supprimer',
+                                      child: Text('Supprimer'),
+                                    ),
+                                  ],
+                                ),
+                                IconButton(
+                                  tooltip: 'Voir sur la carte',
+                                  icon: const Icon(Icons.map_outlined),
+                                  onPressed: () => _showOnMap(s),
+                                ),
+                              ],
+                            ),
+                          ),
                           DataCell(Text(fmt.format(s.date))),
                           DataCell(
                             Row(
@@ -1598,40 +1633,6 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                                 s.diffMontee,
                                 s.diffDescente,
                               ].whereType<String>().join(' / '),
-                            ),
-                          ),
-                          DataCell(
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Voir sur la carte',
-                                  icon: const Icon(Icons.map_outlined),
-                                  onPressed: () => _showOnMap(s),
-                                ),
-                                PopupMenuButton<String>(
-                                  onSelected: (a) => _menu(s, a),
-                                  itemBuilder: (_) => [
-                                    if (!s.isOnline &&
-                                        SortieSettings.publishEnabled.value)
-                                      const PopupMenuItem(
-                                        value: 'publier',
-                                        child: Text(
-                                          'Publier sur Spot (7 jours)',
-                                        ),
-                                      ),
-                                    if (s.isOnline)
-                                      const PopupMenuItem(
-                                        value: 'retirer',
-                                        child: Text('Retirer de Spot'),
-                                      ),
-                                    const PopupMenuItem(
-                                      value: 'supprimer',
-                                      child: Text('Supprimer'),
-                                    ),
-                                  ],
-                                ),
-                              ],
                             ),
                           ),
                         ],
