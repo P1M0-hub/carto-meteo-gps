@@ -83,6 +83,118 @@ class RecTitle extends StatelessWidget {
   );
 }
 
+// ---------------------------------------------------------- Météo du jour
+
+/// Météo du jour d'une sortie, à partir du résumé gardé au départ
+/// (« Éclaircies, -6 / 2 °C, vent 25 km/h, neige 10 cm ») : pictogramme,
+/// températures, vent, neige ou pluie, et « Spot avait raison ».
+class MeteoDuJour extends StatelessWidget {
+  const MeteoDuJour(this.summary, {super.key, this.juste = false});
+  final String summary;
+  final bool juste;
+
+  static (IconData, Color) picto(String word) => switch (word) {
+    'Grand beau' => (Icons.wb_sunny, const Color(0xFFFFC107)),
+    'Éclaircies' => (Icons.wb_cloudy, const Color(0xFFFFD54F)),
+    'Couvert' => (Icons.cloud, const Color(0xFFB0BEC5)),
+    'Brouillard' => (Icons.foggy, const Color(0xFFB0BEC5)),
+    'Bruine' ||
+    'Pluie' ||
+    'Averses' => (Icons.water_drop, const Color(0xFF64B5F6)),
+    'Neige' || 'Averses de neige' => (Icons.ac_unit, const Color(0xFF81D4FA)),
+    'Orages' => (Icons.thunderstorm, const Color(0xFFFFB74D)),
+    _ => (Icons.cloud_queue, const Color(0xFFB0BEC5)),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = summary.split(', ');
+    final word = parts.first;
+    final (icon, color) = picto(word);
+    String? find(bool Function(String) t) => parts.skip(1).where(t).firstOrNull;
+    final temp = find((p) => p.contains('°C'));
+    final vent = find((p) => p.startsWith('vent'));
+    final neige = find((p) => p.startsWith('neige'));
+    final pluie = find((p) => p.startsWith('pluie'));
+    Widget fact(IconData i, String t) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(i, size: 18, color: Colors.white70),
+        const SizedBox(width: 4),
+        Text(t),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1E1E),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: juste ? const Color(0xFF43A047) : Colors.white24,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 40, color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Météo du jour, prévue par Spot',
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                    Text(
+                      word,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              if (temp != null) fact(Icons.thermostat, temp),
+              if (vent != null) fact(Icons.air, vent.replaceFirst('vent ', '')),
+              if (neige != null)
+                fact(Icons.ac_unit, neige.replaceFirst('neige ', '')),
+              if (pluie != null)
+                fact(Icons.water_drop, pluie.replaceFirst('pluie ', '')),
+            ],
+          ),
+          if (juste) ...[
+            const SizedBox(height: 8),
+            const Row(
+              children: [
+                Icon(Icons.check_circle, size: 18, color: Color(0xFF66BB6A)),
+                SizedBox(width: 6),
+                Text(
+                  'Spot avait raison',
+                  style: TextStyle(
+                    color: Color(0xFF66BB6A),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 // ------------------------------------------------------------- Bouton REC
 
 /// Icône du bouton « Ma sortie » : rond rouge dans un cercle blanc, avec
@@ -591,6 +703,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
   final _commentaire = TextEditingController();
   List<Summit> _nearby = const [];
   String? _prefillMsg;
+  String? _meteoMsg;
   bool _busy = false;
 
   @override
@@ -608,7 +721,11 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     _meteoCom.text = s.meteoCommentaire;
     _avalanches.text = s.avalanches;
     _commentaire.text = s.commentaire;
-    if (!s.infoDone && s.hasTrack) _prefill();
+    if (!s.infoDone && s.hasTrack) {
+      _prefill();
+    } else {
+      _fetchDayWeather();
+    }
   }
 
   @override
@@ -671,6 +788,23 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
         });
       }
     }
+    _fetchDayWeather();
+  }
+
+  /// Sortie sans météo gardée (entrée après coup) : la météo du jour de la
+  /// sortie, au sommet.
+  Future<void> _fetchDayWeather() async {
+    final p = s.sommet;
+    if (s.meteoPrevue.isNotEmpty || p == null) return;
+    setState(() => _meteoMsg = 'Recherche de la météo du jour…');
+    final t = await forecastSummary(p, day: s.date);
+    if (!mounted) return;
+    setState(() {
+      if (t != null && s.meteoPrevue.isEmpty) s.meteoPrevue = t;
+      _meteoMsg = t == null
+          ? 'Météo du jour introuvable (pas de réseau ?)'
+          : null;
+    });
   }
 
   void _applySummit(Summit m) {
@@ -737,6 +871,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
           ? 'Aucun sommet connu ici : lieu gardé, nom à écrire'
           : null;
     });
+    _fetchDayWeather();
   }
 
   Future<void> _searchSummit() async {
@@ -1059,10 +1194,9 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
               ),
               title('Météo'),
               if (s.meteoPrevue.isNotEmpty)
-                Text(
-                  'Prévu par Spot au départ : ${s.meteoPrevue}',
-                  style: const TextStyle(color: Colors.white70),
-                ),
+                MeteoDuJour(s.meteoPrevue, juste: s.meteoJuste)
+              else if (_meteoMsg != null)
+                Text(_meteoMsg!, style: const TextStyle(color: Colors.white60)),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: s.meteoJuste,
@@ -1813,22 +1947,15 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
                       '${s.s('altitude_depart') != null ? ' · départ ${s.s('altitude_depart')} m' : ''}'
                       '${s.s('altitude_chaussage') != null ? ' · chaussage ${s.s('altitude_chaussage')} m' : ''}',
           ),
-          section(
-            'Météo',
-            [
-                  if (s.s('meteo_prevue') != null)
-                    'Prévu par Spot : ${s.s('meteo_prevue')}',
-                  if (s.data['meteo_juste'] == true) 'Spot avait raison.',
-                  ?s.s('meteo_commentaire'),
-                ].join('\n').trim().isEmpty
-                ? null
-                : [
-                    if (s.s('meteo_prevue') != null)
-                      'Prévu par Spot : ${s.s('meteo_prevue')}',
-                    if (s.data['meteo_juste'] == true) 'Spot avait raison.',
-                    ?s.s('meteo_commentaire'),
-                  ].join('\n'),
-          ),
+          // Météo du jour : pictogramme, températures, vent, neige.
+          if (s.s('meteo_prevue') case final m?)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: MeteoDuJour(m, juste: s.data['meteo_juste'] == true),
+            )
+          else if (s.data['meteo_juste'] == true)
+            section('Météo', 'Spot avait raison.'),
+          section('Commentaire sur la météo', s.s('meteo_commentaire')),
           section('Neige', neige.isEmpty ? null : neige.join('\n')),
           section('Avalanches observées', s.s('avalanches')),
           section('Commentaire', s.s('commentaire')),

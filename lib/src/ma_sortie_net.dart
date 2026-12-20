@@ -164,7 +164,14 @@ Future<List<int?>> elevations(List<LatLng> pts, {http.Client? client}) async {
 
 /// Prévision du jour en un texte court, mémorisée au départ de la sortie
 /// (case « Spot avait raison »). Null sans réseau.
-Future<String?> forecastSummary(LatLng p, {http.Client? client}) async {
+/// Avec [day] : la météo de ce jour-là (sortie entrée après coup).
+Future<String?> forecastSummary(
+  LatLng p, {
+  DateTime? day,
+  http.Client? client,
+}) async {
+  String ymd(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   try {
     final c = client ?? http.Client();
     final res = await c
@@ -177,7 +184,12 @@ Future<String?> forecastSummary(LatLng p, {http.Client? client}) async {
                   'weather_code,temperature_2m_min,temperature_2m_max,'
                   'precipitation_sum,snowfall_sum,wind_speed_10m_max',
               'timezone': 'auto',
-              'forecast_days': '1',
+              if (day == null)
+                'forecast_days': '1'
+              else ...{
+                'start_date': ymd(day),
+                'end_date': ymd(day),
+              },
             },
           ),
         )
