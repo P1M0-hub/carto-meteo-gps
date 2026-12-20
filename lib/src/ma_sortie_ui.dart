@@ -10,10 +10,58 @@ import 'gpx.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_net.dart';
 import 'ma_sortie_store.dart';
+import 'spot_brand.dart';
 import 'spot_cloud.dart';
 import 'track_store.dart';
 
 const recRed = Color(0xFFE53935);
+
+/// Thème des écrans de Spot REC (Ma sortie) : fond noir, accents rouges.
+ThemeData recTheme() => ThemeData(
+  brightness: Brightness.dark,
+  fontFamily: 'Roboto',
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: recRed,
+    brightness: Brightness.dark,
+  ).copyWith(primary: recRed, onPrimary: Colors.white, surface: Colors.black),
+  scaffoldBackgroundColor: Colors.black,
+  canvasColor: Colors.black,
+  dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF141414)),
+  bottomSheetTheme: const BottomSheetThemeData(
+    backgroundColor: Color(0xFF141414),
+  ),
+  appBarTheme: const AppBarTheme(
+    backgroundColor: Colors.black,
+    foregroundColor: Colors.white,
+  ),
+);
+
+/// Écran ou fenêtre de Spot REC, dans son thème noir.
+Widget recThemed(Widget child) => Theme(data: recTheme(), child: child);
+
+/// Titre « Spot● » (point rouge) suivi de [text].
+class RecTitle extends StatelessWidget {
+  const RecTitle(this.text, {super.key, this.size = 22});
+  final String text;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      SpotSmall(size: size, rec: true),
+      SizedBox(width: size * 0.5),
+      Flexible(
+        child: Text(
+          text,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: size * 0.8, fontWeight: FontWeight.w600),
+        ),
+      ),
+    ],
+  );
+}
 
 // ------------------------------------------------------------- Bouton REC
 
@@ -137,53 +185,54 @@ Future<(SortieStart, bool)?> showSortieStartSheet(BuildContext context) {
   return showModalBottomSheet<(SortieStart, bool)>(
     context: context,
     showDragHandle: true,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  'Ma sortie',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+    builder: (ctx) => recThemed(
+      StatefulBuilder(
+        builder: (ctx, set) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: RecTitle('Ma sortie'),
                 ),
-              ),
-              ListTile(
-                leading: const RecIcon(size: 28),
-                title: const Text('Démarrer l\'enregistrement'),
-                subtitle: const Text(
-                  'La trace s\'enregistre, même écran éteint',
-                ),
-                onTap: () => Navigator.pop(ctx, (SortieStart.record, share)),
-              ),
-              if (SortieSettings.liveEnabled.value)
-                CheckboxListTile(
-                  value: share,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('Partager ma position'),
-                  subtitle: const Text('Un proche suit votre trace en direct'),
-                  secondary: IconButton(
-                    tooltip: 'À quoi ça sert ?',
-                    icon: const Icon(Icons.info_outline),
-                    onPressed: () => explainLiveShare(ctx),
+                ListTile(
+                  leading: const RecIcon(size: 28),
+                  title: const Text('Démarrer l\'enregistrement'),
+                  subtitle: const Text(
+                    'La trace s\'enregistre, même écran éteint',
                   ),
-                  onChanged: (v) async {
-                    if (v == true && !await explainLiveShare(ctx)) return;
-                    set(() => share = v ?? false);
-                  },
+                  onTap: () => Navigator.pop(ctx, (SortieStart.record, share)),
                 ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.edit_note, size: 30),
-                title: const Text('Publier une sortie sans trace'),
-                subtitle: const Text('Directement le formulaire'),
-                onTap: () => Navigator.pop(ctx, (SortieStart.noTrack, false)),
-              ),
-            ],
+                if (SortieSettings.liveEnabled.value)
+                  CheckboxListTile(
+                    value: share,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text('Partager ma position'),
+                    subtitle: const Text(
+                      'Un proche suit votre trace en direct',
+                    ),
+                    secondary: IconButton(
+                      tooltip: 'À quoi ça sert ?',
+                      icon: const Icon(Icons.info_outline),
+                      onPressed: () => explainLiveShare(ctx),
+                    ),
+                    onChanged: (v) async {
+                      if (v == true && !await explainLiveShare(ctx)) return;
+                      set(() => share = v ?? false);
+                    },
+                  ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.edit_note, size: 30),
+                  title: const Text('Publier une sortie sans trace'),
+                  subtitle: const Text('Directement le formulaire'),
+                  onTap: () => Navigator.pop(ctx, (SortieStart.noTrack, false)),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -195,33 +244,35 @@ Future<(SortieStart, bool)?> showSortieStartSheet(BuildContext context) {
 Future<bool> explainLiveShare(BuildContext context) async =>
     await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.share_location, size: 36),
-        title: const Text('Partager ma position'),
-        content: const SingleChildScrollView(
-          child: Text(
-            'En cas d\'incident ou d\'accident, un proche sait où vous êtes.\n\n'
-            '• Au démarrage, Spot crée un lien que vous envoyez par SMS, '
-            'WhatsApp, mail… avec le partage d\'Android.\n'
-            '• Ce lien ouvre une page qui montre votre trace et votre '
-            'dernière position.\n'
-            '• Pour économiser la batterie et les données, Spot envoie '
-            'votre position toutes les 5 minutes. Sans réseau, il envoie '
-            'tout dès que le réseau revient.\n'
-            '• Le lien cesse de marcher 24 h après la fin de la sortie, et '
-            'les positions sont effacées du serveur.',
+      builder: (ctx) => recThemed(
+        AlertDialog(
+          icon: const Icon(Icons.share_location, size: 36),
+          title: const RecTitle('Partager ma position', size: 20),
+          content: const SingleChildScrollView(
+            child: Text(
+              'En cas d\'incident ou d\'accident, un proche sait où vous êtes.\n\n'
+              '• Au démarrage, Spot crée un lien que vous envoyez par SMS, '
+              'WhatsApp, mail… avec le partage d\'Android.\n'
+              '• Ce lien ouvre une page qui montre votre trace et votre '
+              'dernière position.\n'
+              '• Pour économiser la batterie et les données, Spot envoie '
+              'votre position toutes les 5 minutes. Sans réseau, il envoie '
+              'tout dès que le réseau revient.\n'
+              '• Le lien cesse de marcher 24 h après la fin de la sortie, et '
+              'les positions sont effacées du serveur.',
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Partager'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Partager'),
-          ),
-        ],
       ),
     ) ??
     false;
@@ -237,7 +288,8 @@ Future<void> shareLiveLink(String link) => SharePlus.instance.share(
 // ------------------------------------------------------------- Fin de sortie
 
 /// Fin de l'enregistrement : garder, publier, remplir maintenant ou plus tard.
-/// Renvoie null si l'utilisateur annule (la trace reste dans « Mes traces »).
+/// Renvoie null si l'utilisateur choisit « Ne rien enregistrer » (après
+/// confirmation) : la trace est alors effacée par l'appelant.
 Future<({bool keep, bool publish, bool fillNow})?> askEndChoice(
   BuildContext context,
 ) {
@@ -246,53 +298,96 @@ Future<({bool keep, bool publish, bool fillNow})?> askEndChoice(
   return showDialog<({bool keep, bool publish, bool fillNow})>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => AlertDialog(
-        title: const Text('Sortie terminée'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: keep,
-              title: const Text('Garder dans mon appli'),
-              subtitle: const Text('Dans « Mes sorties », sur ce téléphone'),
-              onChanged: (v) => set(() => keep = v ?? false),
-            ),
-            if (SortieSettings.publishEnabled.value)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: publish,
-                title: const Text('Publier sur Spot'),
-                subtitle: const Text(
-                  'Visible par tous pendant 7 jours, puis effacée',
+    builder: (ctx) => recThemed(
+      StatefulBuilder(
+        // Le bouton retour ne doit pas effacer la sortie par erreur.
+        builder: (ctx, set) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: const RecTitle('Sortie terminée', size: 20),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: keep,
+                  title: const Text('Garder dans mon appli'),
+                  subtitle: const Text(
+                    'Dans « Mes sorties », sur ce téléphone',
+                  ),
+                  onChanged: (v) => set(() => keep = v ?? false),
                 ),
-                onChanged: (v) => set(() => publish = v ?? false),
+                if (SortieSettings.publishEnabled.value)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: publish,
+                    title: const Text('Publier sur Spot'),
+                    subtitle: const Text(
+                      'Visible par tous pendant 7 jours, puis effacée',
+                    ),
+                    onChanged: (v) => set(() => publish = v ?? false),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white60,
+                    ),
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    label: const Text('Ne rien enregistrer'),
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: ctx,
+                        builder: (c) => recThemed(
+                          AlertDialog(
+                            title: const Text('Ne rien enregistrer ?'),
+                            content: const Text(
+                              'La trace de cette sortie sera effacée du '
+                              'téléphone. Impossible de revenir en arrière.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(c, false),
+                                child: const Text('Annuler'),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(c, true),
+                                child: const Text('Effacer'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                      if (ok == true && ctx.mounted) Navigator.pop(ctx);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: !keep && !publish
+                    ? null
+                    : () => Navigator.pop(ctx, (
+                        keep: keep,
+                        publish: publish,
+                        fillNow: false,
+                      )),
+                child: const Text('Compléter plus tard'),
               ),
-          ],
+              FilledButton(
+                onPressed: !keep && !publish
+                    ? null
+                    : () => Navigator.pop(ctx, (
+                        keep: keep,
+                        publish: publish,
+                        fillNow: true,
+                      )),
+                child: const Text('Compléter maintenant'),
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: !keep && !publish
-                ? null
-                : () => Navigator.pop(ctx, (
-                    keep: keep,
-                    publish: publish,
-                    fillNow: false,
-                  )),
-            child: const Text('Compléter plus tard'),
-          ),
-          FilledButton(
-            onPressed: !keep && !publish
-                ? null
-                : () => Navigator.pop(ctx, (
-                    keep: keep,
-                    publish: publish,
-                    fillNow: true,
-                  )),
-            child: const Text('Compléter maintenant'),
-          ),
-        ],
       ),
     ),
   );
@@ -452,7 +547,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     final q = TextEditingController(text: _nom.text);
     final m = await showDialog<Summit>(
       context: context,
-      builder: (ctx) => _SummitSearch(controller: q),
+      builder: (ctx) => recThemed(_SummitSearch(controller: q)),
     );
     if (m != null) setState(() => _applySummit(m));
   }
@@ -595,215 +690,222 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
       ),
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Ma sortie'),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : _save,
-            child: const Text('Enregistrer'),
-          ),
-        ],
-      ),
-      body: AbsorbPointer(
-        absorbing: _busy,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-          children: [
-            if (_busy) const LinearProgressIndicator(),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event),
-              title: Text(fmt.format(s.date)),
-              subtitle: const Text('Date de la sortie'),
-              trailing: const Icon(Icons.edit),
-              onTap: () async {
-                final d = await showDatePicker(
-                  context: context,
-                  initialDate: s.date,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime.now().add(const Duration(days: 1)),
-                );
-                if (d != null) {
-                  setState(
-                    () => s.date = DateTime(
-                      d.year,
-                      d.month,
-                      d.day,
-                      s.date.hour,
-                      s.date.minute,
-                    ),
-                  );
-                }
-              },
-            ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: s.anonymous,
-              title: const Text('Rester anonyme'),
-              subtitle: const Text('Les participants ne sont pas publiés'),
-              onChanged: (v) => setState(() => s.anonymous = v ?? false),
-            ),
-            if (!s.anonymous) field(_participants, 'Participants (facultatif)'),
-            field(
-              _nom,
-              'Nom de la sortie (souvent le sommet)',
-              trailing: IconButton(
-                tooltip: 'Chercher un sommet',
-                icon: const Icon(Icons.search),
-                onPressed: _searchSummit,
-              ),
-            ),
-            if (_prefillMsg != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  _prefillMsg!,
-                  style: const TextStyle(color: Colors.black54, fontSize: 12.5),
-                ),
-              ),
-            if (_nearby.length > 1)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final m in _nearby)
-                      ActionChip(
-                        label: Text(
-                          m.elevation == null
-                              ? m.name
-                              : '${m.name} ${m.elevation} m',
-                        ),
-                        onPressed: () => setState(() => _applySummit(m)),
-                      ),
-                  ],
-                ),
-              ),
-            pair(
-              field(
-                _altSommet,
-                'Altitude du sommet',
-                number: true,
-                suffix: 'm',
-              ),
-              field(_massif, 'Massif'),
-            ),
-            pair(
-              field(_denivele, 'Dénivelé', number: true, suffix: 'm'),
-              dropdown(
-                'Orientation',
-                s.orientation,
-                sortieOrientations,
-                (v) => s.orientation = v,
-              ),
-            ),
-            pair(
-              dropdown(
-                'Difficulté montée',
-                s.diffMontee,
-                sortieDifficultes,
-                (v) => s.diffMontee = v,
-              ),
-              dropdown(
-                'Difficulté descente',
-                s.diffDescente,
-                sortieDifficultes,
-                (v) => s.diffDescente = v,
-              ),
-            ),
-            pair(
-              field(
-                _altDepart,
-                'Altitude de départ',
-                number: true,
-                suffix: 'm',
-              ),
-              field(
-                _altChaussage,
-                'Altitude de chaussage',
-                number: true,
-                suffix: 'm',
-              ),
-            ),
-            pair(
-              field(_hDepart, 'Heure de départ'),
-              field(_hArrivee, 'Heure d\'arrivée'),
-            ),
-            title('Météo'),
-            if (s.meteoPrevue.isNotEmpty)
-              Text(
-                'Prévu par Spot au départ : ${s.meteoPrevue}',
-                style: const TextStyle(color: Colors.black87),
-              ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: s.meteoJuste,
-              title: const Text('Spot avait raison'),
-              onChanged: (v) => setState(() => s.meteoJuste = v ?? false),
-            ),
-            field(_meteoCom, 'Commentaire sur la météo', lines: 2),
-            title('Conditions de neige'),
-            for (final b in s.neige) _snowRow(b),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(Icons.add),
-                label: const Text('Ajouter une tranche d\'altitude'),
-                onPressed: () => setState(() => s.neige.add(SnowBand())),
-              ),
-            ),
-            const SizedBox(height: 8),
-            field(_avalanches, 'Avalanches observées', lines: 2),
-            field(_commentaire, 'Commentaire personnel', lines: 3),
-            title('Photos (${s.photos.length} sur 6)'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final p in s.photos)
-                  _PhotoThumb(
-                    path: p,
-                    onDelete: () async {
-                      await deleteSortiePhoto(p);
-                      setState(() => s.photos.remove(p));
-                    },
-                  ),
-                if (s.photos.length < 6) ...[
-                  _addTile(
-                    Icons.photo_library_outlined,
-                    'Galerie',
-                    () => _addPhotos(ImageSource.gallery),
-                  ),
-                  _addTile(
-                    Icons.photo_camera_outlined,
-                    'Photo',
-                    () => _addPhotos(ImageSource.camera),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (SortieSettings.publishEnabled.value)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: s.publish,
-                title: const Text('Publier sur Spot'),
-                subtitle: Text(
-                  s.isOnline
-                      ? 'En ligne jusqu\'au ${DateFormat('d MMMM', 'fr_FR').format(s.publishedAt!.add(const Duration(days: 7)))}'
-                      : 'Visible par tous pendant 7 jours, de façon anonyme',
-                ),
-                onChanged: (v) => setState(() => s.publish = v),
-              ),
-            if (SortieSettings.publishEnabled.value) const PublishNotice(),
-            const SizedBox(height: 12),
-            FilledButton(
+    return recThemed(
+      Scaffold(
+        appBar: AppBar(
+          title: const RecTitle('Ma sortie'),
+          actions: [
+            TextButton(
               onPressed: _busy ? null : _save,
               child: const Text('Enregistrer'),
             ),
           ],
+        ),
+        body: AbsorbPointer(
+          absorbing: _busy,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+            children: [
+              if (_busy) const LinearProgressIndicator(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.event),
+                title: Text(fmt.format(s.date)),
+                subtitle: const Text('Date de la sortie'),
+                trailing: const Icon(Icons.edit),
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: s.date,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime.now().add(const Duration(days: 1)),
+                    builder: (_, child) => recThemed(child!),
+                  );
+                  if (d != null) {
+                    setState(
+                      () => s.date = DateTime(
+                        d.year,
+                        d.month,
+                        d.day,
+                        s.date.hour,
+                        s.date.minute,
+                      ),
+                    );
+                  }
+                },
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: s.anonymous,
+                title: const Text('Rester anonyme'),
+                subtitle: const Text('Les participants ne sont pas publiés'),
+                onChanged: (v) => setState(() => s.anonymous = v ?? false),
+              ),
+              if (!s.anonymous)
+                field(_participants, 'Participants (facultatif)'),
+              field(
+                _nom,
+                'Nom de la sortie (souvent le sommet)',
+                trailing: IconButton(
+                  tooltip: 'Chercher un sommet',
+                  icon: const Icon(Icons.search),
+                  onPressed: _searchSummit,
+                ),
+              ),
+              if (_prefillMsg != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _prefillMsg!,
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              if (_nearby.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final m in _nearby)
+                        ActionChip(
+                          label: Text(
+                            m.elevation == null
+                                ? m.name
+                                : '${m.name} ${m.elevation} m',
+                          ),
+                          onPressed: () => setState(() => _applySummit(m)),
+                        ),
+                    ],
+                  ),
+                ),
+              pair(
+                field(
+                  _altSommet,
+                  'Altitude du sommet',
+                  number: true,
+                  suffix: 'm',
+                ),
+                field(_massif, 'Massif'),
+              ),
+              pair(
+                field(_denivele, 'Dénivelé', number: true, suffix: 'm'),
+                dropdown(
+                  'Orientation',
+                  s.orientation,
+                  sortieOrientations,
+                  (v) => s.orientation = v,
+                ),
+              ),
+              pair(
+                dropdown(
+                  'Difficulté montée',
+                  s.diffMontee,
+                  sortieDifficultes,
+                  (v) => s.diffMontee = v,
+                ),
+                dropdown(
+                  'Difficulté descente',
+                  s.diffDescente,
+                  sortieDifficultes,
+                  (v) => s.diffDescente = v,
+                ),
+              ),
+              pair(
+                field(
+                  _altDepart,
+                  'Altitude de départ',
+                  number: true,
+                  suffix: 'm',
+                ),
+                field(
+                  _altChaussage,
+                  'Altitude de chaussage',
+                  number: true,
+                  suffix: 'm',
+                ),
+              ),
+              pair(
+                field(_hDepart, 'Heure de départ'),
+                field(_hArrivee, 'Heure d\'arrivée'),
+              ),
+              title('Météo'),
+              if (s.meteoPrevue.isNotEmpty)
+                Text(
+                  'Prévu par Spot au départ : ${s.meteoPrevue}',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: s.meteoJuste,
+                title: const Text('Spot avait raison'),
+                onChanged: (v) => setState(() => s.meteoJuste = v ?? false),
+              ),
+              field(_meteoCom, 'Commentaire sur la météo', lines: 2),
+              title('Conditions de neige'),
+              for (final b in s.neige) _snowRow(b),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.add),
+                  label: const Text('Ajouter une tranche d\'altitude'),
+                  onPressed: () => setState(() => s.neige.add(SnowBand())),
+                ),
+              ),
+              const SizedBox(height: 8),
+              field(_avalanches, 'Avalanches observées', lines: 2),
+              field(_commentaire, 'Commentaire personnel', lines: 3),
+              title('Photos (${s.photos.length} sur 6)'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final p in s.photos)
+                    _PhotoThumb(
+                      path: p,
+                      onDelete: () async {
+                        await deleteSortiePhoto(p);
+                        setState(() => s.photos.remove(p));
+                      },
+                    ),
+                  if (s.photos.length < 6) ...[
+                    _addTile(
+                      Icons.photo_library_outlined,
+                      'Galerie',
+                      () => _addPhotos(ImageSource.gallery),
+                    ),
+                    _addTile(
+                      Icons.photo_camera_outlined,
+                      'Photo',
+                      () => _addPhotos(ImageSource.camera),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (SortieSettings.publishEnabled.value)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: s.publish,
+                  title: const Text('Publier sur Spot'),
+                  subtitle: Text(
+                    s.isOnline
+                        ? 'En ligne jusqu\'au ${DateFormat('d MMMM', 'fr_FR').format(s.publishedAt!.add(const Duration(days: 7)))}'
+                        : 'Visible par tous pendant 7 jours, de façon anonyme',
+                  ),
+                  onChanged: (v) => setState(() => s.publish = v),
+                ),
+              if (SortieSettings.publishEnabled.value) const PublishNotice(),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _busy ? null : _save,
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -816,7 +918,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
       width: 84,
       height: 84,
       decoration: BoxDecoration(
-        border: Border.all(color: Colors.black26),
+        border: Border.all(color: Colors.white24),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -900,7 +1002,7 @@ class PublishNotice extends StatelessWidget {
     'et ses photos sont effacées du serveur au bout de 7 jours ; Spot ne '
     'garde aucune donnée au-delà. Les photos partent réduites, sans leur '
     'position GPS. Textes et photos publiés sous licence CC BY-SA 4.0.',
-    style: TextStyle(color: Colors.black54, fontSize: 12.5, height: 1.35),
+    style: TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.35),
   );
 }
 
@@ -911,18 +1013,20 @@ Future<String> publishWithFeedback(BuildContext context, Sortie s) async {
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => AlertDialog(
-      content: Row(
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(width: 20),
-          Expanded(
-            child: ValueListenableBuilder(
-              valueListenable: step,
-              builder: (_, v, _) => Text(v),
+    builder: (ctx) => recThemed(
+      AlertDialog(
+        content: Row(
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(width: 20),
+            Expanded(
+              child: ValueListenableBuilder(
+                valueListenable: step,
+                builder: (_, v, _) => Text(v),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   ).whenComplete(() => open = false);
@@ -958,7 +1062,7 @@ class _PhotoThumb extends StatelessWidget {
         child: FutureBuilder<Uint8List?>(
           future: readSortiePhoto(path),
           builder: (_, snap) => snap.data == null
-              ? Container(width: 84, height: 84, color: Colors.black12)
+              ? Container(width: 84, height: 84, color: Colors.white10)
               : Image.memory(
                   snap.data!,
                   width: 84,
@@ -974,7 +1078,7 @@ class _PhotoThumb extends StatelessWidget {
           onTap: onDelete,
           child: Container(
             decoration: const BoxDecoration(
-              color: Colors.black54,
+              color: Colors.white60,
               shape: BoxShape.circle,
             ),
             padding: const EdgeInsets.all(2),
@@ -1070,7 +1174,7 @@ class _SummitSearchState extends State<_SummitSearch> {
             padding: EdgeInsets.only(top: 8),
             child: Text(
               'Sommets : camptocamp.org',
-              style: TextStyle(fontSize: 11, color: Colors.black54),
+              style: TextStyle(fontSize: 11, color: Colors.white60),
             ),
           ),
         ],
@@ -1152,23 +1256,25 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
       case 'supprimer':
         final ok = await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Supprimer cette sortie ?'),
-            content: Text(
-              'La fiche et ses photos sont effacées de ce téléphone. '
-              '${s.hasTrack ? 'La trace reste dans « Mes traces ». ' : ''}'
-              '${s.isOnline ? 'La publication sur Spot est retirée aussi.' : ''}',
+          builder: (ctx) => recThemed(
+            AlertDialog(
+              title: const Text('Supprimer cette sortie ?'),
+              content: Text(
+                'La fiche et ses photos sont effacées de ce téléphone. '
+                '${s.hasTrack ? 'La trace reste dans « Mes traces ». ' : ''}'
+                '${s.isOnline ? 'La publication sur Spot est retirée aussi.' : ''}',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Annuler'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Supprimer'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Annuler'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Supprimer'),
-              ),
-            ],
           ),
         );
         if (ok != true) return;
@@ -1185,119 +1291,123 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
   @override
   Widget build(BuildContext context) {
     final fmt = DateFormat('d MMM y', 'fr_FR');
-    return Scaffold(
-      appBar: AppBar(title: const Text('Mes sorties')),
-      body: ListenableBuilder(
-        listenable: store,
-        builder: (_, _) {
-          if (store.items.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Aucune sortie pour l\'instant.\nTouchez « Ma sortie » en bas du volet pour en enregistrer une.',
-                  textAlign: TextAlign.center,
+    return recThemed(
+      Scaffold(
+        appBar: AppBar(title: const RecTitle('Mes sorties')),
+        body: ListenableBuilder(
+          listenable: store,
+          builder: (_, _) {
+            if (store.items.isEmpty) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Aucune sortie pour l\'instant.\nTouchez « Ma sortie » en bas du volet pour en enregistrer une.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
+            }
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SingleChildScrollView(
+                child: DataTable(
+                  showCheckboxColumn: false,
+                  columnSpacing: 18,
+                  columns: const [
+                    DataColumn(label: Text('Date')),
+                    DataColumn(label: Text('Sortie')),
+                    DataColumn(label: Text('Alt.'), numeric: true),
+                    DataColumn(label: Text('D+'), numeric: true),
+                    DataColumn(label: Text('Or.')),
+                    DataColumn(label: Text('Cot.')),
+                    DataColumn(label: Text('')),
+                  ],
+                  rows: [
+                    for (final s in store.items)
+                      DataRow(
+                        onSelectChanged: (_) => _edit(s),
+                        cells: [
+                          DataCell(Text(fmt.format(s.date))),
+                          DataCell(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (s.isOnline)
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 4),
+                                    child: Icon(
+                                      Icons.public,
+                                      size: 16,
+                                      color: Colors.green,
+                                    ),
+                                  ),
+                                if (s.needsInfo)
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 4),
+                                    child: Icon(
+                                      Icons.edit_note,
+                                      size: 18,
+                                      color: recRed,
+                                    ),
+                                  ),
+                                Text(s.title),
+                              ],
+                            ),
+                          ),
+                          DataCell(Text(s.altitudeSommet?.toString() ?? '')),
+                          DataCell(Text(s.denivele?.toString() ?? '')),
+                          DataCell(Text(s.orientation ?? '')),
+                          DataCell(
+                            Text(
+                              [
+                                s.diffMontee,
+                                s.diffDescente,
+                              ].whereType<String>().join(' / '),
+                            ),
+                          ),
+                          DataCell(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Voir sur la carte',
+                                  icon: const Icon(Icons.map_outlined),
+                                  onPressed: () => _showOnMap(s),
+                                ),
+                                PopupMenuButton<String>(
+                                  onSelected: (a) => _menu(s, a),
+                                  itemBuilder: (_) => [
+                                    if (!s.isOnline &&
+                                        SortieSettings.publishEnabled.value)
+                                      const PopupMenuItem(
+                                        value: 'publier',
+                                        child: Text(
+                                          'Publier sur Spot (7 jours)',
+                                        ),
+                                      ),
+                                    if (s.isOnline)
+                                      const PopupMenuItem(
+                                        value: 'retirer',
+                                        child: Text('Retirer de Spot'),
+                                      ),
+                                    const PopupMenuItem(
+                                      value: 'supprimer',
+                                      child: Text('Supprimer'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
             );
-          }
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SingleChildScrollView(
-              child: DataTable(
-                showCheckboxColumn: false,
-                columnSpacing: 18,
-                columns: const [
-                  DataColumn(label: Text('Date')),
-                  DataColumn(label: Text('Sortie')),
-                  DataColumn(label: Text('Alt.'), numeric: true),
-                  DataColumn(label: Text('D+'), numeric: true),
-                  DataColumn(label: Text('Or.')),
-                  DataColumn(label: Text('Cot.')),
-                  DataColumn(label: Text('')),
-                ],
-                rows: [
-                  for (final s in store.items)
-                    DataRow(
-                      onSelectChanged: (_) => _edit(s),
-                      cells: [
-                        DataCell(Text(fmt.format(s.date))),
-                        DataCell(
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (s.isOnline)
-                                const Padding(
-                                  padding: EdgeInsets.only(right: 4),
-                                  child: Icon(
-                                    Icons.public,
-                                    size: 16,
-                                    color: Colors.green,
-                                  ),
-                                ),
-                              if (s.needsInfo)
-                                const Padding(
-                                  padding: EdgeInsets.only(right: 4),
-                                  child: Icon(
-                                    Icons.edit_note,
-                                    size: 18,
-                                    color: recRed,
-                                  ),
-                                ),
-                              Text(s.title),
-                            ],
-                          ),
-                        ),
-                        DataCell(Text(s.altitudeSommet?.toString() ?? '')),
-                        DataCell(Text(s.denivele?.toString() ?? '')),
-                        DataCell(Text(s.orientation ?? '')),
-                        DataCell(
-                          Text(
-                            [
-                              s.diffMontee,
-                              s.diffDescente,
-                            ].whereType<String>().join(' / '),
-                          ),
-                        ),
-                        DataCell(
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Voir sur la carte',
-                                icon: const Icon(Icons.map_outlined),
-                                onPressed: () => _showOnMap(s),
-                              ),
-                              PopupMenuButton<String>(
-                                onSelected: (a) => _menu(s, a),
-                                itemBuilder: (_) => [
-                                  if (!s.isOnline &&
-                                      SortieSettings.publishEnabled.value)
-                                    const PopupMenuItem(
-                                      value: 'publier',
-                                      child: Text('Publier sur Spot (7 jours)'),
-                                    ),
-                                  if (s.isOnline)
-                                    const PopupMenuItem(
-                                      value: 'retirer',
-                                      child: Text('Retirer de Spot'),
-                                    ),
-                                  const PopupMenuItem(
-                                    value: 'supprimer',
-                                    child: Text('Supprimer'),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -1346,25 +1456,27 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
     final motif = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Signaler cette sortie'),
-        content: TextField(
-          controller: motif,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: 'Pourquoi ? (facultatif)',
+      builder: (ctx) => recThemed(
+        AlertDialog(
+          title: const Text('Signaler cette sortie'),
+          content: TextField(
+            controller: motif,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              hintText: 'Pourquoi ? (facultatif)',
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Signaler'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Signaler'),
-          ),
-        ],
       ),
     );
     if (ok != true) return;
@@ -1388,7 +1500,7 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
   Widget build(BuildContext context) {
     final s = _s;
     final fmt = DateFormat('EEEE d MMMM', 'fr_FR');
-    const grey = TextStyle(color: Colors.black54, fontSize: 12.5);
+    const grey = TextStyle(color: Colors.white60, fontSize: 12.5);
     final facts = [
       if (s.s('altitude_sommet') != null) '${s.s('altitude_sommet')} m',
       if (s.s('massif') != null) s.s('massif')!,
@@ -1512,7 +1624,7 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Container(
                               width: 150,
-                              color: Colors.black12,
+                              color: Colors.white10,
                               child: const Icon(Icons.broken_image),
                             ),
                           ),

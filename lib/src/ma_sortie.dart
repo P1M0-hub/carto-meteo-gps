@@ -147,6 +147,9 @@ class Sortie {
   /// Formulaire rempli au moins une fois.
   bool infoDone = false;
 
+  /// L'utilisateur a choisi « Ne plus me rappeler ».
+  bool reminderOff = false;
+
   String participants = '';
   bool anonymous = false;
   String nom = '';
@@ -190,6 +193,7 @@ class Sortie {
   /// Sans informations depuis moins de 24 h : Spot le rappelle.
   bool get needsInfo =>
       !infoDone &&
+      !reminderOff &&
       DateTime.now().difference(createdAt ?? date) < const Duration(hours: 24);
 
   String get title => nom.trim().isNotEmpty ? nom.trim() : 'Sortie sans nom';
@@ -202,6 +206,7 @@ class Sortie {
     'keep': keep,
     'publish': publish,
     'infoDone': infoDone,
+    'reminderOff': reminderOff,
     'participants': participants,
     'anonymous': anonymous,
     'nom': nom,
@@ -242,6 +247,7 @@ class Sortie {
       ..keep = j['keep'] as bool? ?? true
       ..publish = j['publish'] as bool? ?? false
       ..infoDone = j['infoDone'] as bool? ?? false
+      ..reminderOff = j['reminderOff'] as bool? ?? false
       ..participants = str('participants')
       ..anonymous = j['anonymous'] as bool? ?? false
       ..nom = str('nom')

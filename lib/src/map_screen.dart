@@ -170,6 +170,9 @@ class _MapScreenState extends State<MapScreen> {
   String _meteoPrevue = '';
   bool _wantForecast = false;
   bool _reminded = false;
+
+  /// Parties des paramètres ouvertes (les autres ne montrent que leur titre).
+  final Set<String> _openSettingsParts = {};
   int _avaDay = 0;
   bool _avaLoading = false;
   String? _avaError;
@@ -210,24 +213,45 @@ class _MapScreenState extends State<MapScreen> {
     _remindSortie();
   }
 
-  /// Pendant 24 h, rappelle qu'une sortie attend ses informations.
-  void _remindSortie() {
+  /// Pendant 24 h, à l'ouverture de Spot, rappelle qu'une sortie attend ses
+  /// informations. L'utilisateur peut aussi abandonner (« Ne plus me rappeler »).
+  Future<void> _remindSortie() async {
     final s = SortieStore.instance.waitingForInfo;
     if (s == null || _reminded || !mounted) return;
     _reminded = true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 12),
-        content: Text(
-          'Votre sortie du ${DateFormat('d MMMM', 'fr_FR').format(s.date)} '
-          'attend ses informations.',
-        ),
-        action: SnackBarAction(
-          label: 'Compléter',
-          onPressed: () => _openSortieForm(s),
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => recThemed(
+        AlertDialog(
+          title: const RecTitle('Ma sortie', size: 20),
+          content: Text(
+            'Votre sortie du ${DateFormat('EEEE d MMMM', 'fr_FR').format(s.date)} '
+            'attend ses informations.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'jamais'),
+              child: const Text('Ne plus me rappeler'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Plus tard'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'remplir'),
+              child: const Text('Compléter'),
+            ),
+          ],
         ),
       ),
     );
+    if (!mounted) return;
+    if (choice == 'remplir') {
+      await _openSortieForm(s);
+    } else if (choice == 'jamais') {
+      s.reminderOff = true;
+      await SortieStore.instance.save(s);
+    }
   }
 
   /// Chaque point enregistré : prévision du départ, partage en direct.
@@ -283,7 +307,8 @@ class _MapScreenState extends State<MapScreen> {
           (_neige && (p.getBool('webcams') ?? false));
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
-      _spotOutings = _neige && (p.getBool('spotOutings') ?? false);
+      // Sorties Spot : affichées avec les sorties ski de rando.
+      _spotOutings = _outings;
       _usage = {
         for (final k in p.getKeys())
           if (k.startsWith('use_${_m}_'))
@@ -342,7 +367,6 @@ class _MapScreenState extends State<MapScreen> {
     if (_neige) {
       await p.setBool('avalanche', _avalanche);
       await p.setBool('outings', _outings);
-      await p.setBool('spotOutings', _spotOutings);
     }
   }
 
@@ -872,6 +896,7 @@ class _MapScreenState extends State<MapScreen> {
     });
     _savePrefs();
     if (v) _loadOutings();
+    _setSpotOutings(v);
   }
 
   Future<void> _loadSpotOutings() async {
@@ -907,21 +932,26 @@ class _MapScreenState extends State<MapScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => PublishedSortieSheet(
-        sortie: o,
-        onShowTrack: (pts) {
-          Navigator.of(ctx).pop();
-          setState(() {
-            _follow = false;
-            _shownTrack = [for (final p in pts) TrackPoint(p, DateTime.now())];
-          });
-          _map.fitCamera(
-            CameraFit.coordinates(
-              coordinates: pts,
-              padding: const EdgeInsets.all(48),
-            ),
-          );
-        },
+      backgroundColor: const Color(0xFF141414),
+      builder: (ctx) => recThemed(
+        PublishedSortieSheet(
+          sortie: o,
+          onShowTrack: (pts) {
+            Navigator.of(ctx).pop();
+            setState(() {
+              _follow = false;
+              _shownTrack = [
+                for (final p in pts) TrackPoint(p, DateTime.now()),
+              ];
+            });
+            _map.fitCamera(
+              CameraFit.coordinates(
+                coordinates: pts,
+                padding: const EdgeInsets.all(48),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -1269,7 +1299,6 @@ class _MapScreenState extends State<MapScreen> {
           'snowDepth',
           'freshSnow',
           'outings',
-          'spotOutings',
           'webcams',
         ]
       : const [
@@ -1285,18 +1314,12 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Une couche est-elle affichée ? (le fond passe alors en gris)
   bool get _anyLayer =>
-      _wField != null ||
-      _avalanche ||
-      _slopes ||
-      _webcams ||
-      _outings ||
-      _spotOutings;
+      _wField != null || _avalanche || _slopes || _webcams || _outings;
 
   (String, IconData) _fluxInfo(String id) => switch (id) {
     'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
     'webcams' => ('Webcams', Icons.videocam_outlined),
     'outings' => ('Sorties ski de rando', Icons.downhill_skiing),
-    'spotOutings' => ('Sorties Spot', Icons.fiber_manual_record),
     'slopes' => ('Pentes > 30°', Icons.terrain),
     'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
     'freshSnow' => ('Neige fraîche', Icons.cloudy_snowing),
@@ -1314,7 +1337,6 @@ class _MapScreenState extends State<MapScreen> {
     'avalanche' => _avalanche,
     'webcams' => _webcams,
     'outings' => _outings,
-    'spotOutings' => _spotOutings,
     'slopes' => _slopes,
     _ => _wField?.name == id,
   };
@@ -1336,8 +1358,6 @@ class _MapScreenState extends State<MapScreen> {
         _setWebcams(on);
       case 'outings':
         _setOutings(on);
-      case 'spotOutings':
-        _setSpotOutings(on);
       case 'slopes':
         setState(() => _slopes = on);
         _savePrefs();
@@ -1805,6 +1825,32 @@ class _MapScreenState extends State<MapScreen> {
       padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
       child: Text(t.toUpperCase(), style: title),
     );
+    // Parties repliées : seul le titre s'affiche, un appui les ouvre.
+    List<Widget> fold(String t, List<Widget> kids) {
+      final open = _openSettingsParts.contains(t);
+      return [
+        InkWell(
+          onTap: () => setPage(
+            () =>
+                open ? _openSettingsParts.remove(t) : _openSettingsParts.add(t),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
+            child: Row(
+              children: [
+                Expanded(child: Text(t.toUpperCase(), style: title)),
+                Icon(
+                  open ? Icons.expand_less : Icons.expand_more,
+                  color: spotYellow,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (open) ...kids,
+        const Divider(color: Colors.white12, height: 1, indent: 16),
+      ];
+    }
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -1847,153 +1893,12 @@ class _MapScreenState extends State<MapScreen> {
                     },
                   ),
                 ),
-                // Mêmes réglages que le petit logo du volet des cartes.
-                section('Cartes'),
-                ListTile(
-                  leading: const SpotLogo(size: 26, mono: true),
-                  title: const Text('Réglages des cartes'),
-                  subtitle: const Text(
-                    'Cartes proposées, carte des couches, téléchargements',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await _openMapSettings();
-                    setPage(() {});
-                  },
-                ),
-                section('Météo'),
-                ListTile(
-                  leading: const Icon(Icons.auto_awesome),
-                  title: const Text('Choix des modèles'),
-                  subtitle: Text(
-                    '${modelMode.value.label} · ${modelMode.value.detail}',
-                  ),
-                  onTap: () async {
-                    if (await showModelModePicker(ctx)) _loadGrid();
-                    setPage(() {});
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.tune),
-                  title: Text(
-                    modelMode.value == ModelMode.pimo
-                        ? 'Pays par défaut'
-                        : 'Modèle météo par défaut',
-                  ),
-                  subtitle: Text(
-                    '${selectedModel.value.name} · '
-                    '${selectedModel.value.detail}',
-                  ),
-                  onTap: () async {
-                    if (await showModelPicker(ctx)) _loadGrid();
-                    setPage(() {});
-                  },
-                ),
-                if (modelMode.value == ModelMode.pimo)
+                if (!kIsWeb)
                   ListTile(
-                    leading: const Icon(Icons.flag_outlined),
-                    title: const Text('Pays utilisés'),
-                    subtitle: Text(
-                      [
-                        for (final c in modelCountries)
-                          if (enabledCountries.value.contains(c.code)) c.name,
-                      ].join(', '),
-                    ),
-                    onTap: () async {
-                      await showCountriesPicker(ctx);
-                      setPage(() {});
-                    },
-                  )
-                else
-                  ListTile(
-                    leading: const Icon(Icons.checklist),
-                    title: Text(
-                      modelMode.value == ModelMode.auto
-                          ? 'Modèles compilés'
-                          : 'Modèles proposés',
-                    ),
-                    subtitle: Text(
-                      '${enabledModelIds.value.length} sur '
-                      '${weatherModels.length}'
-                      '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · dans le bandeau et le météogramme'}',
-                    ),
-                    onTap: () async {
-                      await showEnabledModelsPicker(ctx);
-                      setPage(() {});
-                    },
-                  ),
-                ValueListenableBuilder<double>(
-                  valueListenable: omCallsToday,
-                  builder: (_, n, _) => ListTile(
-                    leading: const Icon(Icons.data_usage),
-                    title: Text(
-                      'Appels Open-Meteo aujourd\'hui : ${n.round()} '
-                      'sur 10 000',
-                    ),
-                    subtitle: const Text(
-                      'Les données déjà chargées sont gardées et ne sont '
-                      'redemandées qu\'à la sortie d\'un nouveau calcul du modèle.',
-                    ),
-                  ),
-                ),
-                section('Tuto'),
-                ListTile(
-                  leading: const Icon(Icons.play_circle_outline),
-                  title: const Text('Revoir le tuto'),
-                  subtitle: const Text('Toucher l\'écran l\'arrête'),
-                  onTap: () => showTutorial(ctx),
-                ),
-                ValueListenableBuilder<int>(
-                  valueListenable: tutorialAutoPlays,
-                  builder: (_, n, _) => SwitchListTile(
-                    secondary: const Icon(Icons.school_outlined),
-                    title: const Text('Tuto au démarrage'),
-                    subtitle: Text(
-                      tutorialAutoEnabled
-                          ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
-                                'il se désactive'
-                          : 'Désactivé · le réactiver pour '
-                                '$tutorialMaxAutoPlays démarrages',
-                    ),
-                    value: tutorialAutoEnabled,
-                    onChanged: setTutorialAuto,
-                  ),
-                ),
-                if (!kIsWeb) ...[
-                  section('Enregistrer ma sortie'),
-                  _settingSwitch(
-                    setPage,
-                    SortieSettings.enabled,
-                    'Module « Ma sortie »',
-                    'Désactivé : le bouton enregistre une simple trace',
-                    const Padding(
+                    leading: const Padding(
                       padding: EdgeInsets.all(3),
                       child: RecIcon(size: 20),
                     ),
-                  ),
-                  _settingSwitch(
-                    setPage,
-                    SortieSettings.publishEnabled,
-                    'Partage sur Spot',
-                    'Proposer de publier la sortie 7 jours',
-                    const Icon(Icons.public),
-                  ),
-                  _settingSwitch(
-                    setPage,
-                    SortieSettings.liveEnabled,
-                    'Partage en temps réel',
-                    'Proposer d\'envoyer un lien qui suit ma position',
-                    const Icon(Icons.share_location),
-                  ),
-                  _settingSwitch(
-                    setPage,
-                    SortieSettings.anonymous,
-                    'Rester anonyme',
-                    'Ne pas publier les participants (par défaut)',
-                    const Icon(Icons.visibility_off_outlined),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.table_rows_outlined),
                     title: const Text('Mes sorties'),
                     subtitle: const Text('Tableau, et affichage sur la carte'),
                     trailing: const Icon(Icons.chevron_right),
@@ -2002,108 +1907,260 @@ class _MapScreenState extends State<MapScreen> {
                       await _openSorties();
                     },
                   ),
+                if (!kIsWeb)
+                  ...fold('Enregistrer ma sortie', [
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.enabled,
+                      'Module « Ma sortie »',
+                      'Désactivé : le bouton enregistre une simple trace',
+                      const Padding(
+                        padding: EdgeInsets.all(3),
+                        child: RecIcon(size: 20),
+                      ),
+                    ),
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.publishEnabled,
+                      'Partage sur Spot',
+                      'Proposer de publier la sortie 7 jours',
+                      const Icon(Icons.public),
+                    ),
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.liveEnabled,
+                      'Partage en temps réel',
+                      'Proposer d\'envoyer un lien qui suit ma position',
+                      const Icon(Icons.share_location),
+                    ),
+                    _settingSwitch(
+                      setPage,
+                      SortieSettings.anonymous,
+                      'Rester anonyme',
+                      'Ne pas publier les participants (par défaut)',
+                      const Icon(Icons.visibility_off_outlined),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: Text(
+                        'Spot diffuse les sorties de façon anonyme et ne garde '
+                        'aucune donnée au-delà de 7 jours : sorties publiées, '
+                        'photos et positions partagées sont effacées du '
+                        'serveur. Les sorties gardées restent sur ce téléphone.',
+                        style: TextStyle(color: Colors.white70, height: 1.35),
+                      ),
+                    ),
+                  ]),
+                ...fold('Cartes', [
+                  ListTile(
+                    leading: const SpotLogo(size: 26, mono: true),
+                    title: const Text('Réglages des cartes'),
+                    subtitle: const Text(
+                      'Cartes proposées, carte des couches, téléchargements',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await _openMapSettings();
+                      setPage(() {});
+                    },
+                  ),
+                ]),
+                ...fold('Météo', [
+                  ListTile(
+                    leading: const Icon(Icons.auto_awesome),
+                    title: const Text('Choix des modèles'),
+                    subtitle: Text(
+                      '${modelMode.value.label} · ${modelMode.value.detail}',
+                    ),
+                    onTap: () async {
+                      if (await showModelModePicker(ctx)) _loadGrid();
+                      setPage(() {});
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.tune),
+                    title: Text(
+                      modelMode.value == ModelMode.pimo
+                          ? 'Pays par défaut'
+                          : 'Modèle météo par défaut',
+                    ),
+                    subtitle: Text(
+                      '${selectedModel.value.name} · '
+                      '${selectedModel.value.detail}',
+                    ),
+                    onTap: () async {
+                      if (await showModelPicker(ctx)) _loadGrid();
+                      setPage(() {});
+                    },
+                  ),
+                  if (modelMode.value == ModelMode.pimo)
+                    ListTile(
+                      leading: const Icon(Icons.flag_outlined),
+                      title: const Text('Pays utilisés'),
+                      subtitle: Text(
+                        [
+                          for (final c in modelCountries)
+                            if (enabledCountries.value.contains(c.code)) c.name,
+                        ].join(', '),
+                      ),
+                      onTap: () async {
+                        await showCountriesPicker(ctx);
+                        setPage(() {});
+                      },
+                    )
+                  else
+                    ListTile(
+                      leading: const Icon(Icons.checklist),
+                      title: Text(
+                        modelMode.value == ModelMode.auto
+                            ? 'Modèles compilés'
+                            : 'Modèles proposés',
+                      ),
+                      subtitle: Text(
+                        '${enabledModelIds.value.length} sur '
+                        '${weatherModels.length}'
+                        '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · dans le bandeau et le météogramme'}',
+                      ),
+                      onTap: () async {
+                        await showEnabledModelsPicker(ctx);
+                        setPage(() {});
+                      },
+                    ),
+                  ValueListenableBuilder<double>(
+                    valueListenable: omCallsToday,
+                    builder: (_, n, _) => ListTile(
+                      leading: const Icon(Icons.data_usage),
+                      title: Text(
+                        'Appels Open-Meteo aujourd\'hui : ${n.round()} '
+                        'sur 10 000',
+                      ),
+                      subtitle: const Text(
+                        'Les données déjà chargées sont gardées et ne sont '
+                        'redemandées qu\'à la sortie d\'un nouveau calcul du modèle.',
+                      ),
+                    ),
+                  ),
+                ]),
+                ...fold('Tuto', [
+                  ListTile(
+                    leading: const Icon(Icons.play_circle_outline),
+                    title: const Text('Revoir le tuto'),
+                    subtitle: const Text('Toucher l\'écran l\'arrête'),
+                    onTap: () => showTutorial(ctx),
+                  ),
+                  ValueListenableBuilder<int>(
+                    valueListenable: tutorialAutoPlays,
+                    builder: (_, n, _) => SwitchListTile(
+                      secondary: const Icon(Icons.school_outlined),
+                      title: const Text('Tuto au démarrage'),
+                      subtitle: Text(
+                        tutorialAutoEnabled
+                            ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
+                                  'il se désactive'
+                            : 'Désactivé · le réactiver pour '
+                                  '$tutorialMaxAutoPlays démarrages',
+                      ),
+                      value: tutorialAutoEnabled,
+                      onChanged: setTutorialAuto,
+                    ),
+                  ),
+                ]),
+                ...fold('Traces GPS', [
+                  ListTile(
+                    leading: const Icon(Icons.route),
+                    title: const Text('Mes traces'),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      await _openTracks();
+                    },
+                  ),
+                ]),
+                ...fold('Sources', [
                   const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
                     child: Text(
-                      'Spot diffuse les sorties de façon anonyme et ne garde '
-                      'aucune donnée au-delà de 7 jours : sorties publiées, '
-                      'photos et positions partagées sont effacées du '
-                      'serveur. Les sorties gardées restent sur ce téléphone.',
+                      'Spot fonctionne avec des flux de données libres. '
+                      'Les modèles les plus précis pour l\'arc alpin sont '
+                      'disponibles. La limitation des modèles gratuits est la '
+                      'durée de la prévision.',
                       style: TextStyle(color: Colors.white70, height: 1.35),
                     ),
                   ),
-                ],
-                section('Traces GPS'),
-                ListTile(
-                  leading: const Icon(Icons.route),
-                  title: const Text('Mes traces'),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await _openTracks();
-                  },
-                ),
-                section('Sources'),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Text(
-                    'Spot fonctionne avec des flux de données libres. '
-                    'Les modèles les plus précis pour l\'arc alpin sont '
-                    'disponibles. La limitation des modèles gratuits est la '
-                    'durée de la prévision.',
-                    style: TextStyle(color: Colors.white70, height: 1.35),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.info_outline),
-                  title: const Text(
-                    'Voir tous les modèles disponibles, leur période et '
-                    'leurs pas',
-                  ),
-                  onTap: () => Navigator.of(ctx).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          Theme(data: _darkTheme(), child: const SourcesPage()),
+                  ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text(
+                      'Voir tous les modèles disponibles, leur période et '
+                      'leurs pas',
                     ),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.copyright),
-                  title: const Text(
-                    'Droits d\'auteur et conditions d\'utilisation',
-                  ),
-                  onTap: () => Navigator.of(ctx).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          Theme(data: _darkTheme(), child: const LegalPage()),
-                    ),
-                  ),
-                ),
-                if (updatesSupported) ...[
-                  section('Mises à jour'),
-                  FutureBuilder<String>(
-                    future: installedVersion(),
-                    builder: (_, snap) => ListTile(
-                      leading: const Icon(Icons.system_update_outlined),
-                      title: const Text('Rechercher une mise à jour'),
-                      subtitle: Text(
-                        snap.hasData
-                            ? 'Version installée : ${snap.data}'
-                            : 'Version installée : …',
+                    onTap: () => Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => Theme(
+                          data: _darkTheme(),
+                          child: const SourcesPage(),
+                        ),
                       ),
-                      onTap: () => checkForUpdateManually(ctx),
                     ),
                   ),
-                ],
-                section('Comptes'),
-                ListTile(
-                  leading: const Icon(Icons.videocam_outlined),
-                  title: const Text('Clé webcams (Windy)'),
-                  subtitle: Text(
-                    windyKey.value.isNotEmpty
-                        ? 'Renseignée'
-                        : serverHas('webcams')
-                        ? 'Non nécessaire : fournie par le serveur'
-                        : 'Non renseignée',
-                  ),
-                  onTap: () async {
-                    await showWindyKeyDialog(ctx);
-                    setPage(() {});
-                    if (_webcams) _loadWebcams();
-                  },
-                ),
-                ValueListenableBuilder<bool>(
-                  valueListenable: usageEnabled,
-                  builder: (_, on, _) => SwitchListTile(
-                    secondary: const Icon(Icons.bar_chart_outlined),
-                    title: const Text('Compter mon utilisation'),
-                    subtitle: const Text(
-                      'Anonyme : un signal par jour, sans position ni '
-                      'donnée personnelle',
+                  ListTile(
+                    leading: const Icon(Icons.copyright),
+                    title: const Text(
+                      'Droits d\'auteur et conditions d\'utilisation',
                     ),
-                    value: on,
-                    onChanged: setUsageEnabled,
+                    onTap: () => Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            Theme(data: _darkTheme(), child: const LegalPage()),
+                      ),
+                    ),
                   ),
-                ),
+                ]),
+                if (updatesSupported)
+                  ...fold('Mises à jour', [
+                    FutureBuilder<String>(
+                      future: installedVersion(),
+                      builder: (_, snap) => ListTile(
+                        leading: const Icon(Icons.system_update_outlined),
+                        title: const Text('Rechercher une mise à jour'),
+                        subtitle: Text(
+                          snap.hasData
+                              ? 'Version installée : ${snap.data}'
+                              : 'Version installée : …',
+                        ),
+                        onTap: () => checkForUpdateManually(ctx),
+                      ),
+                    ),
+                  ]),
+                ...fold('Comptes', [
+                  ListTile(
+                    leading: const Icon(Icons.videocam_outlined),
+                    title: const Text('Clé webcams (Windy)'),
+                    subtitle: Text(
+                      windyKey.value.isNotEmpty
+                          ? 'Renseignée'
+                          : serverHas('webcams')
+                          ? 'Non nécessaire : fournie par le serveur'
+                          : 'Non renseignée',
+                    ),
+                    onTap: () async {
+                      await showWindyKeyDialog(ctx);
+                      setPage(() {});
+                      if (_webcams) _loadWebcams();
+                    },
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: usageEnabled,
+                    builder: (_, on, _) => SwitchListTile(
+                      secondary: const Icon(Icons.bar_chart_outlined),
+                      title: const Text('Compter mon utilisation'),
+                      subtitle: const Text(
+                        'Anonyme : un signal par jour, sans position ni '
+                        'donnée personnelle',
+                      ),
+                      value: on,
+                      onChanged: setUsageEnabled,
+                    ),
+                  ),
+                ]),
                 ListTile(
                   leading: const Icon(Icons.home_outlined),
                   title: const Text('Revenir à l\'accueil'),
@@ -2230,48 +2287,55 @@ class _MapScreenState extends State<MapScreen> {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                _recorder.paused ? Icons.play_arrow : Icons.pause,
-                size: 30,
+      backgroundColor: const Color(0xFF141414),
+      builder: (ctx) => recThemed(
+        SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 4),
+                child: RecTitle('Ma sortie', size: 20),
               ),
-              title: Text(_recorder.paused ? 'Reprendre' : 'Pause'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _recorder.togglePause();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.stop, size: 30, color: recRed),
-              title: const Text('Terminer la sortie'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _endSortie();
-              },
-            ),
-            if (_live != null)
               ListTile(
-                leading: const Icon(Icons.share_location, size: 28),
-                title: const Text('Renvoyer le lien de ma position'),
+                leading: Icon(
+                  _recorder.paused ? Icons.play_arrow : Icons.pause,
+                  size: 30,
+                ),
+                title: Text(_recorder.paused ? 'Reprendre' : 'Pause'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  shareLiveLink(_live!.link);
-                },
-              )
-            else if (SortieSettings.liveEnabled.value)
-              ListTile(
-                leading: const Icon(Icons.share_location, size: 28),
-                title: const Text('Partager ma position'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  if (await explainLiveShare(context)) _startLiveShare();
+                  _recorder.togglePause();
                 },
               ),
-          ],
+              ListTile(
+                leading: const Icon(Icons.stop, size: 30, color: recRed),
+                title: const Text('Terminer la sortie'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _endSortie();
+                },
+              ),
+              if (_live != null)
+                ListTile(
+                  leading: const Icon(Icons.share_location, size: 28),
+                  title: const Text('Renvoyer le lien de ma position'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    shareLiveLink(_live!.link);
+                  },
+                )
+              else if (SortieSettings.liveEnabled.value)
+                ListTile(
+                  leading: const Icon(Icons.share_location, size: 28),
+                  title: const Text('Partager ma position'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    if (await explainLiveShare(context)) _startLiveShare();
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -2294,7 +2358,16 @@ class _MapScreenState extends State<MapScreen> {
     }
     final c = await askEndChoice(context);
     if (!mounted) return;
-    if (c == null) return;
+    if (c == null) {
+      // « Ne rien enregistrer » : la trace est effacée.
+      await f.delete();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sortie effacée, rien n\'est gardé.')),
+        );
+      }
+      return;
+    }
     final s = newSortie(trackFile: f.name, date: started)
       ..keep = c.keep
       ..publish = c.publish
@@ -2412,22 +2485,17 @@ class _MapScreenState extends State<MapScreen> {
         _bandRow(
           title: 'Sorties ski de rando',
           source: 'camptocamp.org, skitour.fr (traces), gipfelbuch.ch…',
-          busy: _outingLoading,
+          busy: _outingLoading || _spotLoading,
           onClose: () => _setOutings(false),
           child: Text(
-            _outingMsg ?? 'Chargement des sorties…',
-            style: const TextStyle(fontSize: 12),
-          ),
-        ),
-      if (_spotOutings)
-        _bandRow(
-          title: 'Sorties Spot',
-          source: 'publiées par les utilisateurs de Spot, 7 jours',
-          busy: _spotLoading,
-          onRefresh: _loadSpotOutings,
-          onClose: () => _setSpotOutings(false),
-          child: Text(
-            _spotMsg ?? 'Chargement des sorties…',
+            [
+              _outingMsg ?? 'Chargement des sorties…',
+              // Sorties publiées par les utilisateurs de Spot (pastille noire).
+              if (_spotList.isNotEmpty)
+                '${_spotList.length} sorties Spot (pastille noire)'
+              else if (_spotMsg != null && _spotMsg!.contains('indisponibles'))
+                'sorties Spot indisponibles',
+            ].join(' · '),
             style: const TextStyle(fontSize: 12),
           ),
         ),
