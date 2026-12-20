@@ -2165,8 +2165,8 @@ class _MapScreenState extends State<MapScreen> {
                       secondary: const Icon(Icons.bar_chart_outlined),
                       title: const Text('Compter mon utilisation'),
                       subtitle: const Text(
-                        'Anonyme : un signal par jour, sans position ni '
-                        'donnée personnelle',
+                        'Anonyme : un signal par jour et les plantages, '
+                        'sans position ni donnée personnelle',
                       ),
                       value: on,
                       onChanged: setUsageEnabled,

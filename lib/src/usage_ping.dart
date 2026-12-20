@@ -25,7 +25,10 @@ const _statsApi = String.fromEnvironment(
 
 const _kId = 'usageId';
 const _kLastDay = 'usageLastDay';
-const _kEnabled = 'usageEnabled';
+const _kEnabled = usageEnabledKey;
+
+/// Réglage « Compter mon utilisation » (aussi lu pour les plantages).
+const usageEnabledKey = 'usageEnabled';
 
 /// Vrai si l'utilisateur accepte le comptage (oui par défaut).
 final usageEnabled = ValueNotifier<bool>(true);
@@ -45,7 +48,8 @@ String newUsageId([Random? random]) {
   ).join();
 }
 
-String get _platform {
+/// Plateforme envoyée au serveur : android, web, windows…
+String get usagePlatform {
   if (kIsWeb) return 'web';
   return switch (defaultTargetPlatform) {
     TargetPlatform.android => 'android',
@@ -83,7 +87,7 @@ Future<void> sendDailyUsagePing({
     // La version web hébergée avec le serveur l'appelle à côté d'elle.
     final base = serverFound ? serverUri('ping') : Uri.parse(_statsApi);
     final uri = base.replace(
-      queryParameters: {'r': 'ping', 'id': id, 'p': _platform, 'v': v},
+      queryParameters: {'r': 'ping', 'id': id, 'p': usagePlatform, 'v': v},
     );
     final c = client ?? http.Client();
     final res = await c.get(uri).timeout(const Duration(seconds: 8));
