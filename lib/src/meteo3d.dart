@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import 'meteo3d_frame.dart';
-import 'place_actions.dart'
+import 'meteo3d_frame.dart'
     if (dart.library.js_interop) 'meteo3d_frame_web.dart';
+import 'place_actions.dart';
 
 /// Météo en 3D autour d'un point : relief, nuages, pluie ou neige qui
 /// tombe, vent et température selon l'altitude, avec le météogramme de 5
