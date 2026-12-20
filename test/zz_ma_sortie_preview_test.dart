@@ -164,4 +164,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await shoot(tester, key, 'bouton-et-menu');
   }, skip: out == null);
+
+  testWidgets('aperçu du menu de départ', (tester) async {
+    await fonts();
+    tester.view.physicalSize = const Size(412 * 2, 900 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    late BuildContext c;
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          theme: ThemeData(fontFamily: 'Roboto'),
+          home: Builder(
+            builder: (ctx) {
+              c = ctx;
+              return const Scaffold();
+            },
+          ),
+        ),
+      ),
+    );
+    showSortieStartSheet(c);
+    await tester.pumpAndSettle();
+    await shoot(tester, key, 'menu-depart');
+  }, skip: out == null);
 }

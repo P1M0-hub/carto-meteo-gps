@@ -56,7 +56,11 @@ class RecTitle extends StatelessWidget {
         child: Text(
           text,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: size * 0.8, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: size * 0.8,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     ],
@@ -185,6 +189,7 @@ Future<(SortieStart, bool)?> showSortieStartSheet(BuildContext context) {
   return showModalBottomSheet<(SortieStart, bool)>(
     context: context,
     showDragHandle: true,
+    backgroundColor: const Color(0xFF141414),
     builder: (ctx) => recThemed(
       StatefulBuilder(
         builder: (ctx, set) => SafeArea(
@@ -280,7 +285,9 @@ Future<bool> explainLiveShare(BuildContext context) async =>
 /// Ouvre le partage Android avec le lien de suivi.
 Future<void> shareLiveLink(String link) => SharePlus.instance.share(
   ShareParams(
-    text: 'Suivez ma sortie en direct sur Spot : $link',
+    text:
+        'Suivez ma sortie en direct sur Spot : $link\n'
+        'Spot, cartes et météo de montagne : https://spot.maxofficine.fr',
     subject: 'Ma sortie en direct',
   ),
 );

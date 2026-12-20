@@ -13,18 +13,7 @@ class PlaceActions extends StatelessWidget {
     message: tip,
     child: GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 34,
-        height: 34,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: const Color(0xFF0A2540),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 2),
-          boxShadow: const [BoxShadow(blurRadius: 5, color: Colors.black38)],
-        ),
-        child: child,
-      ),
+      child: RoundBadge(child: child),
     ),
   );
 
@@ -32,29 +21,61 @@ class PlaceActions extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      _round(
-        'Météogramme',
-        const CustomPaint(size: Size.square(20), painter: GramIconPainter()),
-        onGram,
-      ),
+      _round('Météogramme', const GramIcon(), onGram),
       if (on3d case final f?) ...[
         const SizedBox(width: 8),
-        _round(
-          'Météo en 3D',
-          const Text(
-            '3D',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-              height: 1,
-            ),
-          ),
-          f,
-        ),
+        _round('Météo en 3D', const Text3d(), f),
       ],
     ],
   );
+}
+
+/// Rond bleu nuit cerclé de blanc des icônes météogramme et 3D.
+class RoundBadge extends StatelessWidget {
+  const RoundBadge({super.key, required this.child, this.size = 34});
+  final Widget child;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: const Color(0xFF0A2540),
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: size >= 30 ? 2 : 1.5),
+      boxShadow: const [BoxShadow(blurRadius: 5, color: Colors.black38)],
+    ),
+    child: child,
+  );
+}
+
+/// Texte « 3D » de l'icône de la météo en 3D.
+class Text3d extends StatelessWidget {
+  const Text3d({super.key, this.fontSize = 12});
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    '3D',
+    style: TextStyle(
+      color: Colors.white,
+      fontSize: fontSize,
+      fontWeight: FontWeight.w900,
+      height: 1,
+    ),
+  );
+}
+
+/// Dessin du météogramme, à la taille voulue.
+class GramIcon extends StatelessWidget {
+  const GramIcon({super.key, this.size = 20});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size.square(size), painter: const GramIconPainter());
 }
 
 /// Icône du météogramme : barres de pluie bleues et courbe de température.

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'favorites.dart';
 import 'geocoding.dart';
 import 'meteo3d.dart';
+import 'place_actions.dart';
 import 'meteogram.dart';
 import 'settings.dart';
 import 'snow.dart';
@@ -309,7 +310,10 @@ class _WeatherPageState extends State<WeatherPage> {
                       // Météo en 3D autour du point (Android et iOS).
                       if (meteo3dAvailable)
                         ActionChip(
-                          avatar: const Icon(Icons.view_in_ar, size: 18),
+                          avatar: const RoundBadge(
+                            size: 24,
+                            child: Text3d(fontSize: 9),
+                          ),
                           label: const Text('Météo en 3D'),
                           onPressed: () async {
                             final name = await _name;

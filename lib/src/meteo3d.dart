@@ -7,7 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import 'meteo3d_frame.dart'
+import 'meteo3d_frame.dart';
+import 'place_actions.dart'
     if (dart.library.js_interop) 'meteo3d_frame_web.dart';
 
 /// Météo en 3D autour d'un point : relief, nuages, pluie ou neige qui
@@ -68,9 +69,14 @@ class Meteo3dPage extends StatefulWidget {
     required this.point,
     this.name,
     this.models = const [],
+    this.onGram,
   });
   final LatLng point;
   final String? name;
+
+  /// Bouton météogramme à côté du retour. Absent : la 3D a été ouverte
+  /// depuis le météogramme, le bouton y revient simplement.
+  final VoidCallback? onGram;
 
   /// Modèles du météogramme (Open-Meteo), du plus précis au moins précis.
   final List<String> models;
@@ -136,6 +142,19 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
               ),
               onPressed: () => Navigator.of(context).maybePop(),
               icon: const Icon(Icons.arrow_back),
+            ),
+          ),
+        ),
+        // À côté du retour : le météogramme du même lieu.
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(62, 11, 8, 8),
+            child: Tooltip(
+              message: 'Météogramme',
+              child: GestureDetector(
+                onTap: widget.onGram ?? () => Navigator.of(context).maybePop(),
+                child: const RoundBadge(size: 42, child: GramIcon(size: 24)),
+              ),
             ),
           ),
         ),
