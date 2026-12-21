@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'gpx.dart';
 import 'permissions.dart';
@@ -17,6 +20,19 @@ class TrackRecorder extends ChangeNotifier {
   bool recording = false;
   bool paused = false;
   DateTime? startedAt;
+
+  /// Enregistrement lancé par « Ma sortie » (et pas par le simple bouton Trace).
+  bool sortie = false;
+
+  /// Météo prévue au départ de la sortie (gardée avec l'enregistrement).
+  String meteoPrevue = '';
+
+  /// Enregistrement en cours gardé dans les réglages : si Android ferme Spot,
+  /// il est retrouvé et proposé à la reprise au lancement suivant.
+  static const _kState = 'enregistrementEnCours';
+
+  /// Android : garder Spot vivant quand on le ferme pendant un enregistrement.
+  static const _bg = MethodChannel('spot/background');
 
   /// Début de la pause en cours, et total des pauses terminées.
   DateTime? _pausedAt;
@@ -158,9 +174,11 @@ class TrackRecorder extends ChangeNotifier {
     }
   }
 
-  Future<void> start() async {
+  Future<void> start({bool sortie = false}) async {
     if (!await ensurePermission()) return;
     points.clear();
+    this.sortie = sortie;
+    meteoPrevue = '';
     recording = true;
     paused = false;
     _pausedAt = null;
@@ -171,7 +189,94 @@ class TrackRecorder extends ChangeNotifier {
       '${DateFormat('yyyyMMdd_HHmmss').format(startedAt!)}.gpx',
     );
     await _listen(background: true);
+    await _saveState();
     notifyListeners();
+  }
+
+  /// Enregistrement interrompu (Spot fermé par Android ou par l'utilisateur),
+  /// ou null s'il n'y en a pas.
+  static Future<InterruptedRecording?> interrupted() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString(_kState);
+      if (raw == null) return null;
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final file = await newTrack(m['file'] as String);
+      List<TrackPoint> pts = const [];
+      try {
+        pts = parseGpx(await file.read());
+      } catch (_) {
+        // Fermé avant le premier point : fichier pas encore écrit.
+      }
+      return InterruptedRecording._(m, file, pts);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Retrouve un enregistrement interrompu. [listen] relance le GPS pour
+  /// continuer la trace ; sinon, il ne reste qu'à l'arrêter avec [stop].
+  Future<bool> restore(InterruptedRecording r, {required bool listen}) async {
+    if (listen && !await ensurePermission()) return false;
+    final m = r._state;
+    points
+      ..clear()
+      ..addAll(r.points);
+    _currentFile = r.file;
+    _currentName = m['name'] as String?;
+    startedAt =
+        DateTime.tryParse(m['started'] as String? ?? '') ??
+        (r.points.isNotEmpty ? r.points.first.time : DateTime.now());
+    _pausedTotal = Duration(
+      milliseconds: (m['pausedMs'] as num?)?.toInt() ?? 0,
+    );
+    sortie = m['sortie'] == true;
+    meteoPrevue = m['meteo'] as String? ?? '';
+    // Le temps où Spot était fermé compte comme une pause.
+    final last = r.points.isNotEmpty ? r.points.last.time : startedAt!;
+    final closed = DateTime.now().difference(last);
+    if (closed > Duration.zero) _pausedTotal += closed;
+    paused = false;
+    _pausedAt = null;
+    recording = true;
+    if (listen) await _listen(background: true);
+    await _saveState();
+    notifyListeners();
+    return true;
+  }
+
+  /// Garde l'état de l'enregistrement (et le dit au côté Android).
+  Future<void> _saveState() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!recording || _currentFile == null) {
+        await p.remove(_kState);
+      } else {
+        await p.setString(
+          _kState,
+          jsonEncode({
+            'file': _currentFile!.name,
+            'name': _currentName,
+            'started': startedAt?.toIso8601String(),
+            'pausedMs': _pausedTotal.inMilliseconds,
+            'sortie': sortie,
+            'meteo': meteoPrevue,
+          }),
+        );
+      }
+    } catch (_) {}
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _bg.invokeMethod('keepAlive', recording);
+      } catch (_) {}
+    }
+  }
+
+  /// Écrit tout de suite la trace sur le téléphone (Spot passe en arrière-plan).
+  Future<void> flush() async {
+    if (!recording) return;
+    await _save();
+    await _saveState();
   }
 
   void togglePause() {
@@ -182,7 +287,14 @@ class TrackRecorder extends ChangeNotifier {
       _pausedTotal += DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
     }
+    _saveState();
     notifyListeners();
+  }
+
+  /// Météo prévue au départ, gardée pour la reprise.
+  void setMeteoPrevue(String t) {
+    meteoPrevue = t;
+    if (recording) _saveState();
   }
 
   /// Arrête l'enregistrement et renvoie le fichier GPX écrit.
@@ -194,6 +306,8 @@ class TrackRecorder extends ChangeNotifier {
     await _listen(background: false);
     final f = await _save();
     _currentFile = null;
+    sortie = false;
+    await _saveState();
     notifyListeners();
     return f;
   }
@@ -219,7 +333,7 @@ class TrackRecorder extends ChangeNotifier {
           ),
         );
         // Sauvegarde régulière pour ne rien perdre si l'app est fermée.
-        if (points.length % 20 == 0) _save();
+        if (points.length % 5 == 0) _save();
         onPoint?.call(points);
       }
     }
@@ -231,4 +345,20 @@ class TrackRecorder extends ChangeNotifier {
     _sub?.cancel();
     super.dispose();
   }
+}
+
+/// Enregistrement retrouvé au lancement : Spot avait été fermé pendant une
+/// trace ou une sortie.
+class InterruptedRecording {
+  InterruptedRecording._(this._state, this.file, this.points);
+  final Map<String, dynamic> _state;
+  final StoredTrack file;
+  final List<TrackPoint> points;
+
+  bool get sortie => _state['sortie'] == true;
+
+  /// Heure du dernier point enregistré (ou du départ).
+  DateTime? get lastTime => points.isNotEmpty
+      ? points.last.time.toLocal()
+      : DateTime.tryParse(_state['started'] as String? ?? '')?.toLocal();
 }
