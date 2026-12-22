@@ -74,6 +74,13 @@ class SourcesPage extends StatelessWidget {
       'Camptocamp, Skitour',
       '—',
     ],
+    [
+      'Refuges et cabanes',
+      'Refuges, abris, bivouacs et gîtes de camptocamp.org '
+          '(CC BY-SA 3.0), via l\'API de Camptocamp',
+      'Camptocamp',
+      '—',
+    ],
     ['Webcams', 'Windy Webcams', 'Windy', '—'],
   ];
 
