@@ -62,6 +62,25 @@ void main() {
     expect(w.id, '123');
     expect(w.preview, 'https://x/p.jpg');
     expect(w.position.latitude, 46.1);
+    // Sans « urls » (serveur Spot pas encore à jour) : page Windy par défaut.
+    expect(w.pageUrl, 'https://www.windy.com/webcams/123');
+    expect(w.providerUrl, isNull);
+  });
+
+  test('webcam Windy : liens', () {
+    Webcam cam(Map urls) => parseWebcam({
+      'webcamId': 123,
+      'location': {'latitude': 46.1, 'longitude': 7.2},
+      'urls': urls,
+    })!;
+    final w = cam({
+      'detail': 'https://www.windy.com/-Webcams/123',
+      'provider': 'http://verbier.ch/webcam',
+    });
+    expect(w.pageUrl, 'https://www.windy.com/-Webcams/123');
+    expect(w.providerUrl, 'http://verbier.ch/webcam');
+    expect(cam({'provider': 'javascript:alert(1)'}).providerUrl, isNull);
+    expect(cam({'provider': ''}).providerUrl, isNull);
   });
 
   test('EAWS en direct (réseau)', () async {

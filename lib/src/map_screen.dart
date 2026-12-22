@@ -49,6 +49,7 @@ import 'usage_ping.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
+import 'webcam_view.dart';
 import 'wind_stations.dart';
 import 'wind_stations_ui.dart';
 
@@ -1078,75 +1079,6 @@ class _MapScreenState extends State<MapScreen> {
     });
     _savePrefs();
     if (v) _loadWebcams();
-  }
-
-  void _showWebcam(Webcam w) {
-    final fmt = DateFormat('EEE d MMM · HH:mm', 'fr_FR');
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        insetPadding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (w.preview ?? w.thumbnail case final url?)
-              InteractiveViewer(
-                child: Image.network(
-                  url,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (_, child, p) => p == null
-                      ? child
-                      : const SizedBox(
-                          height: 200,
-                          child: Center(child: CircularProgressIndicator()),
-                        ),
-                  errorBuilder: (_, _, _) => const SizedBox(
-                    height: 120,
-                    child: Center(child: Text('Image indisponible')),
-                  ),
-                ),
-              )
-            else
-              const SizedBox(
-                height: 120,
-                child: Center(child: Text('Image indisponible')),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          w.title,
-                          style: Theme.of(ctx).textTheme.titleMedium,
-                        ),
-                        Text(
-                          [
-                            if (w.updated != null)
-                              'Mise à jour ${fmt.format(w.updated!)}',
-                            'Webcams fournies par Windy.com',
-                          ].join(' · '),
-                          style: Theme.of(ctx).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   // ---------------------------------------------------------------- Refuges
@@ -3669,7 +3601,7 @@ class _MapScreenState extends State<MapScreen> {
                             width: 34,
                             height: 34,
                             child: GestureDetector(
-                              onTap: () => _showWebcam(w),
+                              onTap: () => showWebcamDialog(context, w),
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: Colors.white,

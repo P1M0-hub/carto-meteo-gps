@@ -14,6 +14,7 @@ import 'settings.dart';
 import 'snow.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
+import 'webcam_view.dart';
 
 /// Fenêtre de choix du modèle météo. Renvoie vrai si le modèle a changé.
 Future<bool> showModelPicker(BuildContext context) async {
@@ -819,46 +820,4 @@ List<_Day> _days(PointWeather w) {
     out.add(d);
   }
   return out;
-}
-
-/// Grande image d'une webcam.
-void showWebcamDialog(BuildContext context, Webcam w) {
-  final fmt = DateFormat('EEE d MMM · HH:mm', 'fr_FR');
-  showDialog<void>(
-    context: context,
-    builder: (ctx) => Dialog(
-      clipBehavior: Clip.antiAlias,
-      insetPadding: const EdgeInsets.all(12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (w.preview ?? w.thumbnail case final url?)
-            InteractiveViewer(
-              child: Image.network(
-                url,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const SizedBox(
-                  height: 120,
-                  child: Center(child: Text('Image indisponible')),
-                ),
-              ),
-            ),
-          ListTile(
-            title: Text(w.title),
-            subtitle: Text(
-              [
-                if (w.updated != null) 'Mise à jour ${fmt.format(w.updated!)}',
-                'Webcams fournies par Windy.com',
-              ].join(' · '),
-            ),
-            trailing: IconButton(
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.pop(ctx),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }

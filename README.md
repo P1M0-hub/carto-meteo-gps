@@ -11,7 +11,7 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 **Mode Neige** (volet du point jaune) :
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif affiche le bulletin complet (danger par altitude, stabilité, qualité de la neige, météo, tendance) et un lien direct vers le BRA officiel en PDF (France) ou la page du massif (Suisse, Euregio). Bulletin du lendemain dès sa publication.
-- **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image. Nécessite une clé gratuite Windy, à saisir dans Options.
+- **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image ; toucher l'image l'ouvre en plein écran, avec un lien vers son site et sa page Windy. Nécessite une clé gratuite Windy, à saisir dans Options.
 - **Refuges et cabanes** (aussi en mode Vent) : refuges gardés ou non, abris, bivouacs, gîtes et points d'eau de refuges.info et camptocamp.org, réunis sans doublon. Toucher un refuge affiche les places, l'eau, l'équipement, l'accès hors gardiennage, le téléphone et la météo. Fermé ou détruit : pastille grise.
 - **Hauteur de neige** : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Maille la plus fine quand on zoome ; sur une grande zone les points s'espacent (2, 4… 32 fois), au-delà l'app demande de zoomer.
 - **Neige fraîche** : chute de neige par jour (cm), 2 jours passés et 5 à venir.

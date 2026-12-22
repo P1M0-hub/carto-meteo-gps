@@ -324,10 +324,18 @@ class Webcam {
     this.preview,
     this.thumbnail,
     this.updated,
-  });
+    String? pageUrl,
+    this.providerUrl,
+  }) : pageUrl = pageUrl ?? 'https://www.windy.com/webcams/$id';
   final String id;
   final String title;
   final LatLng position;
+
+  /// Page de la webcam sur Windy.
+  final String pageUrl;
+
+  /// Site de l'exploitant de la webcam, quand Windy le connaît.
+  final String? providerUrl;
   final String? preview;
   final String? thumbnail;
   final DateTime? updated;
@@ -341,6 +349,13 @@ class WindyKeyMissing implements Exception {
 
 String? _str(dynamic v) => v is String && v.isNotEmpty ? v : null;
 
+/// Lien web (http ou https) ; toute autre adresse est ignorée.
+String? _webUrl(dynamic v) {
+  final u = Uri.tryParse(_str(v)?.trim() ?? '');
+  if (u == null || u.host.isEmpty) return null;
+  return u.isScheme('https') || u.isScheme('http') ? '$u' : null;
+}
+
 Webcam? parseWebcam(Map j) {
   final loc = j['location'] as Map?;
   if (loc == null) return null;
@@ -348,6 +363,7 @@ Webcam? parseWebcam(Map j) {
   if (lat.isNaN || lon.isNaN) return null;
   final cur = (j['images'] as Map?)?['current'] as Map?;
   final day = (j['images'] as Map?)?['daylight'] as Map?;
+  final urls = j['urls'] as Map?;
   final upd = j['lastUpdatedOn'];
   return Webcam(
     id: '${j['webcamId'] ?? j['id']}',
@@ -356,6 +372,8 @@ Webcam? parseWebcam(Map j) {
     preview: _str(cur?['preview']) ?? _str(day?['preview']),
     thumbnail: _str(cur?['thumbnail']) ?? _str(day?['thumbnail']),
     updated: upd is String ? DateTime.tryParse(upd)?.toLocal() : null,
+    pageUrl: _webUrl(urls?['detail']),
+    providerUrl: _webUrl(urls?['provider']),
   );
 }
 
@@ -377,7 +395,7 @@ Future<List<Webcam>> fetchWebcams({
       : Uri.https('api.windy.com', '/webcams/api/v3/webcams', {
           'bbox': bbox,
           'limit': '50',
-          'include': 'images,location',
+          'include': 'images,location,urls',
           'lang': 'fr',
         });
   final j = await _getJson(
