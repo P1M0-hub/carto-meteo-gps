@@ -394,7 +394,12 @@ const snowSources = <(String, String, String)>[
   ('icon_d2', 'ICON-D2', 'DWD · 2 km · environ 2 jours'),
   ('geosphere_seamless', 'GeoSphere', 'GeoSphere Austria · 1 km puis ECMWF'),
   ('ecmwf_ifs', 'ECMWF IFS', 'Centre européen · 9 km'),
+  (satelliteSnowSource, 'Copernicus', 'Neige vue par satellite · 20 m'),
 ];
+
+/// Source « satellite » : neige observée ou non (satellite_snow.dart), et non
+/// une hauteur de neige calculée par un modèle.
+const satelliteSnowSource = 'copernicus';
 
 String _snowSource = 'auto';
 String get snowSource => _snowSource;
