@@ -85,7 +85,7 @@ void showWebcamDialog(BuildContext context, Webcam w) {
                         child: Image.network(
                           url,
                           fit: BoxFit.fitWidth,
-                          loadingBuilder: (_, child, p) => p == null
+                          frameBuilder: (_, child, frame, _) => frame != null
                               ? child
                               : const SizedBox(
                                   height: 200,
@@ -184,7 +184,11 @@ class _WebcamFullScreenState extends State<WebcamFullScreen> {
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: ThemeData.dark(),
+      data: ThemeData.dark().copyWith(
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
+        ),
+      ),
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Stack(
