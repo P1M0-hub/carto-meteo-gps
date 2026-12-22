@@ -119,6 +119,7 @@ void main() {
     expect(d.capacity, 6);
     expect(d.gear, [('eau', true), ('poêle', false)]);
     expect(d.description, 'source sèche\nen août');
+    expect(cleanC2cText(' ? '), isNull);
   });
 
   test('fusion : même refuge réuni, voisin et point d\'eau gardés', () {

@@ -395,7 +395,8 @@ String? cleanC2cText(String? s) {
       .replaceAll(RegExp(r'<[^>]+>'), '')
       .replaceAll(RegExp(r'\n\s*\n\s*(\n\s*)*'), '\n\n')
       .trim();
-  return t.isEmpty ? null : t;
+  // « ? », « - »… : champ rempli sans rien dire.
+  return RegExp(r'[a-zA-ZÀ-ÿ0-9]').hasMatch(t) ? t : null;
 }
 
 /// Premier numéro d'un champ libre (« 06 78… ou 06 81… », « +33 (0) 9… »),

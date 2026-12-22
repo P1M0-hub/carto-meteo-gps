@@ -57,7 +57,7 @@ class HutLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Wrap(
-    spacing: 8,
+    spacing: 6,
     runSpacing: 4,
     children: [
       for (final (k, label) in [
@@ -72,9 +72,9 @@ class HutLegend extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            HutBadge(k, size: 14),
-            const SizedBox(width: 3),
-            Text(label, style: const TextStyle(fontSize: 11)),
+            HutBadge(k, size: 13),
+            const SizedBox(width: 2),
+            Text(label, style: const TextStyle(fontSize: 10.5)),
           ],
         ),
     ],
