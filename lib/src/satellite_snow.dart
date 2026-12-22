@@ -859,7 +859,16 @@ class _SatelliteImage extends ImageProvider<_SatelliteImage> {
   ImageStreamCompleter loadImage(
     _SatelliteImage key,
     ImageDecoderCallback decode,
-  ) => OneFrameImageStreamCompleter(_load());
+  ) {
+    final image = _load();
+    final completer = OneFrameImageStreamCompleter(image);
+    // Tuile sortie de l'écran avant la fin du calcul : Flutter fermerait le
+    // flux, puis signalerait une erreur à l'arrivée de l'image. On le garde
+    // ouvert jusque-là.
+    final keep = completer.keepAlive();
+    image.then((_) => keep.dispose(), onError: (_) => keep.dispose());
+    return completer;
+  }
 
   Future<ImageInfo> _load() async {
     var cancelled = false;
