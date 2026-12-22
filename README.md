@@ -10,7 +10,7 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 
 **Mode Neige** (volet du point jaune) :
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
-- **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif pour le détail (haut/bas, matin/après-midi). Bulletin du lendemain dès sa publication.
+- **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif affiche le bulletin complet (danger par altitude, stabilité, qualité de la neige, météo, tendance) et un lien direct vers le BRA officiel en PDF (France) ou la page du massif (Suisse, Euregio). Bulletin du lendemain dès sa publication.
 - **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image. Nécessite une clé gratuite Windy, à saisir dans Options.
 - **Hauteur de neige** : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Maille la plus fine quand on zoome ; sur une grande zone les points s'espacent (2, 4… 32 fois), au-delà l'app demande de zoomer.
 - **Neige fraîche** : chute de neige par jour (cm), 2 jours passés et 5 à venir.
@@ -84,6 +84,8 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 | OpenTopoMap | Gratuit pour un usage modéré, CC-BY-SA. Pas de téléchargement massif. |
 | Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. La hauteur de neige fine coûte un appel par point (300 points au plus par affichage, gardés en cache 1 h). |
 | EAWS (static.avalanche.report, regions.avalanches.org) | Bulletins d'avalanche officiels, libres, sans clé. |
+| Camptocamp (api.camptocamp.org) | BRA de Météo-France par massif, texte et PDF, sans clé. En secours : le texte EAWS. |
+| SLF (aws.slf.ch) | Bulletin suisse en français, CC BY 4.0, sans clé. |
 | Windy Webcams API | Clé gratuite (compte sur api.windy.com). En formule gratuite, les liens d'images expirent après quelques minutes : l'app les recharge à chaque déplacement. |
 
 ## Structure
@@ -95,6 +97,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 - `lib/src/spot_brand.dart` : logo « Spot. » et position du point jaune
 - `lib/src/offline.dart` : cartes hors ligne
 - `lib/src/snow.dart` : avalanches, webcams, neige fine, ensoleillement
+- `lib/src/avalanche_bulletin.dart`, `avalanche_sheet.dart` : texte complet des bulletins d'avalanche et fiche du massif
 - `lib/src/map_screen.dart` : écran carte
 
 ## Droits d'auteur

@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import 'avalanche_sheet.dart';
 import 'favorites.dart';
 import 'geocoding.dart';
 import 'meteo3d.dart';
@@ -428,19 +428,6 @@ class _WeatherPageState extends State<WeatherPage> {
     );
   }
 
-  /// Ouvre le bulletin complet du massif sur le site du service officiel.
-  Future<void> _openBulletin(String regionId) async {
-    final ok = await launchUrl(
-      Uri.parse(avalancheBulletinUrl(regionId)),
-      mode: LaunchMode.externalApplication,
-    );
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Impossible d\'ouvrir le bulletin.')),
-      );
-    }
-  }
-
   Widget _avalancheTile(BuildContext context) {
     final t = Theme.of(context).textTheme;
     const label = 'Danger d\'avalanche';
@@ -476,7 +463,7 @@ class _WeatherPageState extends State<WeatherPage> {
           return _tileBox(
             context,
             label,
-            onTap: () => _openBulletin(r.id),
+            onTap: () => showAvalancheSheet(context, data: a, region: r),
             Row(
               children: [
                 Container(

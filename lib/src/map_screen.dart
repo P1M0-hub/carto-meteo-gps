@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'avalanche_sheet.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
@@ -1152,111 +1153,13 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _showAvalanche(AvalancheRegion r, LatLng p) {
-    final d = _ava!.days[_avaDay];
-    final name = _ava!.names[r.id] ?? r.id;
-    final lvl = d.level(r.id);
-    final hi = d.level('${r.id}:high'), lo = d.level('${r.id}:low');
-    final am = d.level('${r.id}:am'), pm = d.level('${r.id}:pm');
-    String txt(int l) => l > 0 ? '$l – ${avalancheLevelNames[l]}' : '—';
-    final fmt = DateFormat('EEEE d MMMM', 'fr_FR');
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: avalancheColors[lvl] ?? Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      lvl > 0 ? '$lvl' : '?',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: lvl >= 4 ? Colors.white : Colors.black,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(name, style: Theme.of(ctx).textTheme.titleLarge),
-                        Text(
-                          'Risque ${lvl > 0 ? avalancheLevelNames[lvl] : 'non évalué'}'
-                          ' · ${fmt.format(d.date)}',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (hi > 0 && lo > 0 && hi != lo)
-                Text('En altitude : ${txt(hi)}   ·   Plus bas : ${txt(lo)}'),
-              if (am > 0 && pm > 0 && am != pm)
-                Text('Matin : ${txt(am)}   ·   Après-midi : ${txt(pm)}'),
-              const SizedBox(height: 8),
-              Text(
-                'Bulletin officiel : ${avalancheProvider(r.id)}, via EAWS. '
-                'Lisez le bulletin complet avant toute sortie.',
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: spotYellow,
-                      foregroundColor: Colors.black,
-                    ),
-                    onPressed: () => _openBulletin(r.id),
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('Lire le bulletin'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _showWeather(p);
-                    },
-                    icon: const Icon(Icons.wb_sunny_outlined),
-                    label: const Text('Météo à cet endroit'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+    showAvalancheSheet(
+      context,
+      data: _ava!,
+      region: r,
+      day: _avaDay,
+      onWeather: () => _showWeather(p),
     );
-  }
-
-  /// Ouvre le bulletin complet du massif sur le site du service officiel.
-  Future<void> _openBulletin(String regionId) async {
-    final ok = await launchUrl(
-      Uri.parse(avalancheBulletinUrl(regionId)),
-      mode: LaunchMode.externalApplication,
-    );
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Impossible d\'ouvrir le bulletin.')),
-      );
-    }
   }
 
   List<Widget> _avalancheLayers() {
