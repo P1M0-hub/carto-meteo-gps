@@ -367,7 +367,7 @@ switch ($route) {
         if (!$features['webcams']) fail(503, 'Clé Windy absente de config.php');
         $q = pick(['bbox' => NUM_LIST]);
         if (!isset($q['bbox'])) fail(400, 'Paramètre bbox manquant');
-        $q += ['limit' => '50', 'include' => 'images,location', 'lang' => 'fr'];
+        $q += ['limit' => '50', 'include' => 'images,location,urls', 'lang' => 'fr'];
         cached(
             $cache,
             'https://api.windy.com/webcams/api/v3/webcams?' . http_build_query($q),
