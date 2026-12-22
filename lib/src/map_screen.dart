@@ -2150,7 +2150,22 @@ class _MapScreenState extends State<MapScreen> {
       child: Text(t.toUpperCase(), style: title),
     );
     // Parties repliées : seul le titre s'affiche, un appui les ouvre.
-    List<Widget> fold(String t, List<Widget> kids) {
+    // Point rouge de Spot REC, à côté des titres « Ma sortie ».
+    Widget recTitle(String t) => Row(
+      children: [
+        Flexible(child: Text(t.toUpperCase(), style: title)),
+        const SizedBox(width: 6),
+        Container(
+          width: 9,
+          height: 9,
+          decoration: const BoxDecoration(
+            color: recRed,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ],
+    );
+    List<Widget> fold(String t, List<Widget> kids, {bool rec = false}) {
       final open = _openSettingsParts.contains(t);
       return [
         InkWell(
@@ -2162,7 +2177,11 @@ class _MapScreenState extends State<MapScreen> {
             padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
             child: Row(
               children: [
-                Expanded(child: Text(t.toUpperCase(), style: title)),
+                Expanded(
+                  child: rec
+                      ? recTitle(t)
+                      : Text(t.toUpperCase(), style: title),
+                ),
                 Icon(
                   open ? Icons.expand_less : Icons.expand_more,
                   color: spotYellow,
@@ -2231,7 +2250,7 @@ class _MapScreenState extends State<MapScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
                       child: Row(
                         children: [
-                          Expanded(child: Text('MES SORTIES', style: title)),
+                          Expanded(child: recTitle('Mes sorties')),
                           const Icon(Icons.chevron_right, color: spotYellow),
                         ],
                       ),
@@ -2282,7 +2301,7 @@ class _MapScreenState extends State<MapScreen> {
                         style: TextStyle(color: Colors.white70, height: 1.35),
                       ),
                     ),
-                  ]),
+                  ], rec: true),
                 ...fold('Cartes', [
                   ListTile(
                     leading: const SpotLogo(size: 26, mono: true),
