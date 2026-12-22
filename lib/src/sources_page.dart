@@ -74,6 +74,14 @@ class SourcesPage extends StatelessWidget {
       'Camptocamp, Skitour',
       '—',
     ],
+    [
+      'Balises de vent en direct',
+      'Mesures réunies par winds.mobi (usage non commercial) et l\'API '
+          'OpenWindMap ; API du SLF en secours',
+      'SLF, OpenWindMap (Pioupiou), FFVL, Holfuy, MétéoSuisse, Windspots, '
+          'aéroports (METAR)…',
+      'par balise',
+    ],
     ['Webcams', 'Windy Webcams', 'Windy', '—'],
   ];
 
@@ -99,6 +107,11 @@ class SourcesPage extends StatelessWidget {
       'Sorties ski de rando',
       'à chaque déplacement de la carte',
       '7 derniers jours',
+    ],
+    [
+      'Balises de vent',
+      '2 à 60 min selon le réseau (actualisées toutes les 5 min)',
+      'dernière mesure, 3 h au plus',
     ],
     ['Webcams', 'image du moment', '—'],
     ['Météogramme', '1 h', '5 jours'],
@@ -132,7 +145,8 @@ class SourcesPage extends StatelessWidget {
           section('Modèles et sources par flux'),
           _table(_flux, const [1.3, 1.6, 1.3, 0.8]),
           note(
-            'Toutes les données météo passent par Open-Meteo.com (CC BY 4.0).',
+            'Toutes les prévisions météo passent par Open-Meteo.com '
+            '(CC BY 4.0).',
           ),
           section('Pas de temps et périodes'),
           _table(_pas, const [1.6, 1.2, 1.2]),

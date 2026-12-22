@@ -18,7 +18,7 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 
 Les couches colorées sont lissées (fondu entre les cases). Le curseur du temps, dans le bandeau, a une échelle de tirets par heure et par jour. Fond de carte par défaut : OpenTopoMap.
 
-**Mode Vent** : flèches de vent par défaut, plus température, précipitations, nébulosité.
+**Mode Vent** : flèches de vent par défaut, plus température, précipitations, nébulosité. **Balises de vent en direct** : mesures des réseaux SLF, OpenWindMap (Pioupiou), FFVL, Holfuy, MétéoSuisse… (flèche, moyenne et rafale), actualisées toutes les 5 minutes. winds.mobi, qui les réunit, interdit toute monétisation de l'appli (vente, publicité).
 
 Fonctions communes :
 

@@ -45,6 +45,8 @@ import 'usage_ping.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
+import 'wind_stations.dart';
+import 'wind_stations_ui.dart';
 
 const _ua = 'ch.francois.carto_meteo_gps';
 
@@ -150,6 +152,16 @@ class _MapScreenState extends State<MapScreen> {
   List<Webcam> _webcamList = const [];
   String? _webcamMsg;
   bool _webcamLoading = false;
+
+  // Mode Vent : balises en direct.
+  bool _balises = false;
+  final _windLoader = WindStationsLoader();
+  List<WindStation> _windStations = const [];
+  String? _balisesMsg;
+  bool _balisesLoading = false;
+  int _balisesReq = 0;
+  Timer? _balisesTimer;
+
   bool _avalanche = false;
   AvalancheData? _ava;
 
@@ -307,6 +319,7 @@ class _MapScreenState extends State<MapScreen> {
       _webcams =
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
+      _balises = !_neige && (p.getBool('windStations') ?? false);
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
       // Sorties Spot : affichées avec les sorties ski de rando.
@@ -323,6 +336,7 @@ class _MapScreenState extends State<MapScreen> {
       if (!mounted) return;
       if (f.isNotEmpty && _fluxIds.contains(f.first.name)) _setField(f.first);
       if (_webcams) _loadWebcams();
+      if (_balises) _startBalises();
       if (_avalanche) _loadAvalanche();
       if (_outings) _loadOutings();
       if (_spotOutings) _loadSpotOutings();
@@ -342,11 +356,15 @@ class _MapScreenState extends State<MapScreen> {
       _gridHint = null;
       _webcamList = const [];
       _webcamMsg = null;
+      _balises = false;
+      _windStations = const [];
+      _balisesMsg = null;
       _outingList = const [];
       _outingMsg = null;
       _spotList = const [];
       _spotMsg = null;
     });
+    _balisesTimer?.cancel();
     await _loadPrefs();
   }
 
@@ -366,6 +384,7 @@ class _MapScreenState extends State<MapScreen> {
     }
     await p.setString('field_$_m', _wField?.name ?? '');
     await p.setBool('webcams_$_m', _webcams);
+    if (!_neige) await p.setBool('windStations', _balises);
     if (_neige) {
       await p.setBool('avalanche', _avalanche);
       await p.setBool('outings', _outings);
@@ -401,6 +420,7 @@ class _MapScreenState extends State<MapScreen> {
     _clock?.cancel();
     _moveDebounce?.cancel();
     _scrubHide?.cancel();
+    _balisesTimer?.cancel();
     _placeActionsHide?.cancel();
     _recorder.removeListener(_onRecorder);
     shownSorties.removeListener(_onShownSorties);
@@ -424,6 +444,7 @@ class _MapScreenState extends State<MapScreen> {
       setState(() {}); // libellés selon le zoom
       if (_wField == WeatherField.snowDepth) _loadGrid();
       if (_webcams) _loadWebcams();
+      if (_balises) _loadBalises();
       if (_outings) _loadOutings();
     });
   }
@@ -741,6 +762,77 @@ class _MapScreenState extends State<MapScreen> {
       ],
     ),
   ];
+
+  // -------------------------------------------------------- Balises de vent
+
+  /// Charge les balises, puis les actualise toutes les 5 minutes tant que
+  /// Spot est à l'écran.
+  void _startBalises() {
+    _balisesTimer?.cancel();
+    _balisesTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == null || state == AppLifecycleState.resumed) _loadBalises();
+    });
+    _loadBalises();
+  }
+
+  Future<void> _loadBalises({bool force = false}) async {
+    if (!_balises) return;
+    final req = ++_balisesReq;
+    setState(() => _balisesLoading = true);
+    try {
+      final l = await _windLoader.load(
+        _map.camera.visibleBounds,
+        force: force,
+      );
+      if (!mounted || !_balises || req != _balisesReq) return;
+      setState(() {
+        _windStations = l;
+        _balisesMsg = null;
+      });
+    } catch (_) {
+      if (mounted && req == _balisesReq) {
+        setState(() => _balisesMsg = 'Balises injoignables pour le moment');
+      }
+    } finally {
+      if (mounted && req == _balisesReq) {
+        setState(() => _balisesLoading = false);
+      }
+    }
+  }
+
+  void _setBalises(bool v) {
+    setState(() {
+      _balises = v;
+      _balisesMsg = null;
+      if (!v) _windStations = const [];
+    });
+    _savePrefs();
+    if (v) {
+      _startBalises();
+    } else {
+      _balisesTimer?.cancel();
+    }
+  }
+
+  Widget _balisesRow() => _bandRow(
+    title: 'Balises de vent en direct',
+    source: 'winds.mobi, OpenWindMap',
+    busy: _balisesLoading,
+    onRefresh: () => _loadBalises(force: true),
+    onClose: () => _setBalises(false),
+    extra: Text(
+      _balisesMsg ??
+          (_windStations.isEmpty && _balisesLoading
+              ? 'Chargement des balises…'
+              : 'Moyenne | rafale en km/h · touchez une balise'),
+      style: const TextStyle(fontSize: 12),
+    ),
+    // La légende du vent est déjà là si la couche Vent est affichée.
+    child: _wField == WeatherField.wind
+        ? const SizedBox.shrink()
+        : const WeatherLegend(field: WeatherField.wind),
+  );
 
   // ---------------------------------------------------------------- Webcams
 
@@ -1314,6 +1406,7 @@ class _MapScreenState extends State<MapScreen> {
       : const [
           'temperature',
           'wind',
+          'balises',
           'pressure',
           'thunder',
           'cloudCover',
@@ -1338,6 +1431,7 @@ class _MapScreenState extends State<MapScreen> {
     'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
     'temperature' => ('Température', Icons.thermostat),
     'wind' => ('Vent', Icons.air),
+    'balises' => ('Balises de vent en direct', Icons.sensors),
     'pressure' => ('Isobares', Icons.speed),
     'thunder' => ('Orages', Icons.thunderstorm_outlined),
     _ => (id, Icons.layers),
@@ -1346,6 +1440,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _fluxOn(String id) => switch (id) {
     'avalanche' => _avalanche,
     'webcams' => _webcams,
+    'balises' => _balises,
     'outings' => _outings,
     'slopes' => _slopes,
     _ => _wField?.name == id,
@@ -1366,6 +1461,8 @@ class _MapScreenState extends State<MapScreen> {
           await showWindyKeyDialog(ctx);
         }
         _setWebcams(on);
+      case 'balises':
+        _setBalises(on);
       case 'outings':
         _setOutings(on);
       case 'slopes':
@@ -2619,6 +2716,7 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
       if (_wField != null) _gridRow(),
+      if (_balises) _balisesRow(),
       if (_avalanche) _avalancheRow(),
       if (_slopes)
         _bandRow(
@@ -3121,6 +3219,7 @@ class _MapScreenState extends State<MapScreen> {
     if (_slopes) parts.add(tinitalyAttribution);
     if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
     if (_wField != null) parts.add('Météo : Open-Meteo.com');
+    if (_balises) parts.add(windStationsAttribution);
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
     if (_outings) parts.add(outingsAttribution);
@@ -3269,6 +3368,11 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (_wField == WeatherField.snowDepth && _slfOn)
                     ..._slfLayers(),
+                  if (_balises && _windStations.isNotEmpty)
+                    WindStationsLayer(
+                      stations: _windStations,
+                      onTap: (s) => showWindStation(context, s),
+                    ),
                   if (_allShown case final all when all.isNotEmpty)
                     ..._shownTrackLayers(all),
                   if (_outings) ..._outingLayers(),
