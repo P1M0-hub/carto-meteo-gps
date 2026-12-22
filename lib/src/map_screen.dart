@@ -2324,7 +2324,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
-                ...fold('Tuto', [
+                if (tutorialAvailable) ...fold('Tuto', [
                   ListTile(
                     leading: const Icon(Icons.play_circle_outline),
                     title: const Text('Revoir le tuto'),
