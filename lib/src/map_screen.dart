@@ -29,6 +29,7 @@ import 'offline.dart';
 import 'om_cache.dart';
 import 'outings.dart';
 import 'place_actions.dart';
+import 'radar.dart';
 import 'permissions.dart';
 import 'settings.dart';
 import 'share_spot.dart';
@@ -135,7 +136,35 @@ class _MapScreenState extends State<MapScreen> {
   WeatherField? _wField;
   WeatherGrid? _grid;
   ui.Image? _gridImg;
+
+  /// Cran du curseur du temps : heure de la grille, ou rang dans [_steps].
   int _gridHour = 0;
+
+  /// Précipitations : images radar puis heures de prévision (vide si le
+  /// radar n'est pas affiché).
+  List<PrecipStep> _steps = const [];
+  Timer? _radarTimer;
+
+  /// Vrai tant que l'utilisateur n'a pas choisi d'heure : la carte suit la
+  /// dernière image radar.
+  bool _radarLive = true;
+
+  /// Crans du curseur du temps.
+  List<DateTime> get _times => _steps.isEmpty
+      ? _grid?.times ?? const []
+      : [for (final s in _steps) s.time];
+
+  /// Grille et heure affichées sur la carte.
+  (WeatherGrid, int)? get _shownGrid {
+    final g = _grid;
+    if (g == null) return null;
+    if (_steps.isEmpty) return (g, _gridHour);
+    final s = _steps[_gridHour.clamp(0, _steps.length - 1)];
+    return (s.grid, s.hour);
+  }
+
+  bool get _radarShown =>
+      _steps.isNotEmpty && _steps[_gridHour.clamp(0, _steps.length - 1)].radar;
 
   /// Vrai pendant qu'on fait glisser le curseur du temps : la date des
   /// données s'affiche en haut de l'écran.
@@ -338,6 +367,7 @@ class _MapScreenState extends State<MapScreen> {
     setState(() {
       _wField = null;
       _grid = null;
+      _steps = const [];
       _gridError = null;
       _gridHint = null;
       _webcamList = const [];
@@ -401,6 +431,7 @@ class _MapScreenState extends State<MapScreen> {
     _clock?.cancel();
     _moveDebounce?.cancel();
     _scrubHide?.cancel();
+    _radarTimer?.cancel();
     _placeActionsHide?.cancel();
     _recorder.removeListener(_onRecorder);
     shownSorties.removeListener(_onShownSorties);
@@ -515,8 +546,9 @@ class _MapScreenState extends State<MapScreen> {
     final f = _wField;
     if (f == null) return;
     final b = _map.camera.visibleBounds;
-    final keepTime = _grid != null && _grid!.times.isNotEmpty
-        ? _grid!.times[_gridHour.clamp(0, _grid!.times.length - 1)]
+    final old = _times;
+    final keepTime = old.isNotEmpty
+        ? old[_gridHour.clamp(0, old.length - 1)]
         : null;
     setState(() {
       _gridLoading = true;
@@ -553,9 +585,9 @@ class _MapScreenState extends State<MapScreen> {
         );
       }
       if (idx < 0) idx = 0;
-      _updateImage(g, idx);
       setState(() {
         _grid = g;
+        _steps = const [];
         _gridHour = idx;
         if (g.times.isEmpty) {
           _gridError =
@@ -563,10 +595,13 @@ class _MapScreenState extends State<MapScreen> {
               'ou ne fournit pas « ${f.label} ».';
         }
       });
+      _updateImage();
+      if (f == WeatherField.precipitation) _loadRadar(g, keepTime);
     } on TooManyPoints catch (e) {
       if (mounted && _wField == f) {
         setState(() {
           _grid = null;
+          _steps = const [];
           _gridHint = '$e';
         });
       }
@@ -606,24 +641,70 @@ class _MapScreenState extends State<MapScreen> {
     return get(weatherModels.first);
   }
 
+  /// Radar des trois dernières heures devant la prévision [g]. Sans radar
+  /// (réseau, zone non couverte), la prévision reste seule.
+  Future<void> _loadRadar(WeatherGrid g, DateTime? keepTime) async {
+    if (g.times.isEmpty) return;
+    final b = gridBounds(g);
+    WeatherGrid? temp;
+    try {
+      temp = await fetchWeatherGrid(
+        southWest: g.cells.first.center,
+        northEast: g.cells.last.center,
+        field: WeatherField.temperature,
+      );
+      // Mêmes points que la prévision, sinon elle ne sert à rien.
+      if (temp.cells.length != g.cells.length) temp = null;
+    } catch (_) {
+      temp = null; // facultative : sert à distinguer pluie et neige
+    }
+    final radar = await fetchRadar(
+      b,
+      snowShare: snowShareFrom(g, temp, DateTime.now()),
+    );
+    if (!mounted || !identical(_grid, g) || radar.isEmpty) return;
+    final steps = precipSteps(g, radar);
+    final want = _radarLive
+        ? radar.last.times[0]
+        : _times.isEmpty || keepTime == null
+        ? _times.elementAtOrNull(_gridHour)
+        : keepTime;
+    var idx = steps.indexWhere((s) => want != null && !s.time.isBefore(want));
+    if (idx < 0) idx = radar.length - 1;
+    setState(() {
+      _steps = steps;
+      _gridHour = idx;
+    });
+    _updateImage();
+  }
+
   /// Image lissée de la grille pour l'heure choisie.
-  Future<void> _updateImage(WeatherGrid g, int hour) async {
-    final img = await gridImage(g, hour);
+  Future<void> _updateImage() async {
+    final shown = _shownGrid;
+    if (shown == null) return;
+    final img = await gridImage(
+      shown.$1,
+      shown.$2,
+      missing: _radarShown ? radarMissingColor : null,
+    );
     // Ignore une image devenue obsolète (autre grille ou autre heure).
-    if (!mounted || !identical(_grid, g) || _gridHour != hour) return;
+    if (!mounted || _shownGrid != shown) return;
     setState(() => _gridImg = img);
   }
 
   void _setHour(int h) {
     if (h == _gridHour) return;
+    _radarLive = false;
     setState(() => _gridHour = h);
-    if (_grid != null) _updateImage(_grid!, h);
+    _updateImage();
   }
 
   void _setField(WeatherField? f) {
     setState(() {
       _wField = f;
       _grid = null;
+      _steps = const [];
+      _radarLive = true;
       _gridImg = null;
       _gridError = null;
       _gridHint = null;
@@ -631,6 +712,18 @@ class _MapScreenState extends State<MapScreen> {
     _savePrefs();
     if (f != null) _loadGrid();
     if (f == WeatherField.snowDepth) _loadSlf();
+    // Précipitations : une nouvelle image radar tous les quarts d'heure.
+    _radarTimer?.cancel();
+    if (f == WeatherField.precipitation) {
+      _radarTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+        final s = WidgetsBinding.instance.lifecycleState;
+        final front = s == null || s == AppLifecycleState.resumed;
+        final g = _grid;
+        if (front && !_gridLoading && !_scrubbing && g != null) {
+          _loadRadar(g, _times.elementAtOrNull(_gridHour));
+        }
+      });
+    }
   }
 
   // ------------------------------------------------------- Stations SLF
@@ -2952,8 +3045,9 @@ class _MapScreenState extends State<MapScreen> {
         },
       ),
     };
-    final when = g != null && g.times.isNotEmpty
-        ? ' · ${fmt.format(g.times[_gridHour])}'
+    final times = _times;
+    final when = times.isNotEmpty
+        ? ' · ${fmt.format(times[_gridHour])}${_radarShown ? ' · radar' : ''}'
         : '';
     return _bandRow(
       title: '${_fluxInfo(f.name).$1}$when',
@@ -3005,7 +3099,7 @@ class _MapScreenState extends State<MapScreen> {
             ),
           // Écarté du bord gauche : le geste « retour » d'Android part du
           // bord de l'écran et se confondait avec le curseur.
-          if (g != null && g.times.length > 1)
+          if (times.length > 1)
             Padding(
               padding: const EdgeInsets.only(left: _sliderEdgeGap),
               child: SizedBox(
@@ -3024,9 +3118,9 @@ class _MapScreenState extends State<MapScreen> {
                   child: Slider(
                     value: _gridHour.toDouble(),
                     min: 0,
-                    max: (g.times.length - 1).toDouble(),
-                    divisions: g.times.length - 1,
-                    label: fmt.format(g.times[_gridHour]),
+                    max: (times.length - 1).toDouble(),
+                    divisions: times.length - 1,
+                    label: fmt.format(times[_gridHour]),
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     onChanged: (v) => _setHour(v.round()),
                     onChangeStart: (_) {
@@ -3040,14 +3134,21 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
             ),
-          if (g != null && g.times.length > 1)
+          if (times.length > 1)
             Padding(
               padding: const EdgeInsets.only(left: _sliderEdgeGap),
               child: TimeTicks(
-                times: g.times,
+                times: times,
                 daily: daily,
                 current: _gridHour,
+                radarCount: _steps.where((s) => s.radar).length,
               ),
+            ),
+          if (_radarShown && radarPartial(_shownGrid!.$1))
+            const Text(
+              'Zone grise : hors de portée du radar (l\'Italie ne le partage '
+              'pas). La prévision, elle, couvre toute la carte.',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
             ),
         ],
       ),
@@ -3121,6 +3222,7 @@ class _MapScreenState extends State<MapScreen> {
     if (_slopes) parts.add(tinitalyAttribution);
     if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
     if (_wField != null) parts.add('Météo : Open-Meteo.com');
+    if (_steps.isNotEmpty) parts.add(radarAttribution);
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
     if (_outings) parts.add(outingsAttribution);
@@ -3206,10 +3308,10 @@ class _MapScreenState extends State<MapScreen> {
                         child: ColoredBox(color: Color(0x80101820)),
                       ),
                     ),
-                  if (_grid != null)
+                  if (_shownGrid case final shown?)
                     ...weatherMapLayers(
-                      _grid!,
-                      _gridHour,
+                      shown.$1,
+                      shown.$2,
                       // En maille fine, les valeurs ne s'écrivent qu'en zoomant.
                       image: _gridImg,
                       // Couches lissées : valeurs écrites seulement pour la
@@ -3458,7 +3560,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
               // Date et heure des données pendant qu'on fait glisser le temps.
-              if (_scrubbing && _grid != null && _grid!.times.isNotEmpty)
+              if (_scrubbing && _grid != null && _times.isNotEmpty)
                 Positioned(
                   top: 0,
                   left: 0,
@@ -3590,14 +3692,15 @@ class _MapScreenState extends State<MapScreen> {
   Widget _timeBanner(WeatherGrid g) {
     final f = g.field;
     final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
-    final t = g.times[_gridHour.clamp(0, g.times.length - 1)];
+    final times = _times;
+    final t = times[_gridHour.clamp(0, times.length - 1)];
     final text = DateFormat(
       daily ? 'EEEE d MMMM' : 'EEEE d MMMM · HH:mm',
       'fr_FR',
     ).format(t);
     Widget arrow(IconData icon, int step) {
       final h = _gridHour + step;
-      final ok = h >= 0 && h < g.times.length;
+      final ok = h >= 0 && h < times.length;
       return IconButton(
         visualDensity: VisualDensity.compact,
         iconSize: 30,
@@ -3633,6 +3736,18 @@ class _MapScreenState extends State<MapScreen> {
                 fontWeight: FontWeight.w700,
               ),
             ),
+            if (_steps.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  _radarShown ? 'Radar' : 'Prévision',
+                  style: TextStyle(
+                    color: _radarShown ? radarColor : Colors.white70,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             arrow(Icons.chevron_right, 1),
           ],
         ),
