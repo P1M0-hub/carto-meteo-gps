@@ -46,6 +46,15 @@ class SourcesPage extends StatelessWidget {
       'grille de 1,1 km',
     ],
     [
+      'Enneigement (source « Copernicus »)',
+      'Images des satellites Sentinel-2 : neige ou sol nu, d\'après le '
+          'classement officiel des images et, à l\'ombre, l\'indice de neige '
+          'NDSI ; sous les nuages, l\'image précédente. Pas de hauteur de '
+          'neige ; la neige cachée sous les arbres peut manquer',
+      'Copernicus (UE, ESA), images hébergées par Element 84 et AWS',
+      '20 m',
+    ],
+    [
       'Risque d\'avalanche',
       'Bulletins officiels réunis par l\'EAWS (avalanche.report) ; '
           'texte complet et PDF du BRA via l\'API de Camptocamp, '
@@ -114,6 +123,11 @@ class SourcesPage extends StatelessWidget {
       'hier, aujourd\'hui, demain',
     ],
     ['Hauteur de neige', '1 h', 'environ 2 jours'],
+    [
+      'Enneigement Copernicus',
+      'un passage tous les 2 à 5 jours',
+      '30 derniers jours',
+    ],
     [
       'Neige fraîche',
       '24 h (cumul du jour)',
