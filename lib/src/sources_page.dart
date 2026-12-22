@@ -19,6 +19,13 @@ class SourcesPage extends StatelessWidget {
       '1 à 9 km',
     ],
     [
+      'Précipitations des 3 dernières heures',
+      'Radar : composite européen OPERA, intensité au sol (CC BY 4.0) ; '
+          'pluie ou neige d\'après la prévision ; l\'Italie ne le partage pas',
+      'EUMETNET (Météo-France, MétéoSuisse, GeoSphere, DWD…)',
+      '2 km',
+    ],
+    [
       'Météogramme',
       'Pimotatique (par défaut) : pour chaque heure et chaque variable, le '
           'modèle le plus précis du pays qui la donne ; ou le modèle choisi',
@@ -98,6 +105,7 @@ class SourcesPage extends StatelessWidget {
     ['Flux', 'Pas entre deux données', 'Période couverte'],
     ['Pentes', 'fixe', '—'],
     ['Température, nébulosité, précipitations, vent', '1 h', '3 jours'],
+    ['Radar de précipitations', '15 min', '3 dernières heures'],
     ['Isobares, orages', '1 h', '3 jours'],
     ['Ensoleillement', '24 h (% de la journée)', '7 jours'],
     [

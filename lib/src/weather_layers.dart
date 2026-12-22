@@ -587,12 +587,13 @@ double _cloudStep(double v) => v.isNaN ? v : (v / 20).floor() * 20.0;
 /// à montrer. Les valeurs sont interpolées entre les cases, puis classées
 /// dans les paliers de l'échelle : les formes restent douces mais chaque
 /// couleur a une limite nette, sans fondu. [k] : pixels par case (calculé
-/// si absent).
+/// si absent). [missing] : couleur des cases sans donnée (rien par défaut).
 Future<ui.Image?> gridImage(
   WeatherGrid g,
   int hour, {
   double alpha = 1,
   int? k,
+  Color? missing,
 }) {
   if (g.cells.isEmpty || g.times.isEmpty) return Future.value();
   final h = hour.clamp(0, g.times.length - 1);
@@ -641,7 +642,16 @@ Future<ui.Image?> gridImage(
       final tx = fx - x0;
       // Case la plus proche : rien à montrer si elle est absente.
       final near = (ty < 0.5 ? y0 : y1) * cols + (tx < 0.5 ? x0 : x1);
-      if (grid[0][near].isNaN && !clouds) continue;
+      if (grid[0][near].isNaN && !clouds) {
+        if (missing != null) {
+          final i = (py * w + qx) * 4;
+          px[i] = (missing.r * 255).round();
+          px[i + 1] = (missing.g * 255).round();
+          px[i + 2] = (missing.b * 255).round();
+          px[i + 3] = (missing.a * alpha * 255).round();
+        }
+        continue;
+      }
       for (var l = 0; l < nv; l++) {
         final gl = grid[l];
         var sum = 0.0, ws = 0.0;
@@ -723,6 +733,12 @@ class GridImageLayer extends StatelessWidget {
   }
 }
 
+/// Repère du radar sur l'échelle du temps et dans la date affichée.
+const radarColor = Color(0xFF4DD0E1);
+
+/// Voile gris des zones hors de portée des radars.
+const radarMissingColor = Color(0x66808890);
+
 /// Échelle de tirets sous le curseur du temps : un tiret par heure (ou par
 /// jour), un grand tiret et le nom du jour à chaque changement de jour.
 class TimeTicks extends StatelessWidget {
@@ -733,7 +749,11 @@ class TimeTicks extends StatelessWidget {
     this.inset = 12,
     this.current,
     this.color,
+    this.radarCount = 0,
   });
+
+  /// Nombre de crans du radar au début : ils sont soulignés.
+  final int radarCount;
   final List<DateTime> times;
   final bool daily;
   final double inset;
@@ -753,13 +773,22 @@ class TimeTicks extends StatelessWidget {
         inset,
         current,
         color ?? DefaultTextStyle.of(context).style.color ?? Colors.black87,
+        radarCount,
       ),
     ),
   );
 }
 
 class _TicksPainter extends CustomPainter {
-  _TicksPainter(this.times, this.daily, this.inset, this.current, this.color);
+  _TicksPainter(
+    this.times,
+    this.daily,
+    this.inset,
+    this.current,
+    this.color,
+    this.radarCount,
+  );
+  final int radarCount;
   final List<DateTime> times;
   final bool daily;
   final double inset;
@@ -803,6 +832,16 @@ class _TicksPainter extends CustomPainter {
       }
       return;
     }
+    if (radarCount > 1) {
+      canvas.drawLine(
+        Offset(xOf(0), 1.5),
+        Offset(xOf(radarCount - 1), 1.5),
+        Paint()
+          ..color = radarColor
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round,
+      );
+    }
     var dayStart = 0;
     for (var i = 0; i < n; i++) {
       final x = xOf(i);
@@ -812,6 +851,7 @@ class _TicksPainter extends CustomPainter {
         label(fmt.format(times[i - 1]), (xOf(dayStart) + xOf(i)) / 2);
         dayStart = i;
       } else {
+        if (times[i].minute != 0) continue;
         final h = times[i].hour;
         canvas.drawLine(Offset(x, 0), Offset(x, h % 6 == 0 ? 6 : 3), thin);
       }
@@ -823,7 +863,10 @@ class _TicksPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TicksPainter old) =>
-      old.times != times || old.current != current || old.color != color;
+      old.times != times ||
+      old.current != current ||
+      old.radarCount != radarCount ||
+      old.color != color;
 }
 
 class _WindArrow extends StatelessWidget {
