@@ -937,19 +937,28 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  /// Refuges dans la partie affichée (la zone chargée peut être plus grande).
+  int get _visibleHuts {
+    final b = _map.camera.visibleBounds;
+    return _hutList.where((h) => b.contains(h.position)).length;
+  }
+
   /// Pastilles réduites de loin, pour ne pas couvrir la carte.
   Widget _hutLayer(double zoom) {
-    final size = zoom >= 11 ? 28.0 : (zoom >= 9 ? 20.0 : 13.0);
+    final size = zoom >= 11.5 ? 28.0 : (zoom >= 10 ? 20.0 : 12.0);
+    // Zone à toucher un peu plus grande que la petite pastille.
+    final box = math.max(size, 22.0);
     return MarkerLayer(
       markers: [
         for (final h in _hutList)
           Marker(
             point: h.position,
-            width: size,
-            height: size,
+            width: box,
+            height: box,
             child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () => _showHut(h),
-              child: HutBadge(h.kind, size: size),
+              child: Center(child: HutBadge(h.kind, size: size)),
             ),
           ),
       ],
@@ -2780,7 +2789,7 @@ class _MapScreenState extends State<MapScreen> {
                 _hutMsg ??
                     (_hutList.isEmpty
                         ? 'Chargement des refuges…'
-                        : '${_hutList.length} refuges · touchez-en un '
+                        : '$_visibleHuts refuges · touchez-en un '
                               'pour sa fiche'),
                 style: const TextStyle(fontSize: 12),
               ),

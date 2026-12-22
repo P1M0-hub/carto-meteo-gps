@@ -45,13 +45,13 @@ class HutLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Wrap(
-    spacing: 10,
+    spacing: 8,
     runSpacing: 4,
     children: [
       for (final (k, label) in const [
         (HutKind.warden, 'Gardé'),
         (HutKind.free, 'Non gardé'),
-        (HutKind.hut, 'Non précisé'),
+        (HutKind.hut, 'Refuge'),
         (HutKind.shelter, 'Abri'),
         (HutKind.bivouac, 'Bivouac'),
         (HutKind.gite, 'Gîte'),
@@ -59,9 +59,9 @@ class HutLegend extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            HutBadge(k, size: 16),
-            const SizedBox(width: 4),
-            Text(label, style: const TextStyle(fontSize: 11.5)),
+            HutBadge(k, size: 14),
+            const SizedBox(width: 3),
+            Text(label, style: const TextStyle(fontSize: 11)),
           ],
         ),
     ],
