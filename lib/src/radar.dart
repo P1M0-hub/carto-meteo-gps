@@ -347,9 +347,9 @@ Future<WeatherGrid?> fetchRadarFrame(
     final t = tiles[(c ~/ level.tileW, r ~/ level.tileH)];
     if (t == null) return double.nan;
     final v = t[(r % level.tileH) * level.tileW + c % level.tileW];
-    if (v.isNaN || v == none) return double.nan;
-    // Convention ODIM : -9999000 hors de portée, -8888000 rien détecté.
-    if (v <= -9000000) return double.nan;
+    // OPERA : NaN = radar sans écho (temps sec), « nodata » = hors de portée.
+    if (v == none || v <= -9000000) return double.nan;
+    if (v.isNaN) return 0;
     return math.max(0, v.toDouble());
   }
 
@@ -441,36 +441,39 @@ double Function(LatLng) snowShareFrom(
     return best;
   }
 
-  final hp = precip.times.isEmpty ? -1 : nearest(precip);
-  final ht = temp == null || temp.times.isEmpty ? -1 : nearest(temp);
-  final pts = <(LatLng, double)>[];
-  for (var i = 0; i < precip.cells.length; i++) {
-    final c = precip.cells[i];
-    final mm = hp < 0 ? double.nan : c.values[hp];
-    final deg = ht < 0 || i >= temp!.cells.length
-        ? double.nan
-        : temp.cells[i].values[ht];
-    pts.add((
-      c.center,
-      mm >= 0.1 || deg.isNaN
-          ? (hp < 0 || c.layers.isEmpty ? 0 : c.layers[0][hp])
-          : ((2 - deg) / 2).clamp(0.0, 1.0),
-    ));
-  }
-  return (p) {
-    // Moyenne pondérée par la distance aux points de la prévision.
+  /// Moyenne au point [p] des cases de [g], pondérée par la distance.
+  double mean(WeatherGrid g, LatLng p, double Function(GridCell) of) {
     var sum = 0.0, ws = 0.0;
-    for (final (q, v) in pts) {
-      if (v.isNaN) continue;
-      final dy = (q.latitude - p.latitude) / precip.dLat;
-      final dx = (q.longitude - p.longitude) / precip.dLon;
+    for (final c in g.cells) {
+      final dy = (c.center.latitude - p.latitude) / g.dLat;
+      final dx = (c.center.longitude - p.longitude) / g.dLon;
       final d2 = dx * dx + dy * dy;
       if (d2 > 4) continue;
+      final v = of(c);
+      if (v.isNaN) continue;
       final w = 1 / (d2 * d2 + 0.01);
       sum += v * w;
       ws += w;
     }
-    return ws > 0 ? sum / ws : 0;
+    return ws > 0 ? sum / ws : double.nan;
+  }
+
+  final hp = precip.times.isEmpty ? -1 : nearest(precip);
+  final ht = temp == null || temp.times.isEmpty ? -1 : nearest(temp);
+  return (p) {
+    // Là où la prévision voit des précipitations, sa part de neige.
+    final share = hp < 0
+        ? double.nan
+        : mean(
+            precip,
+            p,
+            (c) => c.values[hp] >= 0.1 && c.layers.isNotEmpty
+                ? c.layers[0][hp]
+                : double.nan,
+          );
+    if (!share.isNaN) return share;
+    final deg = ht < 0 ? double.nan : mean(temp!, p, (c) => c.values[ht]);
+    return deg.isNaN ? 0 : ((2 - deg) / 2).clamp(0.0, 1.0);
   };
 }
 

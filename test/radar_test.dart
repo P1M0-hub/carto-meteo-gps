@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:carto_meteo_gps/src/radar.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
+import 'package:carto_meteo_gps/src/weather_layers.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -122,6 +123,25 @@ void main() {
       client: _server((_) => null),
     );
     expect(none, isEmpty);
+  });
+
+  test('zone hors de portée : voile gris, temps sec transparent', () async {
+    final f = File('test/fixtures/radar_p1.tiff').readAsBytesSync();
+    // À cheval sur la limite ouest de la couverture du fichier.
+    final g = await fetchRadarFrame(
+      'https://x/bord',
+      now,
+      LatLngBounds(const LatLng(50, -14), const LatLng(51, -8)),
+      snowShare: (_) => 0,
+      client: _server((_) => f),
+    );
+    expect(radarPartial(g!), isTrue);
+    final img = await gridImage(g, 0, k: 1, missing: radarMissingColor);
+    final px = (await img!.toByteData())!;
+    final alphas = {
+      for (var i = 3; i < px.lengthInBytes; i += 4) px.getUint8(i),
+    };
+    expect(alphas, {0, (radarMissingColor.a * 255).round()});
   });
 
   test('le radar, puis la prévision', () {

@@ -606,7 +606,15 @@ class _MapScreenState extends State<MapScreen> {
         });
       }
     } catch (e) {
-      if (mounted && _wField == f) setState(() => _gridError = '$e');
+      if (mounted && _wField == f) {
+        setState(() => _gridError = '$e');
+        // Prévision injoignable : le radar reste utile, seul.
+        if (f == WeatherField.precipitation && _times.isEmpty) {
+          final g = _emptyGrid(b, f);
+          setState(() => _grid = g);
+          _loadRadar(g, null);
+        }
+      }
     } finally {
       if (mounted) setState(() => _gridLoading = false);
     }
@@ -641,22 +649,32 @@ class _MapScreenState extends State<MapScreen> {
     return get(weatherModels.first);
   }
 
+  /// Grille sans aucune heure, qui ne porte que la zone affichée.
+  WeatherGrid _emptyGrid(LatLngBounds b, WeatherField f) => WeatherGrid(
+    field: f,
+    model: selectedModel.value,
+    times: const [],
+    cells: [GridCell(b.center, const [], const [])],
+    dLat: b.north - b.south,
+    dLon: b.east - b.west,
+  );
+
   /// Radar des trois dernières heures devant la prévision [g]. Sans radar
   /// (réseau, zone non couverte), la prévision reste seule.
   Future<void> _loadRadar(WeatherGrid g, DateTime? keepTime) async {
-    if (g.times.isEmpty) return;
+    if (g.cells.isEmpty) return;
     final b = gridBounds(g);
     WeatherGrid? temp;
-    try {
-      temp = await fetchWeatherGrid(
-        southWest: g.cells.first.center,
-        northEast: g.cells.last.center,
-        field: WeatherField.temperature,
-      );
-      // Mêmes points que la prévision, sinon elle ne sert à rien.
-      if (temp.cells.length != g.cells.length) temp = null;
-    } catch (_) {
-      temp = null; // facultative : sert à distinguer pluie et neige
+    if (g.times.isNotEmpty) {
+      try {
+        temp = await fetchWeatherGrid(
+          southWest: b.southWest,
+          northEast: b.northEast,
+          field: WeatherField.temperature,
+        );
+      } catch (_) {
+        // Facultative : sert à distinguer la pluie de la neige.
+      }
     }
     final radar = await fetchRadar(
       b,
@@ -3009,6 +3027,7 @@ class _MapScreenState extends State<MapScreen> {
         snowSources.firstWhere((s) => s.$1 == snowSource).$2,
       WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
       // Isobares et orages : le modèle automatique a pu prendre le relais.
+      _ when _radarShown => radarModel.name,
       _ => g?.model.name ?? selectedModel.value.name,
     };
     final modelChoices = [for (final m in enabledModels) (m.id, m.name)];
@@ -3047,7 +3066,7 @@ class _MapScreenState extends State<MapScreen> {
     };
     final times = _times;
     final when = times.isNotEmpty
-        ? ' · ${fmt.format(times[_gridHour])}${_radarShown ? ' · radar' : ''}'
+        ? ' · ${fmt.format(times[_gridHour])}'
         : '';
     return _bandRow(
       title: '${_fluxInfo(f.name).$1}$when',
@@ -3143,6 +3162,12 @@ class _MapScreenState extends State<MapScreen> {
                 current: _gridHour,
                 radarCount: _steps.where((s) => s.radar).length,
               ),
+            ),
+          if (_radarShown && _grid!.times.isEmpty)
+            const Text(
+              'Radar seul : sans prévision, pluie et neige ne sont pas '
+              'distinguées.',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
             ),
           if (_radarShown && radarPartial(_shownGrid!.$1))
             const Text(
@@ -3728,26 +3753,28 @@ class _MapScreenState extends State<MapScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             arrow(Icons.chevron_left, -1),
-            Text(
-              text[0].toUpperCase() + text.substring(1),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (_steps.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Text(
-                  _radarShown ? 'Radar' : 'Prévision',
-                  style: TextStyle(
-                    color: _radarShown ? radarColor : Colors.white70,
-                    fontSize: 13,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text[0].toUpperCase() + text.substring(1),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
+                if (_steps.isNotEmpty)
+                  Text(
+                    _radarShown ? 'Radar (mesuré)' : 'Prévision',
+                    style: TextStyle(
+                      color: _radarShown ? radarColor : Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
             arrow(Icons.chevron_right, 1),
           ],
         ),
