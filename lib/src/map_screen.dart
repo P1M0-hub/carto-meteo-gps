@@ -180,8 +180,10 @@ class _MapScreenState extends State<MapScreen> {
 
   // Ma sortie en cours : partage de position, prévision du départ.
   LiveShare? _live;
-  String _meteoPrevue = '';
   bool _wantForecast = false;
+
+  /// Spot passe en arrière-plan : la trace en cours est écrite tout de suite.
+  late final AppLifecycleListener _life;
   bool _reminded = false;
 
   /// Parties des paramètres ouvertes (les autres ne montrent que leur titre).
@@ -215,8 +217,67 @@ class _MapScreenState extends State<MapScreen> {
         mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
     _recorder.onPoint = _onRecordedPoint;
+    _life = AppLifecycleListener(
+      onHide: _recorder.flush,
+      onPause: _recorder.flush,
+      onDetach: _recorder.flush,
+    );
     _loadPrefs();
-    if (!kIsWeb) _loadSorties();
+    if (kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkInterrupted());
+    } else {
+      _loadSorties();
+    }
+  }
+
+  /// Au lancement : Spot avait été fermé pendant une trace ou une sortie.
+  /// Proposer de la reprendre ou de la terminer, rien n'est perdu.
+  Future<void> _checkInterrupted() async {
+    final r = await TrackRecorder.interrupted();
+    if (r == null || !mounted || _recorder.recording) return;
+    final when = r.lastTime;
+    final quoi = r.sortie ? 'Ta sortie' : 'Ta trace';
+    final resume = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => recThemed(
+        AlertDialog(
+          title: RecTitle(
+            r.sortie ? 'Sortie interrompue' : 'Trace interrompue',
+            size: 20,
+          ),
+          content: Text(
+            '$quoi n\'est pas perdue : Spot a été fermé pendant '
+            'l\'enregistrement${when != null ? ' (dernier point à ${DateFormat('HH:mm').format(when)})' : ''}. '
+            '${r.points.length} points sont gardés.\n\n'
+            'Reprendre l\'enregistrement, ou terminer avec ce qui est déjà '
+            'enregistré ?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Terminer'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Reprendre'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || resume == null) return;
+    if (!await _recorder.restore(r, listen: resume)) return;
+    if (!mounted) return;
+    if (resume) {
+      _wantForecast = r.sortie && _recorder.meteoPrevue.isEmpty;
+      setState(() => _follow = true);
+      if (r.sortie) await _askContinueShare();
+    } else if (r.sortie) {
+      await _endSortie();
+    } else {
+      await _toggleRecording();
+    }
   }
 
   /// Réglages et liste de « Ma sortie », puis rappel d'une sortie à compléter.
@@ -230,6 +291,7 @@ class _MapScreenState extends State<MapScreen> {
   /// Pendant 24 h, à l'ouverture de Spot, rappelle qu'une sortie attend ses
   /// informations. L'utilisateur peut aussi abandonner (« Ne plus me rappeler »).
   Future<void> _remindSortie() async {
+    await _checkInterrupted();
     final s = SortieStore.instance.waitingForInfo;
     if (s == null || _reminded || !mounted) return;
     _reminded = true;
@@ -272,7 +334,8 @@ class _MapScreenState extends State<MapScreen> {
   void _onRecordedPoint(List<TrackPoint> pts) {
     if (_wantForecast && pts.isNotEmpty) {
       _wantForecast = false;
-      forecastSummary(pts.first.position).then((t) => _meteoPrevue = t ?? '');
+      forecastSummary(pts.first.position)
+          .then((t) => _recorder.setMeteoPrevue(t ?? ''));
     }
     _live?.push(pts);
   }
@@ -422,6 +485,7 @@ class _MapScreenState extends State<MapScreen> {
     _scrubHide?.cancel();
     _balisesTimer?.cancel();
     _placeActionsHide?.cancel();
+    _life.dispose();
     _recorder.removeListener(_onRecorder);
     shownSorties.removeListener(_onShownSorties);
     _recorder.dispose();
@@ -2351,9 +2415,8 @@ class _MapScreenState extends State<MapScreen> {
       await _openSortieForm(s);
       return;
     }
-    _meteoPrevue = '';
     _wantForecast = true;
-    await _recorder.start();
+    await _recorder.start(sortie: true);
     if (!_recorder.recording) return;
     setState(() => _follow = true);
     if (share) await _startLiveShare();
@@ -2420,33 +2483,45 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  /// Fermer Spot pendant un enregistrement coupe la trace et le partage :
-  /// toujours demander confirmation.
+  /// Retour Android pendant un enregistrement : toujours demander avant de
+  /// fermer. Fermer laisse l'enregistrement continuer en arrière-plan.
   Future<void> _confirmQuit() async {
-    final quit = await showDialog<bool>(
+    final sortie = _recorder.sortie;
+    final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => recThemed(
         AlertDialog(
           title: const RecTitle('Fermer Spot ?', size: 20),
           content: Text(
-            'Un enregistrement est en cours. Fermer Spot peut couper la '
-            'trace${_live != null ? ' et le partage de ta position' : ''}, '
-            'et tes proches ne sauraient plus où tu es.',
+            '${sortie ? 'Ta sortie' : 'Ta trace'} est en cours '
+            'd\'enregistrement${_live != null ? ' et ta position est partagée' : ''}. '
+            'Si tu fermes Spot, l\'enregistrement continue en arrière-plan '
+            '(notification « Enregistrement de la trace »).',
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Fermer quand même'),
+              onPressed: () => Navigator.pop(ctx, 'fin'),
+              child: Text(sortie ? 'Terminer la sortie' : 'Arrêter la trace'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'fermer'),
+              child: const Text('Fermer'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Continuer la sortie'),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Rester'),
             ),
           ],
         ),
       ),
     );
-    if (quit == true) await SystemNavigator.pop();
+    if (!mounted) return;
+    if (choice == 'fin') {
+      sortie ? await _endSortie() : await _toggleRecording();
+    } else if (choice == 'fermer') {
+      await _recorder.flush();
+      await SystemNavigator.pop();
+    }
   }
 
   /// Pendant la sortie : pause, fin, partage de position.
@@ -2513,6 +2588,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _endSortie() async {
     final started = _recorder.startedAt ?? DateTime.now();
     final pts = List.of(_recorder.points);
+    final meteo = _recorder.meteoPrevue;
     final f = await _recorder.stop();
     final live = _live;
     _live = null;
@@ -2539,7 +2615,7 @@ class _MapScreenState extends State<MapScreen> {
     final s = newSortie(trackFile: f.name, date: started)
       ..keep = c.keep
       ..publish = c.publish
-      ..meteoPrevue = _meteoPrevue;
+      ..meteoPrevue = meteo;
     await SortieStore.instance.save(s);
     if (c.fillNow) {
       await _openSortieForm(s);
