@@ -28,6 +28,8 @@ import 'legal.dart';
 import 'meteo3d.dart';
 import 'offline.dart';
 import 'om_cache.dart';
+import 'hut_sheet.dart';
+import 'huts.dart';
 import 'outings.dart';
 import 'place_actions.dart';
 import 'permissions.dart';
@@ -172,6 +174,22 @@ class _MapScreenState extends State<MapScreen> {
   String? _outingMsg;
   bool _outingLoading = false;
   int _outingReq = 0;
+
+  // Refuges, cabanes, abris et bivouacs (refuges.info et Camptocamp).
+  bool _huts = false;
+  List<Hut> _hutList = const [];
+  String? _hutMsg;
+  bool _hutLoading = false;
+  int _hutReq = 0;
+
+  /// Zone dont tous les refuges sont déjà chargés.
+  LatLngBounds? _hutArea;
+
+  /// Cette zone a-t-elle été chargée avec ses points d'eau ?
+  bool _hutWater = false;
+
+  /// Points d'eau : à partir de ce zoom, sinon la carte est illisible.
+  static const _waterZoom = 11.0;
 
   // Sorties publiées par les utilisateurs de Spot (7 jours).
   bool _spotOutings = false;
@@ -384,6 +402,7 @@ class _MapScreenState extends State<MapScreen> {
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
       _balises = !_neige && (p.getBool('windStations') ?? false);
+      _huts = p.getBool('huts_$_m') ?? false;
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
       // Sorties Spot : affichées avec les sorties ski de rando.
@@ -401,6 +420,7 @@ class _MapScreenState extends State<MapScreen> {
       if (f.isNotEmpty && _fluxIds.contains(f.first.name)) _setField(f.first);
       if (_webcams) _loadWebcams();
       if (_balises) _startBalises();
+      if (_huts) _loadHuts();
       if (_avalanche) _loadAvalanche();
       if (_outings) _loadOutings();
       if (_spotOutings) _loadSpotOutings();
@@ -425,6 +445,9 @@ class _MapScreenState extends State<MapScreen> {
       _balisesMsg = null;
       _outingList = const [];
       _outingMsg = null;
+      _hutList = const [];
+      _hutMsg = null;
+      _hutArea = null;
       _spotList = const [];
       _spotMsg = null;
     });
@@ -449,6 +472,7 @@ class _MapScreenState extends State<MapScreen> {
     await p.setString('field_$_m', _wField?.name ?? '');
     await p.setBool('webcams_$_m', _webcams);
     if (!_neige) await p.setBool('windStations', _balises);
+    await p.setBool('huts_$_m', _huts);
     if (_neige) {
       await p.setBool('avalanche', _avalanche);
       await p.setBool('outings', _outings);
@@ -510,6 +534,7 @@ class _MapScreenState extends State<MapScreen> {
       if (_wField == WeatherField.snowDepth) _loadGrid();
       if (_webcams) _loadWebcams();
       if (_balises) _loadBalises();
+      if (_huts) _loadHuts();
       if (_outings) _loadOutings();
     });
   }
@@ -1013,6 +1038,112 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  // ---------------------------------------------------------------- Refuges
+
+  Future<void> _loadHuts() async {
+    if (!_huts) return;
+    final b = _map.camera.visibleBounds;
+    // Déjà chargée : rien à redemander (et la carte reste utilisable sans
+    // réseau dans cette zone).
+    final water = _map.camera.zoom >= _waterZoom;
+    if ((_hutArea?.containsBounds(b) ?? false) && (_hutWater || !water)) {
+      return;
+    }
+    final req = ++_hutReq;
+    setState(() => _hutLoading = true);
+    try {
+      final r = await fetchHuts(
+        southWest: b.southWest,
+        northEast: b.northEast,
+        water: water,
+      );
+      if (!mounted || !_huts || req != _hutReq) return;
+      setState(() {
+        _hutList = r.huts;
+        _hutWater = water;
+        // Source en panne : on redemandera au prochain déplacement.
+        _hutArea = r.complete && r.missing == null ? b : null;
+        final notes = [
+          if (r.huts.isEmpty) 'Aucun refuge dans cette zone',
+          if (!r.complete) 'zoomez pour les voir tous',
+          if (r.missing != null) '${r.missing} ne répond pas',
+        ];
+        _hutMsg = notes.isEmpty ? null : notes.join(' · ');
+      });
+    } catch (_) {
+      if (mounted && req == _hutReq) {
+        setState(() => _hutMsg = 'Refuges indisponibles (réseau ?)');
+      }
+    } finally {
+      if (mounted && req == _hutReq) setState(() => _hutLoading = false);
+    }
+  }
+
+  void _setHuts(bool v) {
+    setState(() {
+      _huts = v;
+      _hutMsg = null;
+      _hutArea = null;
+      _hutLoading = false;
+      if (!v) _hutList = const [];
+    });
+    _savePrefs();
+    if (v) _loadHuts();
+  }
+
+  void _showHut(Hut h) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => HutSheet(
+        hut: h,
+        onWeather: () {
+          Navigator.of(ctx).pop();
+          _showWeather(h.position, title: h.name);
+        },
+      ),
+    );
+  }
+
+  /// Refuges dans la partie affichée (la zone chargée peut être plus grande).
+  int get _visibleHuts {
+    final b = _map.camera.visibleBounds;
+    return _hutList
+        .where((h) => h.kind != HutKind.water && b.contains(h.position))
+        .length;
+  }
+
+  /// Pastilles réduites de loin, pour ne pas couvrir la carte.
+  Widget _hutLayer(double zoom) {
+    final size = zoom >= 11.5 ? 28.0 : (zoom >= 10 ? 20.0 : 12.0);
+    // Zone à toucher un peu plus grande que la petite pastille.
+    final box = math.max(size, 22.0);
+    return MarkerLayer(
+      markers: [
+        // Points d'eau dessous, et de près seulement.
+        for (final h in [
+          if (zoom >= _waterZoom)
+            ..._hutList.where((h) => h.kind == HutKind.water),
+          ..._hutList.where((h) => h.kind != HutKind.water),
+        ])
+          Marker(
+            point: h.position,
+            width: box,
+            height: box,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _showHut(h),
+              child: Center(child: HutBadge(
+                  h.kind,
+                  size: h.kind == HutKind.water ? size * 0.75 : size,
+                  closed: h.closed != null,
+                )),
+            ),
+          ),
+      ],
+    );
+  }
+
   // ---------------------------------------------------------------- Sorties
 
   Future<void> _loadOutings() async {
@@ -1348,12 +1479,10 @@ class _MapScreenState extends State<MapScreen> {
   bool get _outingsAvailable => !kIsWeb || serverHas('outings');
 
   /// Couches proposées dans le volet, dans un ordre fixe.
-  List<String> get _fluxIds => !_outingsAvailable
-      ? [
-          for (final id in _fluxIdsAll)
-            if (id != 'outings') id,
-        ]
-      : _fluxIdsAll;
+  List<String> get _fluxIds => [
+    for (final id in _fluxIdsAll)
+      if (id != 'outings' || _outingsAvailable) id,
+  ];
 
   List<String> get _fluxIdsAll => _neige
       // Mode neige : pentes, sorties, webcams, avalanches d'abord ;
@@ -1362,6 +1491,7 @@ class _MapScreenState extends State<MapScreen> {
           'slopes',
           'outings',
           'webcams',
+          'huts',
           'avalanche',
           'wind',
           'cloudCover',
@@ -1380,15 +1510,17 @@ class _MapScreenState extends State<MapScreen> {
           'precipitation',
           'sunshine',
           'webcams',
+          'huts',
         ];
 
   /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond passe
-  /// alors en gris). Sorties, pentes et webcams gardent le fond choisi.
+  /// alors en gris). Sorties, pentes, webcams et refuges gardent le fond choisi.
   bool get _anyLayer => _wField != null || _avalanche;
 
   (String, IconData) _fluxInfo(String id) => switch (id) {
     'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
     'webcams' => ('Webcams', Icons.videocam_outlined),
+    'huts' => ('Refuges et cabanes', Icons.cabin),
     'outings' => ('Sorties ski de rando', Icons.downhill_skiing),
     'slopes' => ('Pentes > 30°', Icons.terrain),
     'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
@@ -1408,6 +1540,7 @@ class _MapScreenState extends State<MapScreen> {
     'avalanche' => _avalanche,
     'webcams' => _webcams,
     'balises' => _balises,
+    'huts' => _huts,
     'outings' => _outings,
     'slopes' => _slopes,
     _ => _wField?.name == id,
@@ -1430,6 +1563,8 @@ class _MapScreenState extends State<MapScreen> {
         _setWebcams(on);
       case 'balises':
         _setBalises(on);
+      case 'huts':
+        _setHuts(on);
       case 'outings':
         _setOutings(on);
       case 'slopes':
@@ -2738,6 +2873,27 @@ class _MapScreenState extends State<MapScreen> {
             style: const TextStyle(fontSize: 12),
           ),
         ),
+      if (_huts)
+        _bandRow(
+          title: 'Refuges et cabanes',
+          source: 'refuges.info · camptocamp.org',
+          busy: _hutLoading,
+          onClose: () => _setHuts(false),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _hutList.isEmpty
+                    ? _hutMsg ?? 'Chargement des refuges…'
+                    : '$_visibleHuts refuges · '
+                          '${_hutMsg ?? 'touchez-en un pour sa fiche'}',
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              HutLegend(water: _safeZoom() >= _waterZoom),
+            ],
+          ),
+        ),
     ];
     final bottomPad = 2 + MediaQuery.paddingOf(context).bottom;
     // Espace entre la barre de recherche et les crédits, pour que la barre
@@ -3201,6 +3357,7 @@ class _MapScreenState extends State<MapScreen> {
     if (_balises) parts.add(windStationsAttribution);
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
+    if (_huts) parts.add(hutsAttribution);
     if (_outings) parts.add(outingsAttribution);
     return parts.join(' · ');
   }
@@ -3354,6 +3511,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (_allShown case final all when all.isNotEmpty)
                     ..._shownTrackLayers(all),
+                  if (_huts) _hutLayer(zoom),
                   if (_outings) ..._outingLayers(),
                   if (_spotOutings) ..._spotOutingLayers(),
                   if (_webcams)

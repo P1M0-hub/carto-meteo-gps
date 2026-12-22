@@ -84,6 +84,13 @@ class SourcesPage extends StatelessWidget {
           'aéroports (METAR)…',
       'par balise',
     ],
+    [
+      'Refuges et cabanes',
+      'Refuges, cabanes, gîtes et points d\'eau de refuges.info '
+          '(CC BY-SA 2.0) et de camptocamp.org (CC BY-SA 3.0)',
+      'refuges.info, Camptocamp',
+      '—',
+    ],
     ['Webcams', 'Windy Webcams', 'Windy', '—'],
   ];
 

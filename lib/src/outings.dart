@@ -149,7 +149,8 @@ LatLng mercatorToLatLng(double x, double y) => LatLng(
   );
 }
 
-LatLng? _point(dynamic geometry) {
+/// Position d'un document Camptocamp (GeoJSON en Mercator).
+LatLng? mercatorPoint(dynamic geometry) {
   if (geometry is! Map) return null;
   var g = geometry['geom'];
   if (g is String) {
@@ -175,7 +176,7 @@ String _c2cUrl(dynamic id, String? lang) =>
 Outing? parsePartnerOuting(Map j) {
   final acts = j['activities'];
   if (acts is! List || !acts.contains('skitouring')) return null;
-  final pos = _point(j['geometry']);
+  final pos = mercatorPoint(j['geometry']);
   final date = DateTime.tryParse('${j['date_end'] ?? j['date']}');
   final id = _str(j['id']);
   if (pos == null || date == null || id == null) return null;
@@ -231,7 +232,7 @@ String? _areaRange(dynamic areas) {
 
 /// Une sortie de /outings (Camptocamp seul, secours).
 Outing? parseC2cOuting(Map j) {
-  final pos = _point(j['geometry']);
+  final pos = mercatorPoint(j['geometry']);
   final date = DateTime.tryParse('${j['date_end'] ?? j['date_start']}');
   final id = j['document_id'];
   if (pos == null || date == null || id == null) return null;
