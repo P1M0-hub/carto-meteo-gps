@@ -26,6 +26,7 @@ import 'italy_slopes.dart';
 import 'layers.dart';
 import 'legal.dart';
 import 'meteo3d.dart';
+import 'map_download.dart';
 import 'offline.dart';
 import 'om_cache.dart';
 import 'hut_sheet.dart';
@@ -270,6 +271,7 @@ class _MapScreenState extends State<MapScreen> {
     _recorder.explain = (kind) async =>
         mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
+    mapDownload.addListener(_onMapDownload);
     _recorder.onPoint = _onRecordedPoint;
     _life = AppLifecycleListener(
       onHide: _recorder.flush,
@@ -549,6 +551,7 @@ class _MapScreenState extends State<MapScreen> {
     _placeActionsHide?.cancel();
     _life.dispose();
     _recorder.removeListener(_onRecorder);
+    mapDownload.removeListener(_onMapDownload);
     shownSorties.removeListener(_onShownSorties);
     _recorder.dispose();
     super.dispose();
@@ -1709,15 +1712,20 @@ class _MapScreenState extends State<MapScreen> {
                                   },
                                 ),
                               ),
-                              // Petit logo Spot sobre : réglages des cartes.
-                              IconButton(
-                                tooltip: 'Réglages des cartes',
-                                onPressed: () async {
-                                  await _openMapSettings();
-                                  setDrawer(() {});
-                                },
-                                icon: const SpotLogo(size: 30, mono: true),
-                              ),
+                              // Version web : pas de cartes hors ligne, le
+                              // logo ouvre les réglages des cartes. Ailleurs
+                              // ils sont dans Paramètres > Cartes.
+                              if (kIsWeb)
+                                IconButton(
+                                  tooltip: 'Réglages des cartes',
+                                  onPressed: () async {
+                                    await _openMapSettings();
+                                    setDrawer(() {});
+                                  },
+                                  icon: const SpotLogo(size: 30, mono: true),
+                                )
+                              else
+                                _downloadButton(ctx),
                             ],
                           ),
                         ),
@@ -1796,6 +1804,71 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Télécharge la carte affichée ; un cercle montre la progression.
+  Widget _downloadButton(BuildContext ctx) => ListenableBuilder(
+    listenable: mapDownload,
+    builder: (_, _) => IconButton(
+      tooltip: 'Télécharger la carte affichée',
+      onPressed: () {
+        final cam = _map.camera;
+        showMapDownload(
+          ctx,
+          bounds: cam.visibleBounds,
+          zoom: cam.zoom,
+          base: _viewLayer,
+          overlays: [
+            for (final o in overlaysFor(_viewLayer.id))
+              if (_overlayIds.contains(o.id)) o,
+          ],
+          slopes: _slopes,
+        );
+      },
+      icon: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            Icons.download,
+            color: spotYellow,
+            size: mapDownload.running ? 18 : 28,
+          ),
+          if (mapDownload.running)
+            SizedBox(
+              width: 30,
+              height: 30,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: spotYellow,
+                value: mapDownload.total == 0
+                    ? null
+                    : mapDownload.done / mapDownload.total,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  /// Annonce la fin du téléchargement de la carte.
+  bool _wasDownloading = false;
+  void _onMapDownload() {
+    final d = mapDownload;
+    final ended = _wasDownloading && !d.running;
+    _wasDownloading = d.running;
+    if (!ended || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          d.cancelled
+              ? 'Téléchargement de la carte arrêté.'
+              : d.failed > 0
+              ? 'Carte téléchargée, mais ${d.failed} images manquent : '
+                    'relancez le téléchargement pour les reprendre.'
+              : 'Carte téléchargée : cette zone s\'affiche sans réseau.',
         ),
       ),
     );
@@ -3585,6 +3658,7 @@ class _MapScreenState extends State<MapScreen> {
                     if (_overlayIds.contains(o.id))
                       TileLayer(
                         key: ValueKey(o.id),
+                        tileProvider: OfflineTileProvider(o.id),
                         urlTemplate: o.urlTemplate,
                         maxNativeZoom: o.maxNativeZoom,
                         userAgentPackageName: _ua,

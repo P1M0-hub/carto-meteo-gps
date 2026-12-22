@@ -6,7 +6,7 @@ Application Flutter (Android, Windows, macOS, Linux). L'accueil affiche seulemen
 
 Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le modèle utilisé. Police : Inter Display Black (licence OFL, `assets/fonts`).
 
-**Cartes hors ligne** : Paramètres > Télécharger les cartes, pour la zone affichée (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
+**Cartes hors ligne** : l'icône de téléchargement à côté du menu « Fond de carte » télécharge la carte affichée, au niveau de détail choisi (10 000 tuiles au plus). Réglages complets et zones déjà téléchargées : Paramètres > Cartes > Réglages des cartes (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
 
 **Mode Neige** (volet du point jaune) :
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
@@ -81,7 +81,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 
 | Source | Conditions |
 |---|---|
-| swisstopo (geo.admin.ch) | Données ouvertes (OGD), gratuites, mention « © swisstopo ». |
+| swisstopo (geo.admin.ch) | Données ouvertes (OGD), gratuites, mention « © swisstopo ». Usage raisonnable : 600 tuiles par minute au plus, les téléchargements restent en dessous. |
 | IGN Géoplateforme (data.geopf.fr) | Licence Ouverte 2.0, sans clé. Le SCAN 25 (carte topo classique IGN) demande une clé payante et n'est pas inclus. |
 | OpenTopoMap | Gratuit pour un usage modéré, CC-BY-SA. Pas de téléchargement massif. |
 | Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. La hauteur de neige fine coûte un appel par point (300 points au plus par affichage, gardés en cache 1 h). |
