@@ -70,6 +70,113 @@ void main() {
     expect(d.description, 'Du Plan du Lac, monter.\nEau\nsource');
   });
 
+  Map<String, dynamic> riDoc(
+    int id,
+    String nom,
+    double lat, {
+    int type = 7,
+    String etat = 'ouverture',
+  }) => {
+    'geometry': {
+      'coordinates': [6.0329, lat],
+    },
+    'properties': {
+      'id': id,
+      'nom': nom,
+      'type': {'id': type},
+      'coord': {'alt': 2000},
+      'etat': {'id': etat, 'valeur': etat == 'detruit' ? 'Détruite' : ''},
+      'lien': 'https://www.refuges.info/point/$id/',
+    },
+  };
+
+  test('refuges.info : types, état', () {
+    expect(parseRefugesInfo(riDoc(1, 'cabane X', 45))!.kind, HutKind.free);
+    expect(parseRefugesInfo(riDoc(1, 'cabane X', 45))!.name, 'Cabane X');
+    expect(
+      parseRefugesInfo(riDoc(1, 'X', 45, etat: 'detruit'))!.closed,
+      'Détruite',
+    );
+    // Passage délicat, bâtiment à investiguer.
+    expect(parseRefugesInfo(riDoc(1, 'X', 45, type: 3)), isNull);
+    expect(parseRefugesInfo(riDoc(1, 'X', 45, type: 28)), isNull);
+  });
+
+  test('fiche refuges.info : eau, places, texte', () {
+    final d = parseRefugesInfoDetails({
+      'properties': {
+        'type': {'id': 7},
+        'places': {'valeur': 6},
+        'info_comp': {
+          'eau': {'valeur': 'Oui'},
+          'poele': {'valeur': 'Non'},
+          'latrines': {'valeur': null},
+          'manque_un_mur': {'valeur': 'Non'},
+        },
+        'remarque': {'valeur': '[b]source sèche[/b]\r\nen août'},
+      },
+    });
+    expect(d.capacity, 6);
+    expect(d.gear, [('eau', true), ('poêle', false)]);
+    expect(d.description, 'source sèche\nen août');
+  });
+
+  test('fusion : même refuge réuni, voisin et point d\'eau gardés', () {
+    Hut c2c(int id, String name, double lat) => Hut(
+      c2cId: id,
+      name: name,
+      kind: HutKind.hut,
+      position: LatLng(lat, 6.0329),
+      region: 'Écrins',
+    );
+    final m = mergeHuts(
+      [
+        parseRefugesInfo(riDoc(1, 'refuge du Sélé', 45))!,
+        parseRefugesInfo(riDoc(2, 'source', 45.01, type: 23))!,
+      ],
+      [
+        c2c(10, 'Refuge du Sele', 45.002),
+        c2c(11, 'Refuge des Bans', 45.003),
+        c2c(12, 'Abri', 45.01),
+      ],
+    );
+    expect(m, hasLength(4));
+    expect(m.first.riId, 1);
+    expect(m.first.c2cId, 10);
+    expect(m.first.region, 'Écrins');
+  });
+
+  test('une source en panne : l\'autre reste affichée', () async {
+    final c = MockClient((q) async {
+      if (q.url.host == 'www.refuges.info') return http.Response('', 500);
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'total': 1,
+            'documents': [_doc(1)],
+          }),
+        ),
+        200,
+      );
+    });
+    final r = await fetchHuts(
+      southWest: const LatLng(45, 6),
+      northEast: const LatLng(45.5, 6.5),
+      client: c,
+    );
+    expect(r.huts, hasLength(1));
+    expect(r.missing, 'refuges.info');
+    final down = MockClient((_) async => http.Response('', 500));
+    await expectLater(
+      fetchHuts(
+        southWest: const LatLng(45, 6),
+        northEast: const LatLng(45.5, 6.5),
+        client: down,
+      ),
+      throwsException,
+    );
+  });
+
   test('numéro à composer', () {
     expect(dialable('06 78 16 35 39 ou 06 81 93 39 76'), '0678163539');
     expect(dialable('+33 (0) 9 82 21 60 76'), '+33982216076');
@@ -79,6 +186,9 @@ void main() {
   test('toutes les pages de la zone', () async {
     final offsets = <String>[];
     final c = MockClient((q) async {
+      if (q.url.host == 'www.refuges.info') {
+        return http.Response('{"features": []}', 200);
+      }
       expect(q.url.path, '/waypoints');
       final o = q.url.queryParameters['offset']!;
       offsets.add(o);
@@ -102,6 +212,7 @@ void main() {
     );
     expect(offsets, ['0', '100']);
     expect(r.huts, hasLength(150));
+    expect(r.complete, isTrue);
   });
 
   testWidgets('fiche affichée, puis erreur et nouvel essai', (tester) async {

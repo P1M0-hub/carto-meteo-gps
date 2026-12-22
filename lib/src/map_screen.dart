@@ -162,7 +162,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _outingLoading = false;
   int _outingReq = 0;
 
-  // Refuges, cabanes, abris et bivouacs (Camptocamp).
+  // Refuges, cabanes, abris et bivouacs (refuges.info et Camptocamp).
   bool _huts = false;
   List<Hut> _hutList = const [];
   String? _hutMsg;
@@ -171,6 +171,12 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Zone dont tous les refuges sont déjà chargés.
   LatLngBounds? _hutArea;
+
+  /// Cette zone a-t-elle été chargée avec ses points d'eau ?
+  bool _hutWater = false;
+
+  /// Points d'eau : à partir de ce zoom, sinon la carte est illisible.
+  static const _waterZoom = 11.0;
 
   // Sorties publiées par les utilisateurs de Spot (7 jours).
   bool _spotOutings = false;
@@ -319,7 +325,7 @@ class _MapScreenState extends State<MapScreen> {
       _webcams =
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
-      _huts = hutsAvailable && (p.getBool('huts_$_m') ?? false);
+      _huts = p.getBool('huts_$_m') ?? false;
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
       // Sorties Spot : affichées avec les sorties ski de rando.
@@ -882,25 +888,30 @@ class _MapScreenState extends State<MapScreen> {
     final b = _map.camera.visibleBounds;
     // Déjà chargée : rien à redemander (et la carte reste utilisable sans
     // réseau dans cette zone).
-    if (_hutArea?.containsBounds(b) ?? false) return;
+    final water = _map.camera.zoom >= _waterZoom;
+    if ((_hutArea?.containsBounds(b) ?? false) && (_hutWater || !water)) {
+      return;
+    }
     final req = ++_hutReq;
     setState(() => _hutLoading = true);
     try {
       final r = await fetchHuts(
         southWest: b.southWest,
         northEast: b.northEast,
+        water: water,
       );
       if (!mounted || !_huts || req != _hutReq) return;
-      final all = r.huts.length >= r.total;
       setState(() {
         _hutList = r.huts;
-        _hutArea = all ? b : null;
-        _hutMsg = r.huts.isEmpty
-            ? 'Aucun refuge dans cette zone'
-            : all
-            ? null
-            : '${r.huts.length} refuges sur ${r.total} · '
-                  'zoomez pour voir les autres';
+        _hutWater = water;
+        // Source en panne : on redemandera au prochain déplacement.
+        _hutArea = r.complete && r.missing == null ? b : null;
+        final notes = [
+          if (r.huts.isEmpty) 'Aucun refuge dans cette zone',
+          if (!r.complete) 'zoomez pour les voir tous',
+          if (r.missing != null) '${r.missing} ne répond pas',
+        ];
+        _hutMsg = notes.isEmpty ? null : notes.join(' · ');
       });
     } catch (_) {
       if (mounted && req == _hutReq) {
@@ -940,7 +951,9 @@ class _MapScreenState extends State<MapScreen> {
   /// Refuges dans la partie affichée (la zone chargée peut être plus grande).
   int get _visibleHuts {
     final b = _map.camera.visibleBounds;
-    return _hutList.where((h) => b.contains(h.position)).length;
+    return _hutList
+        .where((h) => h.kind != HutKind.water && b.contains(h.position))
+        .length;
   }
 
   /// Pastilles réduites de loin, pour ne pas couvrir la carte.
@@ -950,7 +963,12 @@ class _MapScreenState extends State<MapScreen> {
     final box = math.max(size, 22.0);
     return MarkerLayer(
       markers: [
-        for (final h in _hutList)
+        // Points d'eau dessous, et de près seulement.
+        for (final h in [
+          if (zoom >= _waterZoom)
+            ..._hutList.where((h) => h.kind == HutKind.water),
+          ..._hutList.where((h) => h.kind != HutKind.water),
+        ])
           Marker(
             point: h.position,
             width: box,
@@ -958,7 +976,11 @@ class _MapScreenState extends State<MapScreen> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _showHut(h),
-              child: Center(child: HutBadge(h.kind, size: size)),
+              child: Center(child: HutBadge(
+                  h.kind,
+                  size: h.kind == HutKind.water ? size * 0.75 : size,
+                  closed: h.closed != null,
+                )),
             ),
           ),
       ],
@@ -1400,9 +1422,7 @@ class _MapScreenState extends State<MapScreen> {
   /// Couches proposées dans le volet, dans un ordre fixe.
   List<String> get _fluxIds => [
     for (final id in _fluxIdsAll)
-      if ((id != 'outings' || _outingsAvailable) &&
-          (id != 'huts' || hutsAvailable))
-        id,
+      if (id != 'outings' || _outingsAvailable) id,
   ];
 
   List<String> get _fluxIdsAll => _neige
@@ -2779,22 +2799,21 @@ class _MapScreenState extends State<MapScreen> {
       if (_huts)
         _bandRow(
           title: 'Refuges et cabanes',
-          source: 'camptocamp.org',
+          source: 'refuges.info · camptocamp.org',
           busy: _hutLoading,
           onClose: () => _setHuts(false),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _hutMsg ??
-                    (_hutList.isEmpty
-                        ? 'Chargement des refuges…'
-                        : '$_visibleHuts refuges · touchez-en un '
-                              'pour sa fiche'),
+                _hutList.isEmpty
+                    ? _hutMsg ?? 'Chargement des refuges…'
+                    : '$_visibleHuts refuges · '
+                          '${_hutMsg ?? 'touchez-en un pour sa fiche'}',
                 style: const TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 4),
-              const HutLegend(),
+              HutLegend(water: _safeZoom() >= _waterZoom),
             ],
           ),
         ),

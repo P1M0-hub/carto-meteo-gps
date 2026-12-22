@@ -12,7 +12,7 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif pour le détail (haut/bas, matin/après-midi). Bulletin du lendemain dès sa publication.
 - **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image. Nécessite une clé gratuite Windy, à saisir dans Options.
-- **Refuges et cabanes** (aussi en mode Vent) : refuges gardés ou non, abris, bivouacs et gîtes de camptocamp.org. Toucher un refuge affiche les places, l'accès hors gardiennage, l'équipement, le téléphone et la météo.
+- **Refuges et cabanes** (aussi en mode Vent) : refuges gardés ou non, abris, bivouacs, gîtes et points d'eau de refuges.info et camptocamp.org, réunis sans doublon. Toucher un refuge affiche les places, l'eau, l'équipement, l'accès hors gardiennage, le téléphone et la météo. Fermé ou détruit : pastille grise.
 - **Hauteur de neige** : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Maille la plus fine quand on zoome ; sur une grande zone les points s'espacent (2, 4… 32 fois), au-delà l'app demande de zoomer.
 - **Neige fraîche** : chute de neige par jour (cm), 2 jours passés et 5 à venir.
 - **Ensoleillement journalier** : durée d'ensoleillement / durée du jour, sur 7 jours.
@@ -45,7 +45,7 @@ Elle est mise à jour en même temps que l'APK, par le workflow « Publier une v
 Ce qui change par rapport à l'appli Android :
 - les traces sont gardées dans le navigateur de l'appareil (les partager en GPX pour les conserver) ; l'enregistrement s'arrête si la page est fermée ou l'écran éteint ;
 - pas de cartes hors ligne ni de mises à jour dans l'appli (le site est toujours à jour) ;
-- sur GitHub Pages, pas de sorties ski de rando, de refuges ni de stations SLF : Camptocamp, Skitour et l'API des stations SLF refusent les appels depuis un site web (voir « Avec le serveur PHP » ci-dessous) ;
+- sur GitHub Pages, pas de sorties ski de rando ni de stations SLF, et refuges de refuges.info seulement : Camptocamp, Skitour et l'API des stations SLF refusent les appels depuis un site web (voir « Avec le serveur PHP » ci-dessous) ;
 - pas de clé Windy ni Skitour intégrées (elles seraient lisibles par tous) : pour les webcams, chacun saisit sa clé Windy dans Paramètres > Comptes, sauf avec le serveur PHP.
 
 **Sur votre propre hébergement** : télécharger `spot-web.zip` dans la Release de la version (dépôt spot-versions), le décompresser tel quel dans un dossier du site, à la racine ou dans un sous-dossier (par exemple `https://exemple.fr/spot/`). Rien à régler : les chemins sont relatifs. Le site doit être en **HTTPS**, sinon le navigateur refuse le GPS.

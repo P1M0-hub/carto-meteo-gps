@@ -10,6 +10,7 @@ Color hutColor(HutKind k) => switch (k) {
   HutKind.shelter => const Color(0xFFE07B00),
   HutKind.bivouac => const Color(0xFF3B5BA9),
   HutKind.gite => const Color(0xFF7B4397),
+  HutKind.water => const Color(0xFF0288D1),
 };
 
 IconData hutIcon(HutKind k) => switch (k) {
@@ -17,12 +18,16 @@ IconData hutIcon(HutKind k) => switch (k) {
   HutKind.shelter => Icons.roofing,
   HutKind.bivouac => Icons.nights_stay,
   HutKind.gite => Icons.hotel,
+  HutKind.water => Icons.water_drop,
 };
 
 /// Pastille d'un refuge, sur la carte et dans la légende.
 class HutBadge extends StatelessWidget {
-  const HutBadge(this.kind, {super.key, this.size = 28});
+  const HutBadge(this.kind, {super.key, this.size = 28, this.closed = false});
   final HutKind kind;
+
+  /// Fermé ou détruit : pastille grise.
+  final bool closed;
   final double size;
 
   @override
@@ -30,31 +35,39 @@ class HutBadge extends StatelessWidget {
     width: size,
     height: size,
     decoration: BoxDecoration(
-      color: hutColor(kind),
+      color: closed ? const Color(0xFF8A8A8A) : hutColor(kind),
       borderRadius: BorderRadius.circular(size * 0.28),
       border: Border.all(color: Colors.white, width: size < 20 ? 1 : 2),
       boxShadow: const [BoxShadow(blurRadius: 3, color: Colors.black38)],
     ),
-    child: Icon(hutIcon(kind), size: size * 0.6, color: Colors.white),
+    child: Icon(
+      closed ? Icons.block : hutIcon(kind),
+      size: size * 0.6,
+      color: Colors.white,
+    ),
   );
 }
 
 /// Légende du bandeau : une pastille par type.
 class HutLegend extends StatelessWidget {
-  const HutLegend({super.key});
+  const HutLegend({super.key, this.water = false});
+
+  /// Points d'eau affichés (de près seulement).
+  final bool water;
 
   @override
   Widget build(BuildContext context) => Wrap(
     spacing: 8,
     runSpacing: 4,
     children: [
-      for (final (k, label) in const [
+      for (final (k, label) in [
         (HutKind.warden, 'Gardé'),
         (HutKind.free, 'Non gardé'),
         (HutKind.hut, 'Refuge'),
         (HutKind.shelter, 'Abri'),
         (HutKind.bivouac, 'Bivouac'),
         (HutKind.gite, 'Gîte'),
+        if (water) (HutKind.water, 'Eau'),
       ])
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -78,14 +91,14 @@ class HutSheet extends StatefulWidget {
   });
   final Hut hut;
   final VoidCallback onWeather;
-  final Future<HutDetails> Function(int id) load;
+  final Future<HutDetails> Function(Hut hut) load;
 
   @override
   State<HutSheet> createState() => _HutSheetState();
 }
 
 class _HutSheetState extends State<HutSheet> {
-  late Future<HutDetails> _details = widget.load(widget.hut.id);
+  late Future<HutDetails> _details = widget.load(widget.hut);
 
   Future<void> _open(Uri uri, String what) async {
     var ok = false;
@@ -128,6 +141,7 @@ class _HutSheetState extends State<HutSheet> {
   );
 
   List<Widget> _facts(HutDetails d) {
+    final water = widget.hut.kind == HutKind.water;
     final gear = [
       for (final (v, label) in [
         (d.mattress, 'matelas'),
@@ -150,11 +164,23 @@ class _HutSheetState extends State<HutSheet> {
       if (d.access != null && widget.hut.kind != HutKind.free)
         _line(Icons.key, d.access!),
       if (d.period != null) _line(Icons.event, 'Période : ${d.period}'),
+      if (d.gear.isNotEmpty)
+        _line(
+          Icons.checklist,
+          'Sur place : ${[for (final (label, v) in d.gear)
+            if (v) label].join(', ').ifEmpty('aucun équipement signalé')}',
+        ),
+      if ([
+            for (final (label, v) in d.gear)
+              if (!v) label,
+          ]
+          case final no when no.isNotEmpty)
+        _line(Icons.not_interested, 'Pas de : ${no.join(', ')}'),
       if (gear.isNotEmpty)
         _line(Icons.fireplace, 'Hors gardiennage : ${gear.join(', ')}'),
     ];
     return [
-      if (facts.isEmpty)
+      if (facts.isEmpty && !water)
         _line(Icons.info_outline, 'Places et équipement non renseignés.')
       else
         ...facts,
@@ -184,6 +210,9 @@ class _HutSheetState extends State<HutSheet> {
         ),
       if (d.description != null) _section('Description', d.description!),
       if (d.route != null) _section('Accès', d.route!),
+      if (d.contact != null) _section('Renseignements', d.contact!),
+      if (d.partial)
+        _line(Icons.cloud_off, 'Une des deux sources n\'a pas répondu.'),
     ];
   }
 
@@ -203,7 +232,7 @@ class _HutSheetState extends State<HutSheet> {
             children: [
               Row(
                 children: [
-                  HutBadge(h.kind, size: 34),
+                  HutBadge(h.kind, size: 34, closed: h.closed != null),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -229,6 +258,17 @@ class _HutSheetState extends State<HutSheet> {
                   ),
                 ],
               ),
+              if (h.closed != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    h.closed!,
+                    style: const TextStyle(
+                      color: Color(0xFFB3261E),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               FutureBuilder<HutDetails>(
                 future: _details,
                 builder: (context, s) {
@@ -249,7 +289,7 @@ class _HutSheetState extends State<HutSheet> {
                         ),
                         TextButton(
                           onPressed: () => setState(() {
-                            _details = widget.load(h.id);
+                            _details = widget.load(h);
                           }),
                           child: const Text('Réessayer'),
                         ),
@@ -269,21 +309,29 @@ class _HutSheetState extends State<HutSheet> {
                 children: [
                   FilledButton.icon(
                     icon: const Icon(Icons.show_chart, size: 18),
-                    label: const Text('Météo du refuge'),
+                    label: Text(
+                      h.kind == HutKind.water ? 'Météo ici' : 'Météo du refuge',
+                    ),
                     onPressed: widget.onWeather,
                   ),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.open_in_new, size: 18),
-                    label: const Text('Voir sur camptocamp.org'),
-                    onPressed: () => _open(Uri.parse(h.url), 'la fiche'),
-                  ),
+                  for (final (site, url) in [
+                    ('refuges.info', h.riUrl),
+                    ('camptocamp.org', h.c2cUrl),
+                  ])
+                    if (url != null)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.open_in_new, size: 18),
+                        label: Text('Voir sur $site'),
+                        onPressed: () => _open(Uri.parse(url), 'la fiche'),
+                      ),
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Fiche rédigée par les contributeurs de camptocamp.org '
-                '(CC BY-SA 3.0). Vérifiez l\'ouverture auprès du gardien.',
-                style: TextStyle(color: Colors.black45, fontSize: 11),
+              Text(
+                'Fiche rédigée par les contributeurs de '
+                '${[if (h.riId != null) 'refuges.info (CC BY-SA 2.0)', if (h.c2cId != null) 'camptocamp.org (CC BY-SA 3.0)'].join(' et ')}. '
+                '${h.kind == HutKind.water ? 'Une source peut être à sec.' : 'Vérifiez l\'ouverture avant de partir.'}',
+                style: const TextStyle(color: Colors.black45, fontSize: 11),
               ),
             ],
           ),
@@ -291,4 +339,8 @@ class _HutSheetState extends State<HutSheet> {
       ),
     );
   }
+}
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
 }
