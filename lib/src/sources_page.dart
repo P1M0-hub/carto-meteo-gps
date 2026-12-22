@@ -40,7 +40,9 @@ class SourcesPage extends StatelessWidget {
     ],
     [
       'Risque d\'avalanche',
-      'Bulletins officiels réunis par l\'EAWS (avalanche.report)',
+      'Bulletins officiels réunis par l\'EAWS (avalanche.report) ; '
+          'texte complet et PDF du BRA via l\'API de Camptocamp, '
+          'bulletin suisse via le SLF',
       'Météo-France, SLF, services italiens, autrichiens, bavarois, slovènes',
       'par massif',
     ],

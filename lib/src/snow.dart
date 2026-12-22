@@ -145,15 +145,34 @@ const _avalancheRegionFiles = [
 bool _inAlpineZone(String id) =>
     _avalancheRegionFiles.any((c) => id == c || id.startsWith('$c-'));
 
-/// Site du service qui publie le bulletin complet d'un massif.
+/// Fichier EAWS (contours et bulletins) qui contient le massif, sinon null.
+String? avalancheRegionFile(String regionId) {
+  for (final c in _avalancheRegionFiles) {
+    if (regionId == c || regionId.startsWith('$c-')) return c;
+  }
+  return null;
+}
+
+/// Vrai pour les massifs publiés ensemble sur avalanche.report : Tyrol,
+/// Haut-Adige, Trentin et, depuis l'hiver 2025-2026, Carinthie.
+bool avalancheEuregio(String regionId) => const {
+  'AT-02',
+  'AT-07',
+  'IT-32-BZ',
+  'IT-32-TN',
+}.contains(avalancheRegionFile(regionId));
+
+/// Page du service officiel, ouverte sur le massif quand le site le permet
+/// (Suisse et avalanche.report). Pour la France, voir aussi avalanchePdfUrl.
 String avalancheBulletinUrl(String regionId) {
   bool p(String c) => regionId == c || regionId.startsWith('$c-');
   if (p('FR')) return 'https://meteofrance.com/meteo-montagne';
-  if (p('CH')) return 'https://whiterisk.ch/fr/conditions';
-  if (p('AT-07') || p('IT-32-BZ') || p('IT-32-TN')) {
-    return 'https://avalanche.report/bulletin/latest';
+  if (p('CH')) {
+    return 'https://whiterisk.ch/fr/conditions/bulletin?regionId=$regionId';
   }
-  if (p('AT-02')) return 'https://lawinenwarndienst.ktn.gv.at';
+  if (avalancheEuregio(regionId)) {
+    return 'https://avalanche.report/bulletin/latest?region=$regionId';
+  }
   if (p('AT-03')) return 'https://www.lawinenwarndienst-niederoesterreich.at';
   if (p('AT-04')) return 'https://oberoesterreich.avalanche-warnings.eu';
   if (p('AT-05')) return 'https://lawine.salzburg.at';
@@ -172,7 +191,7 @@ String avalancheProvider(String regionId) {
   bool p(String c) => regionId == c || regionId.startsWith('$c-');
   if (p('FR')) return 'Météo-France (BRA)';
   if (p('CH')) return 'SLF (whiterisk)';
-  if (p('AT-07') || p('IT-32-BZ') || p('IT-32-TN')) {
+  if (avalancheEuregio(regionId)) {
     return 'Euregio (avalanche.report)';
   }
   if (p('AT')) return 'service autrichien du Land';
