@@ -112,7 +112,8 @@ function setRadius(km) {
 setRadius(10);
 // La carte 3D n'est chargée et montrée que dans un disque de 1,5 fois le rayon des données.
 const SHOW = 1.5;
-const ZOOM = {10: 10.6, 20: 9.6};
+// vue de départ reprise de la capture de François (22/12) : vue rasante, plus près
+const ZOOM = {10: 12.3, 20: 11.3}, PITCH = 78;
 const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300];
 // Nuanciers de Spot (lib/src/weather_layers.dart, notes/nuanciers-valides.md)
 const PAL = {
@@ -277,7 +278,7 @@ const sky3d = {
 // ---------- carte ----------
 const blank = document.createElement('canvas'); blank.width = blank.height = 4;
 const map = window.map = new maplibregl.Map({
-  container: 'map', center: [center.lon, center.lat], zoom: ZOOM[10] - (innerWidth > 640 ? 0 : 0.6), minZoom: 8, pitch: 62, bearing: 170, maxPitch: 85,
+  container: 'map', center: [center.lon, center.lat], zoom: ZOOM[10] - (innerWidth > 640 ? 0 : 0.6), minZoom: 8, pitch: PITCH, bearing: 170, maxPitch: 85,
   attributionControl: false,
   style: {
     version: 8,
