@@ -17,6 +17,7 @@ import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
 import 'ma_sortie_ui.dart';
+import 'track_backup.dart';
 import 'spot_cloud.dart';
 
 import 'geocoding.dart';
@@ -2352,6 +2353,37 @@ class _MapScreenState extends State<MapScreen> {
                       'Ne pas publier les participants (par défaut)',
                       const Icon(Icons.visibility_off_outlined),
                     ),
+                    if (TrackBackup.available) ...[
+                      _settingSwitch(
+                        setPage,
+                        SortieSettings.backup,
+                        'Sauvegarde des traces',
+                        'Copie automatique dans Téléchargements/Spot',
+                        const Icon(Icons.save_alt),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.restore),
+                        title: const Text('Restaurer mes traces'),
+                        subtitle: const Text(
+                          'Après une réinstallation : choisir le dossier '
+                          'Téléchargements/Spot',
+                        ),
+                        onTap: () async {
+                          final n = await TrackBackup.restore();
+                          if (!mounted || n == null) return;
+                          setState(() {});
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                n == 0
+                                    ? 'Aucune nouvelle trace dans ce dossier.'
+                                    : '$n trace(s) remise(s) dans Mes sorties.',
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
                       child: Text(
