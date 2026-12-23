@@ -267,6 +267,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    leftHanded.addListener(_onHand);
     shownSorties.addListener(_onShownSorties);
     _recorder.explain = (kind) async =>
         mounted && await explainLocation(context, kind);
@@ -403,6 +404,12 @@ class _MapScreenState extends State<MapScreen> {
       await p.setString('layer', _defaultLayer.id);
       await p.setBool('defaultOpenTopo', true);
     }
+    // Copernicus devient la source par défaut de la hauteur de neige (une
+    // fois : le choix fait ensuite dans le bandeau est gardé).
+    if (p.getBool('defaultCopernicus') != true) {
+      await p.setString('snowSource', satelliteSnowSource);
+      await p.setBool('defaultCopernicus', true);
+    }
     final id = p.getString('layer');
     _mode = SpotMode.values.firstWhere(
       (m) => m.name == p.getString('mode'),
@@ -425,7 +432,7 @@ class _MapScreenState extends State<MapScreen> {
         _shownLayerIds = l.toSet();
       }
       _dailyModel = modelById(p.getString('dailyModel') ?? 'best_match');
-      setSnowSource(p.getString('snowSource') ?? 'auto');
+      setSnowSource(p.getString('snowSource') ?? satelliteSnowSource);
       _slfOn = slfAvailable && (p.getBool('slfStations') ?? true);
       _slopes =
           _fluxIds.contains('slopes') && (p.getBool('slopes_$_m') ?? false);
@@ -439,7 +446,7 @@ class _MapScreenState extends State<MapScreen> {
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
       _balises = !_neige && (p.getBool('windStations') ?? false);
-      _huts = p.getBool('huts_$_m') ?? false;
+      _huts = _fluxIds.contains('huts') && (p.getBool('huts_$_m') ?? false);
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
       // Sorties Spot : affichées avec les sorties ski de rando.
@@ -517,6 +524,11 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
+  /// Droitier ou gaucher : le logo et le volet changent de côté.
+  void _onHand() {
+    if (mounted) setState(() {});
+  }
+
   void _onRecorder() {
     final pos = _recorder.lastPosition;
     if (_follow && pos != null) {
@@ -552,6 +564,7 @@ class _MapScreenState extends State<MapScreen> {
     _life.dispose();
     _recorder.removeListener(_onRecorder);
     mapDownload.removeListener(_onMapDownload);
+    leftHanded.removeListener(_onHand);
     shownSorties.removeListener(_onShownSorties);
     _recorder.dispose();
     super.dispose();
@@ -1575,7 +1588,6 @@ class _MapScreenState extends State<MapScreen> {
           'precipitation',
           'sunshine',
           'webcams',
-          'huts',
         ];
 
   /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond passe
@@ -2166,7 +2178,7 @@ class _MapScreenState extends State<MapScreen> {
 
   Widget _settingsPage(BuildContext ctx, StateSetter setPage) {
     final size = MediaQuery.sizeOf(ctx);
-    final spot = spotLayout(size);
+    final spot = handLayout(size);
     final title = Theme.of(ctx).textTheme.titleSmall
         ?.copyWith(color: spotYellow, letterSpacing: 1.5);
     Widget section(String t) => Padding(
@@ -2558,10 +2570,86 @@ class _MapScreenState extends State<MapScreen> {
               ],
             ),
           ),
-          SpotDot(layout: spot, onTap: () => Navigator.pop(ctx)),
+          _handBand(ctx, size),
         ],
       ),
     );
+  }
+
+  /// Bas des paramètres : bandeau noir, un soleil de chaque côté. Toucher
+  /// un côté le choisit et ramène à la carte.
+  Widget _handBand(BuildContext ctx, Size size) {
+    final right = spotLayout(size);
+    Widget label(String text, bool left) {
+      final on = leftHanded.value == left;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _chooseHand(ctx, left),
+            child: Align(
+              alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: on ? spotYellow : Colors.white60,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final dot = right.dot;
+    // Place prise par le soleil de chaque côté, marge comprise.
+    final side = size.width - dot.left + 12;
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: dot.top - 12,
+            bottom: 0,
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black,
+                border: Border(top: BorderSide(color: Colors.white24)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: side,
+            right: side,
+            top: dot.top,
+            height: dot.height,
+            child: Row(
+              children: [label('Gaucher', true), label('Droitier', false)],
+            ),
+          ),
+          SpotDot(
+            layout: right.mirrored(size.width),
+            tooltip: 'Gaucher',
+            onTap: () => _chooseHand(ctx, true),
+          ),
+          SpotDot(
+            layout: right,
+            tooltip: 'Droitier',
+            onTap: () => _chooseHand(ctx, false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _chooseHand(BuildContext ctx, bool left) {
+    setLeftHanded(left);
+    Navigator.pop(ctx);
   }
 
   Future<void> _toggleRecording() async {
@@ -2955,8 +3043,9 @@ class _MapScreenState extends State<MapScreen> {
 
   static const _searchBarHeight = 44.0;
 
-  /// Marge entre le bord gauche de l'écran et le curseur du temps.
-  static const _sliderEdgeGap = 24.0;
+  /// Barre du temps : largeur des flèches, marge du curseur à chaque bout.
+  static const _barArrowWidth = 38.0;
+  static const _barInset = 18.0;
 
   /// Hauteur de la ligne des crédits, tout en bas du bandeau.
   static const _attributionHeight = 14.0;
@@ -3088,12 +3177,14 @@ class _MapScreenState extends State<MapScreen> {
                 : size.height - spot.dot.top + 12,
           ),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              10,
-              4,
-              size.width - spot.dot.left + 10,
-              bottomPad,
-            ),
+            padding: leftHanded.value
+                ? EdgeInsets.fromLTRB(spot.dot.right + 10, 4, 10, bottomPad)
+                : EdgeInsets.fromLTRB(
+                    10,
+                    4,
+                    size.width - spot.dot.left + 10,
+                    bottomPad,
+                  ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.end,
@@ -3293,6 +3384,91 @@ class _MapScreenState extends State<MapScreen> {
     onPressed: onTap,
   );
 
+  /// Barre du temps : une flèche de chaque côté avance ou recule d'un cran.
+  /// La flèche gauche écarte aussi le curseur du bord de l'écran, d'où part
+  /// le geste « retour » d'Android.
+  Widget _timeBar(List<DateTime> times, bool daily, DateFormat fmt) {
+    final n = times.length;
+    final radar = _steps.where((s) => s.radar).length;
+    Widget arrow(IconData icon, String tip, int step) {
+      final h = _gridHour + step;
+      return IconButton(
+        tooltip: tip,
+        constraints: const BoxConstraints.tightFor(
+          width: _barArrowWidth,
+          height: 44,
+        ),
+        padding: EdgeInsets.zero,
+        iconSize: 30,
+        color: spotYellow,
+        disabledColor: Colors.white24,
+        onPressed: h < 0 || h >= n
+            ? null
+            : () {
+                _setHour(h);
+                _keepBanner();
+              },
+        icon: Icon(icon),
+      );
+    }
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            arrow(Icons.chevron_left, 'Reculer d\'un cran', -1),
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                // Bouton du curseur agrandi (×1,7) pour le doigt.
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 6,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 17,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 26,
+                    ),
+                    showValueIndicator: ShowValueIndicator.onDrag,
+                  ),
+                  // Sans « divisions » : les crans du radar et de la
+                  // prévision n'ont pas la même largeur.
+                  child: Slider(
+                    value: timePosition(_gridHour.clamp(0, n - 1), n, radar),
+                    label: fmt.format(times[_gridHour.clamp(0, n - 1)]),
+                    semanticFormatterCallback: (_) =>
+                        fmt.format(times[_gridHour.clamp(0, n - 1)]),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _barInset,
+                    ),
+                    onChanged: (v) => _setHour(timeIndexAt(v, n, radar)),
+                    onChangeStart: (_) {
+                      _scrubHide?.cancel();
+                      setState(() => _scrubbing = true);
+                    },
+                    onChangeEnd: (_) => _keepBanner(),
+                  ),
+                ),
+              ),
+            ),
+            arrow(Icons.chevron_right, 'Avancer d\'un cran', 1),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _barArrowWidth),
+          child: TimeTicks(
+            times: times,
+            daily: daily,
+            inset: _barInset,
+            current: _gridHour,
+            radarCount: radar,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _gridRow() {
     final g = _grid;
     final f = _wField!;
@@ -3379,53 +3555,7 @@ class _MapScreenState extends State<MapScreen> {
               _gridError!,
               style: TextStyle(color: Colors.red.shade300, fontSize: 12),
             ),
-          // Écarté du bord gauche : le geste « retour » d'Android part du
-          // bord de l'écran et se confondait avec le curseur.
-          if (times.length > 1)
-            Padding(
-              padding: const EdgeInsets.only(left: _sliderEdgeGap),
-              child: SizedBox(
-                height: 44,
-                // Bouton du curseur agrandi (×1,7) pour le doigt.
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 6,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 17,
-                    ),
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 26,
-                    ),
-                  ),
-                  child: Slider(
-                    value: _gridHour.toDouble(),
-                    min: 0,
-                    max: (times.length - 1).toDouble(),
-                    divisions: times.length - 1,
-                    label: fmt.format(times[_gridHour]),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    onChanged: (v) => _setHour(v.round()),
-                    onChangeStart: (_) {
-                      _scrubHide?.cancel();
-                      setState(() => _scrubbing = true);
-                    },
-                    onChangeEnd: (_) {
-                      _keepBanner();
-                    },
-                  ),
-                ),
-              ),
-            ),
-          if (times.length > 1)
-            Padding(
-              padding: const EdgeInsets.only(left: _sliderEdgeGap),
-              child: TimeTicks(
-                times: times,
-                daily: daily,
-                current: _gridHour,
-                radarCount: _steps.where((s) => s.radar).length,
-              ),
-            ),
+          if (times.length > 1) _timeBar(times, daily, fmt),
           if (_radarShown && _grid!.times.isEmpty)
             const Text(
               'Radar seul : sans prévision, pluie et neige ne sont pas '
@@ -3603,7 +3733,8 @@ class _MapScreenState extends State<MapScreen> {
     final size = wide && _panelOpen
         ? Size(screen.width - _panelWidth, screen.height)
         : screen;
-    final spot = spotLayout(size);
+    final spot = handLayout(size);
+    final left = leftHanded.value;
     return PopScope(
       // Pendant un enregistrement, le retour Android demande avant de fermer.
       canPop: !_recorder.recording,
@@ -3612,7 +3743,8 @@ class _MapScreenState extends State<MapScreen> {
       },
       child: Scaffold(
         key: _scaffoldKey,
-        endDrawer: wide ? null : _drawer(context),
+        drawer: wide || !left ? null : _drawer(context),
+        endDrawer: wide || left ? null : _drawer(context),
         body: _withPanel(
           context,
           wide,
@@ -3954,8 +4086,19 @@ class _MapScreenState extends State<MapScreen> {
                   right: 0,
                   child: SafeArea(
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Center(child: _timeBanner(_grid!)),
+                      padding: const EdgeInsets.only(top: 2),
+                      // La marge autour du cadre absorbe les appuis à côté
+                      // des flèches : ils choisissaient un lieu sur la carte.
+                      child: Center(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {},
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: _timeBanner(_grid!),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -3972,6 +4115,8 @@ class _MapScreenState extends State<MapScreen> {
                 pulses: 3,
                 onTap: () => wide
                     ? setState(() => _panelOpen = !_panelOpen)
+                    : left
+                    ? _scaffoldKey.currentState?.openDrawer()
                     : _scaffoldKey.currentState?.openEndDrawer(),
                 onLongPress: _openSettings,
               ),
@@ -4064,13 +4209,15 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  /// Grand écran : carte à gauche, panneau du volet à droite (s'il est ouvert).
+  /// Grand écran : carte et panneau du volet (s'il est ouvert), à droite ou,
+  /// pour un gaucher, à gauche.
   Widget _withPanel(BuildContext context, bool wide, Widget map) {
     if (!wide) return map;
     return Row(
       children: [
+        if (_panelOpen && leftHanded.value) _drawer(context, persistent: true),
         Expanded(child: map),
-        if (_panelOpen) _drawer(context, persistent: true),
+        if (_panelOpen && !leftHanded.value) _drawer(context, persistent: true),
       ],
     );
   }
@@ -4089,7 +4236,9 @@ class _MapScreenState extends State<MapScreen> {
       final h = _gridHour + step;
       final ok = h >= 0 && h < times.length;
       return IconButton(
-        visualDensity: VisualDensity.compact,
+        // Zone à toucher de 48 (40 avant, +20 %), icône inchangée.
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        padding: EdgeInsets.zero,
         iconSize: 30,
         color: spotYellow,
         disabledColor: Colors.white24,

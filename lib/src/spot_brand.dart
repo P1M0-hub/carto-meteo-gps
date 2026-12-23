@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'settings.dart';
+
 /// Logo « Spot. » : texte blanc très épais (Inter Display Black), S un peu
 /// plus dense, gros point jaune. Le point garde la même place sur l'accueil,
 /// la carte et la page des options : c'est le bouton des options.
@@ -167,6 +169,13 @@ class SpotLayout {
   /// Coin haut-gauche du texte.
   final Offset textOrigin;
   final Rect dot;
+
+  /// Même logo, de l'autre côté d'un écran de largeur [width] (gauchers).
+  SpotLayout mirrored(double width) => SpotLayout(
+    fontSize: fontSize,
+    textOrigin: textOrigin,
+    dot: Rect.fromLTWH(width - dot.right, dot.top, dot.width, dot.height),
+  );
 }
 
 TextSpan _spot(double fontSize, {Paint? sPaint, Color? rest}) => TextSpan(
@@ -222,6 +231,11 @@ SpotLayout spotLayout(Size s) => _cache.putIfAbsent(s, () {
     dot: Rect.fromCircle(center: Offset(cx, baseline - r), radius: r),
   );
 });
+
+/// Place du logo soleil sur la carte et les pages : à droite, ou à gauche
+/// pour un gaucher.
+SpotLayout handLayout(Size s) =>
+    leftHanded.value ? spotLayout(s).mirrored(s.width) : spotLayout(s);
 
 /// Le mot « Spot » (sans le point), à la position calculée.
 class SpotWord extends StatelessWidget {

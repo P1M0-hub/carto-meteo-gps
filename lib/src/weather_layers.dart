@@ -741,6 +741,32 @@ const radarMissingColor = Color(0x66808890);
 
 /// Échelle de tirets sous le curseur du temps : un tiret par heure (ou par
 /// jour), un grand tiret et le nom du jour à chaque changement de jour.
+/// Part de la barre du temps réservée au radar (demande de François).
+const radarShare = 0.25;
+
+/// Place du cran [i] sur la barre du temps, de 0 à 1. Les [radar] premiers
+/// crans (mesures) occupent [radarShare] de la barre, la prévision le reste.
+double timePosition(int i, int count, int radar) {
+  if (count < 2) return 0;
+  if (radar < 2 || radar >= count) return i / (count - 1);
+  final last = radar - 1;
+  return i <= last
+      ? radarShare * i / last
+      : radarShare + (1 - radarShare) * (i - last) / (count - radar);
+}
+
+/// Cran le plus proche de la position [x] (de 0 à 1).
+int timeIndexAt(double x, int count, int radar) {
+  var best = 0;
+  for (var i = 1; i < count; i++) {
+    if ((timePosition(i, count, radar) - x).abs() <
+        (timePosition(best, count, radar) - x).abs()) {
+      best = i;
+    }
+  }
+  return best;
+}
+
 class TimeTicks extends StatelessWidget {
   const TimeTicks({
     super.key,
@@ -800,7 +826,7 @@ class _TicksPainter extends CustomPainter {
     final n = times.length;
     if (n < 2) return;
     final w = size.width - 2 * inset;
-    double xOf(num i) => inset + w * i / (n - 1);
+    double xOf(int i) => inset + w * timePosition(i, n, radarCount);
     final thin = Paint()
       ..color = color.withValues(alpha: 0.45)
       ..strokeWidth = 1;

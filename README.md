@@ -1,7 +1,7 @@
 # Spot
 
 Application Flutter (Android, Windows, macOS, Linux). L'accueil affiche seulement « Spot. » sur fond noir, avec un point jaune qui brille ; toucher l'écran ouvre la carte. Sur la carte, le point jaune (cerclé de noir, toujours au même endroit) :
-- **appui court** : volet à droite avec les flux du mode (Neige ou Vent), classés selon l'usage, et les boutons Paramètres, Position et Trace ;
+- **appui court** : volet à droite (à gauche si « Gaucher » est choisi en bas des Paramètres) avec les flux du mode (Neige ou Vent), classés selon l'usage, et les boutons Paramètres, Position et Trace ;
 - **appui long** : page des paramètres (mode, fond de carte, téléchargement des cartes hors ligne, randonnée, opacité des pentes, modèle météo, traces, clé webcams).
 
 Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le modèle utilisé. Police : Inter Display Black (licence OFL, `assets/fonts`).
@@ -12,7 +12,7 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif affiche le bulletin complet (danger par altitude, stabilité, qualité de la neige, météo, tendance) et un lien direct vers le BRA officiel en PDF (France) ou la page du massif (Suisse, Euregio). Bulletin du lendemain dès sa publication.
 - **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image ; toucher l'image l'ouvre en plein écran, avec un lien vers son site et sa page Windy. Nécessite une clé gratuite Windy, à saisir dans Options.
-- **Refuges et cabanes** (aussi en mode Vent) : refuges gardés ou non, abris, bivouacs, gîtes et points d'eau de refuges.info et camptocamp.org, réunis sans doublon. Toucher un refuge affiche les places, l'eau, l'équipement, l'accès hors gardiennage, le téléphone et la météo. Fermé ou détruit : pastille grise.
+- **Refuges et cabanes** : refuges gardés ou non, abris, bivouacs, gîtes et points d'eau de refuges.info et camptocamp.org, réunis sans doublon. Toucher un refuge affiche les places, l'eau, l'équipement, l'accès hors gardiennage, le téléphone et la météo. Fermé ou détruit : pastille grise.
 - **Hauteur de neige** : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Maille la plus fine quand on zoome ; sur une grande zone les points s'espacent (2, 4… 32 fois), au-delà l'app demande de zoomer.
 - **Enneigement satellite** : dans le bandeau de la hauteur de neige, source « Copernicus » : neige ou sol nu, vus par Sentinel-2 à 20 m. Sous les nuages, image précédente (30 jours au plus). Images publiques lues directement (dépôt `sentinel-cogs` sur AWS), sans clé. Code : `lib/src/satellite_snow.dart`.
 - **Neige fraîche** : chute de neige par jour (cm), 2 jours passés et 5 à venir.

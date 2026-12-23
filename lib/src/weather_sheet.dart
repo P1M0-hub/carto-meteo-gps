@@ -237,7 +237,7 @@ class _WeatherPageState extends State<WeatherPage> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final size = MediaQuery.sizeOf(context);
-    final spot = spotLayout(size);
+    final spot = handLayout(size);
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
