@@ -3430,6 +3430,20 @@ class _MapScreenState extends State<MapScreen> {
     onPressed: onTap,
   );
 
+  /// Flèche du temps dans un cercle, grisée au bout de la période.
+  static Widget _circled(IconData icon, bool enabled) {
+    final color = enabled ? spotYellow : Colors.white24;
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 1.5),
+      ),
+      child: Icon(icon, size: 26, color: color),
+    );
+  }
+
   /// Barre du temps : une flèche de chaque côté avance ou recule d'un cran.
   /// La flèche gauche écarte aussi le curseur du bord de l'écran, d'où part
   /// le geste « retour » d'Android.
@@ -3445,16 +3459,13 @@ class _MapScreenState extends State<MapScreen> {
           height: 44,
         ),
         padding: EdgeInsets.zero,
-        iconSize: 30,
-        color: spotYellow,
-        disabledColor: Colors.white24,
         onPressed: h < 0 || h >= n
             ? null
             : () {
                 _setHour(h);
                 _keepBanner();
               },
-        icon: Icon(icon),
+        icon: _circled(icon, h >= 0 && h < n),
       );
     }
 
@@ -4282,19 +4293,16 @@ class _MapScreenState extends State<MapScreen> {
       final h = _gridHour + step;
       final ok = h >= 0 && h < times.length;
       return IconButton(
-        // Zone à toucher de 48 (40 avant, +20 %), icône inchangée.
+        // Zone à toucher de 48 (40 avant, +20 %), plus large que le cercle.
         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         padding: EdgeInsets.zero,
-        iconSize: 30,
-        color: spotYellow,
-        disabledColor: Colors.white24,
         onPressed: ok
             ? () {
                 _setHour(h);
                 _keepBanner();
               }
             : null,
-        icon: Icon(icon),
+        icon: _circled(icon, ok),
       );
     }
 

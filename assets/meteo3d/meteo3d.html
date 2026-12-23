@@ -31,7 +31,9 @@ section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glas
 #opts{border-top:1px solid #ffffff22;margin-top:4px;padding-top:2px}
 section.min #gram,section.min .cop,section.min #opts .row+.row{display:none}
 #hourbar{display:none;align-items:center;gap:4px;margin:4px 0 2px}section.min #hourbar{display:flex}
-#hourbar button{background:none;color:#FFD400;font-size:28px;line-height:1;width:44px;min-height:40px;padding:0}
+#hourbar button{background:none;width:44px;min-height:40px;padding:0}
+.arr{display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:auto;border:1.5px solid #FFD400;border-radius:50%}
+.arr svg{width:16px;height:16px;fill:none;stroke:#FFD400;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #layers{display:flex;flex-wrap:wrap;gap:0 12px;margin:0;flex:2}
 #layers label{min-height:30px;font-size:14px}
 .cop{flex:1;min-width:220px;min-height:30px;font-size:14px;white-space:nowrap}
@@ -78,8 +80,8 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var
 <body>
 <div id="map"></div>
 <section id="foot">
-  <div id="bar"><button id="play" aria-label="Lecture">▶</button><div id="date"><button id="prev" aria-label="Heure précédente">‹</button><span id="when">–</span><button id="next" aria-label="Heure suivante">›</button></div><button id="gfold" class="ghost" aria-label="Réduire les réglages" aria-expanded="true">–</button></div>
-  <div id="hourbar"><button id="hprev" aria-label="Reculer d'une heure">‹</button><input type="range" id="hour" min="0" max="0" value="0" aria-label="Heure affichée"><button id="hnext" aria-label="Avancer d'une heure">›</button></div>
+  <div id="bar"><button id="play" aria-label="Lecture">▶</button><div id="date"><button id="prev" aria-label="Heure précédente"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><span id="when">–</span><button id="next" aria-label="Heure suivante"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button></div><button id="gfold" class="ghost" aria-label="Réduire les réglages" aria-expanded="true">–</button></div>
+  <div id="hourbar"><button id="hprev" aria-label="Reculer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><input type="range" id="hour" min="0" max="0" value="0" aria-label="Heure affichée"><button id="hnext" aria-label="Avancer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button></div>
   <canvas id="gram" aria-label="Météogramme 5 jours, touchez pour choisir l'heure"></canvas>
   <div id="opts">
     <div class="row">
