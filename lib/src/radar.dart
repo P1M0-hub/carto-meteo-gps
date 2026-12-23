@@ -7,6 +7,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import 'radar_motion.dart';
 import 'weather.dart';
 
 /// Radar de précipitations : composite européen OPERA (EUMETNET), CC BY 4.0,
@@ -260,6 +261,9 @@ class CogHeader {
 final _tiles = <(String, int), Float32List>{};
 final _headers = <String, CogHeader>{};
 
+/// Adresse qui a répondu en dernier.
+String _radarBase = radarBuckets.first;
+
 Future<Uint8List?> _range(http.Client c, String url, int from, int size) async {
   final res = await c
       .get(Uri.parse(url), headers: {'Range': 'bytes=$from-${from + size - 1}'})
@@ -293,36 +297,21 @@ Future<Uint8List?> _range(http.Client c, String url, int from, int size) async {
   );
 }
 
-/// Image radar à l'adresse [url], ramenée sur la zone [bounds]. NaN hors de
-/// portée des radars. Null si l'image n'est pas (encore) publiée.
-Future<WeatherGrid?> fetchRadarFrame(
+Future<CogHeader?> _header(http.Client c, String url) async {
+  final known = _headers[url];
+  if (known != null) return known;
+  final b = await _range(c, url, 0, 32768);
+  return b == null ? null : _headers[url] = CogHeader.parse(b);
+}
+
+/// Lit les tuiles [need] et renvoie l'intensité (mm/h) au pixel (colonne,
+/// ligne) : NaN hors de portée des radars ou de l'image, 0 par temps sec.
+Future<double Function(int, int)> _readTiles(
+  http.Client client,
   String url,
-  DateTime time,
-  LatLngBounds bounds, {
-  required double Function(LatLng) snowShare,
-  required http.Client client,
-}) async {
-  var head = _headers[url];
-  if (head == null) {
-    final b = await _range(client, url, 0, 32768);
-    if (b == null) return null;
-    head = _headers[url] = CogHeader.parse(b);
-  }
-  final lat = radarLattice(bounds);
-  final level = head.levelFor(lat.dLat * 111000);
-  final px = head.pixelOf(level);
-  final where = <(int, int)?>[];
-  final need = <(int, int)>{};
-  for (final p in lat.centers) {
-    final (x, y) = operaProject(p);
-    final c = ((x - head.x0) / px).floor(), r = ((head.y0 - y) / px).floor();
-    if (c < 0 || r < 0 || c >= level.width || r >= level.height) {
-      where.add(null);
-      continue;
-    }
-    where.add((c, r));
-    need.add((c ~/ level.tileW, r ~/ level.tileH));
-  }
+  CogLevel level,
+  Set<(int, int)> need,
+) async {
   final tiles = <(int, int), Float32List>{};
   await Future.wait([
     for (final t in need)
@@ -341,9 +330,10 @@ Future<WeatherGrid?> fetchRadarFrame(
       }(),
   ]);
   final none = level.noData;
-  double value((int, int)? w) {
-    if (w == null) return double.nan;
-    final (c, r) = w;
+  double value(int c, int r) {
+    if (c < 0 || r < 0 || c >= level.width || r >= level.height) {
+      return double.nan;
+    }
     final t = tiles[(c ~/ level.tileW, r ~/ level.tileH)];
     if (t == null) return double.nan;
     final v = t[(r % level.tileH) * level.tileW + c % level.tileW];
@@ -353,6 +343,96 @@ Future<WeatherGrid?> fetchRadarFrame(
     return math.max(0, v.toDouble());
   }
 
+  return value;
+}
+
+/// Champ radar de l'heure [t] sur la zone élargie de [margin] mètres, dans
+/// la projection d'OPERA, avec au plus [maxSide] pixels de côté.
+Future<RadarField?> fetchRadarField(
+  DateTime t,
+  LatLngBounds bounds, {
+  required double margin,
+  required int maxSide,
+  required http.Client client,
+}) async {
+  final url = '$_radarBase/${radarKey(t)}';
+  final head = await _header(client, url);
+  if (head == null) return null;
+  // Emprise de la zone dans la projection (ses bords y sont courbes).
+  var w = double.infinity, s = w, e = -w, n = -w;
+  for (var i = 0; i <= 8; i++) {
+    for (var j = 0; j <= 8; j++) {
+      final (x, y) = operaProject(
+        LatLng(
+          bounds.south + (bounds.north - bounds.south) * i / 8,
+          bounds.west + (bounds.east - bounds.west) * j / 8,
+        ),
+      );
+      w = math.min(w, x);
+      e = math.max(e, x);
+      s = math.min(s, y);
+      n = math.max(n, y);
+    }
+  }
+  final side = math.max(e - w, n - s) + 2 * margin;
+  var level = head.levels.first;
+  for (final l in head.levels) {
+    if (side / head.pixelOf(level) <= maxSide) break;
+    if (l.width < level.width) level = l;
+  }
+  final px = head.pixelOf(level);
+  final c0 = math.max(0, ((w - margin - head.x0) / px).floor());
+  final r0 = math.max(0, ((head.y0 - n - margin) / px).floor());
+  final c1 = math.min(level.width, ((e + margin - head.x0) / px).ceil());
+  final r1 = math.min(level.height, ((head.y0 - s + margin) / px).ceil());
+  if (c1 <= c0 || r1 <= r0) return null;
+  final at = await _readTiles(client, url, level, {
+    for (var ty = r0 ~/ level.tileH; ty <= (r1 - 1) ~/ level.tileH; ty++)
+      for (var tx = c0 ~/ level.tileW; tx <= (c1 - 1) ~/ level.tileW; tx++)
+        (tx, ty),
+  });
+  final width = c1 - c0, height = r1 - r0;
+  final mm = Float32List(width * height);
+  for (var r = 0; r < height; r++) {
+    for (var c = 0; c < width; c++) {
+      mm[r * width + c] = at(c0 + c, r0 + r);
+    }
+  }
+  return RadarField(
+    width,
+    height,
+    head.x0 + c0 * px,
+    head.y0 - r0 * px,
+    px,
+    mm,
+  );
+}
+
+/// Image radar à l'adresse [url], ramenée sur la zone [bounds]. NaN hors de
+/// portée des radars. Null si l'image n'est pas (encore) publiée.
+Future<WeatherGrid?> fetchRadarFrame(
+  String url,
+  DateTime time,
+  LatLngBounds bounds, {
+  required double Function(LatLng) snowShare,
+  required http.Client client,
+}) async {
+  final head = await _header(client, url);
+  if (head == null) return null;
+  final lat = radarLattice(bounds);
+  final level = head.levelFor(lat.dLat * 111000);
+  final px = head.pixelOf(level);
+  final where = <(int, int)>[];
+  final need = <(int, int)>{};
+  for (final p in lat.centers) {
+    final (x, y) = operaProject(p);
+    final c = ((x - head.x0) / px).floor(), r = ((head.y0 - y) / px).floor();
+    where.add((c, r));
+    if (c < 0 || r < 0 || c >= level.width || r >= level.height) continue;
+    need.add((c ~/ level.tileW, r ~/ level.tileH));
+  }
+  final at = await _readTiles(client, url, level, need);
+
   return WeatherGrid(
     field: WeatherField.precipitation,
     model: radarModel,
@@ -361,7 +441,7 @@ Future<WeatherGrid?> fetchRadarFrame(
       for (var i = 0; i < lat.centers.length; i++)
         GridCell(
           lat.centers[i],
-          [value(where[i])],
+          [at(where[i].$1, where[i].$2)],
           const [],
           layers: [
             [snowShare(lat.centers[i])],
@@ -405,6 +485,7 @@ Future<List<WeatherGrid>> fetchRadar(
       ]);
       final ok = [for (final f in frames) ?f];
       if (ok.isEmpty) continue;
+      _radarBase = base;
       // Ne garde en mémoire que les images encore proposées.
       _headers.removeWhere((u, _) => !urls.contains(u));
       _tiles.removeWhere((k, _) => !urls.contains(k.$1));
@@ -479,20 +560,37 @@ double Function(LatLng) snowShareFrom(
 
 // ---------------------------------------------------------------- Curseur
 
-/// Un cran du curseur du temps : une image radar, ou une heure de prévision.
+/// Nature d'un cran : mesure du radar, radar prolongé, ou prévision.
+enum PrecipSource { radar, estimate, forecast }
+
+/// Un cran du curseur du temps : une image radar (mesurée ou prolongée), ou
+/// une heure de prévision.
 class PrecipStep {
-  const PrecipStep(this.time, this.grid, this.hour, {required this.radar});
+  const PrecipStep(this.time, this.grid, this.hour, this.source);
   final DateTime time;
   final WeatherGrid grid;
   final int hour;
-  final bool radar;
+  final PrecipSource source;
+
+  bool get radar => source == PrecipSource.radar;
+  bool get estimate => source == PrecipSource.estimate;
+  bool get forecast => source == PrecipSource.forecast;
 }
 
-/// Le radar d'abord, puis la prévision à partir de la première heure qui
-/// suit la dernière image.
-List<PrecipStep> precipSteps(WeatherGrid forecast, List<WeatherGrid> radar) => [
-  for (final r in radar) PrecipStep(r.times[0], r, 0, radar: true),
-  for (var h = 0; h < forecast.times.length; h++)
-    if (radar.isEmpty || forecast.times[h].isAfter(radar.last.times[0]))
-      PrecipStep(forecast.times[h], forecast, h, radar: false),
-];
+/// Le radar d'abord, puis son prolongement, puis la prévision à partir de la
+/// première heure qui suit.
+List<PrecipStep> precipSteps(
+  WeatherGrid forecast,
+  List<WeatherGrid> radar, [
+  List<WeatherGrid> estimate = const [],
+]) {
+  final last = [...radar, ...estimate].lastOrNull?.times[0];
+  return [
+    for (final r in radar) PrecipStep(r.times[0], r, 0, PrecipSource.radar),
+    for (final r in estimate)
+      PrecipStep(r.times[0], r, 0, PrecipSource.estimate),
+    for (var h = 0; h < forecast.times.length; h++)
+      if (last == null || forecast.times[h].isAfter(last))
+        PrecipStep(forecast.times[h], forecast, h, PrecipSource.forecast),
+  ];
+}
