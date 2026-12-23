@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'gpx.dart';
 import 'ma_sortie_store.dart';
 import 'track_store.dart';
+import 'track_backup.dart';
 import 'tracking.dart' show recordingTrackNames;
 
 /// Module « Ma sortie » : enregistrer sa sortie, la garder dans l'appli,
@@ -33,10 +34,14 @@ class SortieSettings {
   /// Cacher les participants (rester anonyme) par défaut.
   static final anonymous = ValueNotifier<bool>(false);
 
+  /// Copie automatique des traces dans Téléchargements/Spot (Android).
+  static final backup = ValueNotifier<bool>(true);
+
   static const _kEnabled = 'sortieEnabled';
   static const _kPublish = 'sortiePublish';
   static const _kLive = 'sortieLive';
   static const _kAnon = 'sortieAnonymous';
+  static const _kBackup = 'sauvegardeTraces';
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -44,6 +49,7 @@ class SortieSettings {
     publishEnabled.value = p.getBool(_kPublish) ?? true;
     liveEnabled.value = p.getBool(_kLive) ?? true;
     anonymous.value = p.getBool(_kAnon) ?? false;
+    backup.value = p.getBool(_kBackup) ?? true;
     await TraceStyle.load();
   }
 
@@ -55,6 +61,8 @@ class SortieSettings {
         ? _kPublish
         : identical(n, liveEnabled)
         ? _kLive
+        : identical(n, backup)
+        ? _kBackup
         : _kAnon;
     final p = await SharedPreferences.getInstance();
     await p.setBool(key, v);
@@ -400,6 +408,37 @@ class SortieStore extends ChangeNotifier {
     }
     if (!kIsWeb) await _recoverTracks();
     notifyListeners();
+    // Premier lancement : toutes les traces existantes sont copiées.
+    TrackBackup.sync(sortiesJson: _json());
+  }
+
+  /// Après « Restaurer mes traces » : les sorties de la sauvegarde qui
+  /// manquent reviennent, puis chaque trace sans sortie en reçoit une.
+  Future<void> restoreFrom(String? json) async {
+    if (json != null) {
+      try {
+        final have = {for (final s in items) s.id};
+        final tracks = {for (final s in items) ?s.trackFile};
+        for (final j in jsonDecode(json) as List) {
+          final s = Sortie.fromJson((j as Map).cast<String, dynamic>());
+          if (have.contains(s.id)) continue;
+          if (s.trackFile != null && tracks.contains(s.trackFile)) continue;
+          // Les photos restaient dans l'ancienne installation.
+          s.photos = [];
+          s.keep = true;
+          items.add(s);
+        }
+      } catch (e) {
+        debugPrint('Sauvegarde des sorties illisible : $e');
+      }
+    }
+    // Une trace restaurée ne doit pas rester « non gardée ».
+    final p = await SharedPreferences.getInstance();
+    await p.remove(_kDropped);
+    await _recoverTracks();
+    _sort();
+    await _write();
+    notifyListeners();
   }
 
   /// Traces non gardées volontairement (« Garder dans mon appli » décoché) :
@@ -475,13 +514,15 @@ class SortieStore extends ChangeNotifier {
         {...?p.getStringList(_kDropped), ...gone}.toList(),
       );
     }
-    await writeSortiesFile(
-      jsonEncode([
-        for (final s in items)
-          if (stays(s)) s.toJson(),
-      ]),
-    );
+    final json = _json();
+    await writeSortiesFile(json);
+    TrackBackup.sync(sortiesJson: json);
   }
+
+  String _json() => jsonEncode([
+    for (final s in items)
+      if (s.keep || s.isOnline || !s.infoDone) s.toJson(),
+  ]);
 
   /// Sortie la plus récente qui attend encore ses informations (24 h).
   Sortie? get waitingForInfo => items.where((s) => s.needsInfo).firstOrNull;
