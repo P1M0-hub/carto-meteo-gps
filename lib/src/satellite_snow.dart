@@ -1095,3 +1095,26 @@ class SatelliteSnowLegend extends StatelessWidget {
     ],
   );
 }
+
+/// Enneigement d'une tuile pour la vue 3D : carte gardée sur l'appareil,
+/// complétée par les nouveaux passages du satellite (et gardée à son tour).
+/// Null si aucune image n'est lisible.
+Future<SatelliteTile?> satelliteSnowTile(int z, int x, int y) async {
+  final name = '${z}_${x}_$y';
+  SatelliteTile? kept;
+  try {
+    final data = await readSatelliteTile(name);
+    if (data != null) kept = SatelliteTile.decode(data);
+  } catch (_) {}
+  try {
+    final tile = await composeSatelliteTile(z, x, y, base: kept);
+    if (tile != null && !identical(tile, kept)) {
+      await writeSatelliteTile(name, tile.encode());
+    }
+    return tile ?? kept;
+  } catch (_) {
+    // Sans réseau, la carte gardée suffit.
+    if (kept != null) return kept;
+    rethrow;
+  }
+}
