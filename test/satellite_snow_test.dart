@@ -50,6 +50,48 @@ void main() {
     expect(decodeCogTile(data, 2, 1, true), [10, 12, 5, 4]);
   });
 
+  test('tuile gardée sur le téléphone', () {
+    const n = 256 * 256;
+    final day = DateTime(2026, 12, 19);
+    final number = DateTime.utc(
+      2026,
+      12,
+      19,
+    ).difference(DateTime.utc(2015)).inDays;
+    final pixels = Uint8List(n), days = Uint16List(n);
+    pixels[0] = SnowPixel.snow.index;
+    days[0] = number;
+    pixels[1] = SnowPixel.bare.index;
+    days[1] = number - 20;
+    final data = SatelliteTile(pixels, days, {'a', 'b'}).encode();
+    expect(data.length, lessThan(2000));
+
+    final t = SatelliteTile.decode(data, now: day)!;
+    expect(t.pixels, pixels);
+    expect(t.days, days);
+    expect(t.seen, {'a', 'b'});
+    expect(t.newest, day);
+    expect(t.oldest, DateTime(2026, 11, 29));
+
+    // Quinze jours après, l'image la plus ancienne est périmée, puis tout.
+    final later = SatelliteTile.decode(data, now: DateTime(2027, 1, 3))!;
+    expect(later.pixels.take(2), [SnowPixel.snow.index, 0]);
+    expect(later.oldest, day);
+    expect(SatelliteTile.decode(data, now: DateTime(2027, 2, 1)), isNull);
+    expect(SatelliteTile.decode(Uint8List(10)), isNull);
+  });
+
+  test('seuls les nouveaux passages sont lus', () {
+    final a = SatelliteScene('a', DateTime(2026, 12, 14));
+    final b = SatelliteScene('b', DateTime(2026, 12, 19));
+    final c = SatelliteScene('c', DateTime(2026, 12, 21));
+    expect(newScenes([c, b, a], {}), [c, b, a]);
+    expect(newScenes([c, b, a], {'b'}), [c]);
+    expect(newScenes([c, b, a], {'a', 'b', 'c'}), isEmpty);
+    // Tous les passages connus sont périmés : on repart de zéro.
+    expect(newScenes([c, b], {'z'}), [c, b]);
+  });
+
   test('Sentinel-2 en direct (réseau)', () async {
     // Massif du Mont-Blanc, zoom 11.
     final t = (await composeSatelliteTile(11, 1063, 729))!;
@@ -60,5 +102,19 @@ void main() {
     // ignore: avoid_print
     print('${t.oldest} → ${t.newest} ; $n');
     expect(n[SnowPixel.snow.index], greaterThan(0));
+    // Relue sans nouveau passage, la tuile ne change pas.
+    final kept = SatelliteTile.decode(t.encode())!;
+    expect(await composeSatelliteTile(11, 1063, 729, base: kept), same(kept));
+    // Mise à jour avec les derniers passages seulement.
+    final last = t.newest!;
+    final before = SatelliteTile(kept.pixels, kept.days, {
+      for (final p in kept.seen)
+        if (!parseScenes('<Prefix>$p</Prefix>').single.day
+            .isAtSameMomentAs(last))
+          p,
+    });
+    final updated = (await composeSatelliteTile(11, 1063, 729, base: before))!;
+    expect(updated.newest, last);
+    expect(updated.seen, t.seen);
   }, skip: Platform.environment.containsKey('CI') ? 'réseau' : null);
 }

@@ -1044,10 +1044,7 @@ class _MapScreenState extends State<MapScreen> {
     final req = ++_balisesReq;
     setState(() => _balisesLoading = true);
     try {
-      final l = await _windLoader.load(
-        _map.camera.visibleBounds,
-        force: force,
-      );
+      final l = await _windLoader.load(_map.camera.visibleBounds, force: force);
       if (!mounted || !_balises || req != _balisesReq) return;
       setState(() {
         _windStations = l;
@@ -1237,11 +1234,13 @@ class _MapScreenState extends State<MapScreen> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _showHut(h),
-              child: Center(child: HutBadge(
+              child: Center(
+                child: HutBadge(
                   h.kind,
                   size: h.kind == HutKind.water ? size * 0.75 : size,
                   closed: h.closed != null,
-                )),
+                ),
+              ),
             ),
           ),
       ],
@@ -2454,30 +2453,31 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
-                if (tutorialAvailable) ...fold('Tuto', [
-                  ListTile(
-                    leading: const Icon(Icons.play_circle_outline),
-                    title: const Text('Revoir le tuto'),
-                    subtitle: const Text('Toucher l\'écran l\'arrête'),
-                    onTap: () => showTutorial(ctx),
-                  ),
-                  ValueListenableBuilder<int>(
-                    valueListenable: tutorialAutoPlays,
-                    builder: (_, n, _) => SwitchListTile(
-                      secondary: const Icon(Icons.school_outlined),
-                      title: const Text('Tuto au démarrage'),
-                      subtitle: Text(
-                        tutorialAutoEnabled
-                            ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
-                                  'il se désactive'
-                            : 'Désactivé · le réactiver pour '
-                                  '$tutorialMaxAutoPlays démarrages',
-                      ),
-                      value: tutorialAutoEnabled,
-                      onChanged: setTutorialAuto,
+                if (tutorialAvailable)
+                  ...fold('Tuto', [
+                    ListTile(
+                      leading: const Icon(Icons.play_circle_outline),
+                      title: const Text('Revoir le tuto'),
+                      subtitle: const Text('Toucher l\'écran l\'arrête'),
+                      onTap: () => showTutorial(ctx),
                     ),
-                  ),
-                ]),
+                    ValueListenableBuilder<int>(
+                      valueListenable: tutorialAutoPlays,
+                      builder: (_, n, _) => SwitchListTile(
+                        secondary: const Icon(Icons.school_outlined),
+                        title: const Text('Tuto au démarrage'),
+                        subtitle: Text(
+                          tutorialAutoEnabled
+                              ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
+                                    'il se désactive'
+                              : 'Désactivé · le réactiver pour '
+                                    '$tutorialMaxAutoPlays démarrages',
+                        ),
+                        value: tutorialAutoEnabled,
+                        onChanged: setTutorialAuto,
+                      ),
+                    ),
+                  ]),
                 ...fold('Sources', [
                   const Padding(
                     padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -3496,9 +3496,7 @@ class _MapScreenState extends State<MapScreen> {
                     label: fmt.format(times[_gridHour.clamp(0, n - 1)]),
                     semanticFormatterCallback: (_) =>
                         fmt.format(times[_gridHour.clamp(0, n - 1)]),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _barInset,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: _barInset),
                     onChanged: (v) => _setHour(timeIndexAt(v, n, radar)),
                     onChangeStart: (_) {
                       _scrubHide?.cancel();
@@ -3574,9 +3572,7 @@ class _MapScreenState extends State<MapScreen> {
       ),
     };
     final times = _times;
-    final when = times.isNotEmpty
-        ? ' · ${fmt.format(times[_gridHour])}'
-        : '';
+    final when = times.isNotEmpty ? ' · ${fmt.format(times[_gridHour])}' : '';
     if (_satelliteOn) {
       return ListenableBuilder(
         listenable: satelliteStatus,
@@ -3871,6 +3867,11 @@ class _MapScreenState extends State<MapScreen> {
                         minZoom: satelliteMinZoom - 0.5,
                         minNativeZoom: satelliteMinZoom,
                         maxNativeZoom: satelliteMaxNativeZoom,
+                        // Une carte gardée remplacée par une plus récente ne
+                        // disparaît pas entre les deux.
+                        tileDisplay: const TileDisplay.fadeIn(
+                          reloadStartOpacity: 1,
+                        ),
                         // Tuiles lourdes : seulement la zone à l'écran, et
                         // une fois la carte arrêtée.
                         panBuffer: 0,

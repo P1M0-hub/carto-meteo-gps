@@ -5,11 +5,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:archive/archive.dart' show ZLibDecoder;
+import 'package:archive/archive.dart' show ZLibDecoder, ZLibEncoder;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+
+import 'satellite_store.dart';
 
 /// Enneigement vu par satellite : images Sentinel-2 du programme Copernicus
 /// (20 m), gratuites et sans clé dans le dépôt public « sentinel-cogs »
@@ -23,7 +25,9 @@ import 'package:material_ui/material_ui.dart';
 ///    pas, indice de neige NDSI = (vert - infrarouge) / (vert + infrarouge) ;
 /// 3. sous les nuages, passage précédent du satellite, jusqu'à 30 jours.
 ///
-/// Une zone nouvelle se charge en 10 à 25 s et pèse 5 à 15 Mo.
+/// Une zone nouvelle se charge en 10 à 25 s et pèse 5 à 15 Mo. La carte
+/// calculée (quelques Ko) est donc gardée sur l'appareil : ensuite, seuls les
+/// nouveaux passages du satellite sont lus.
 
 const satelliteSnowAttribution =
     'Contient des données Copernicus Sentinel modifiées';
@@ -474,11 +478,96 @@ SnowPixel ndsiPixel(int scl, int green, int swir) {
   return SnowPixel.bare;
 }
 
-/// Tuile calculée : état de chaque pixel et dates des images utilisées.
+/// Jours depuis le début de 2015 (avant le premier Sentinel-2).
+int _dayNumber(DateTime d) =>
+    DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(2015)).inDays;
+
+DateTime _dayOf(int n) => DateTime(2015, 1, 1 + n);
+
+/// Tuile calculée : état de chaque pixel, date de l'image qui le montre (0 :
+/// aucune) et passages déjà pris en compte.
 class SatelliteTile {
-  SatelliteTile(this.pixels, this.oldest, this.newest);
+  SatelliteTile(this.pixels, this.days, this.seen) {
+    var first = 0, last = 0;
+    for (final d in days) {
+      if (d == 0) continue;
+      if (first == 0 || d < first) first = d;
+      if (d > last) last = d;
+    }
+    if (last > 0) {
+      oldest = _dayOf(first);
+      newest = _dayOf(last);
+    }
+  }
+
   final Uint8List pixels;
-  final DateTime? oldest, newest;
+  final Uint16List days;
+
+  /// Chemins des passages.
+  final Set<String> seen;
+  DateTime? oldest, newest;
+
+  static const _version = 1;
+
+  Uint8List encode() {
+    final head = utf8.encode(seen.join('\n'));
+    final n = pixels.length;
+    final raw = Uint8List(5 + head.length + n * 3);
+    final d = ByteData.sublistView(raw)
+      ..setUint8(0, _version)
+      ..setUint32(1, head.length, Endian.little);
+    raw
+      ..setAll(5, head)
+      ..setAll(5 + head.length, pixels);
+    for (var k = 0, at = 5 + head.length + n; k < n; k++, at += 2) {
+      d.setUint16(at, days[k], Endian.little);
+    }
+    return const ZLibEncoder().encodeBytes(raw);
+  }
+
+  /// Relit une tuile gardée, sans les pixels de plus de 30 jours ; null si
+  /// elle est illisible ou entièrement périmée.
+  static SatelliteTile? decode(Uint8List data, {DateTime? now}) {
+    try {
+      final raw = const ZLibDecoder().decodeBytes(data);
+      final d = ByteData.sublistView(raw);
+      if (d.getUint8(0) != _version) return null;
+      final head = d.getUint32(1, Endian.little), at = 5 + head;
+      const n = _size * _size;
+      if (raw.length != at + n * 3) return null;
+      final seen = utf8.decode(Uint8List.sublistView(raw, 5, at)).split('\n');
+      final pixels = raw.sublist(at, at + n), days = Uint16List(n);
+      final limit = _dayNumber(now ?? DateTime.now()) - _maxAgeDays;
+      for (var k = 0; k < n; k++) {
+        if (pixels[k] >= SnowPixel.values.length) return null;
+        final day = d.getUint16(at + n + k * 2, Endian.little);
+        if (day < limit) {
+          pixels[k] = 0;
+        } else {
+          days[k] = day;
+        }
+      }
+      final tile = SatelliteTile(pixels, days, seen.toSet());
+      return tile.newest == null ? null : tile;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Passages à lire pour mettre à jour une tuile qui a déjà pris en compte
+/// [seen]. Une image publiée en retard, plus ancienne que celles déjà vues
+/// sur le même carré, n'apporterait rien.
+List<SatelliteScene> newScenes(List<SatelliteScene> scenes, Set<String> seen) {
+  DateTime? last;
+  for (final s in scenes) {
+    if (!seen.contains(s.path)) continue;
+    if (last == null || s.day.isAfter(last)) last = s.day;
+  }
+  return [
+    for (final s in scenes)
+      if (!seen.contains(s.path) && (last == null || !s.day.isBefore(last))) s,
+  ];
 }
 
 const _size = 256;
@@ -502,7 +591,6 @@ class _SceneView {
 
   /// Pixels à l'ombre déjà traités, ou trop peu nombreux.
   bool darkDone = false;
-  bool used = false;
 
   /// Ouvre l'image pour les pixels encore inconnus de [out] ; null si elle
   /// n'en couvre aucun.
@@ -605,11 +693,14 @@ class _SceneView {
 }
 
 /// Compose une tuile de carte (Web Mercator). [cancelled] arrête le travail
-/// si la tuile n'est plus à l'écran (renvoie alors null).
+/// si la tuile n'est plus à l'écran (renvoie alors null). Avec [base], tuile
+/// déjà calculée, seuls les nouveaux passages sont lus ; s'il n'y en a pas,
+/// renvoie [base].
 Future<SatelliteTile?> composeSatelliteTile(
   int z,
   int x,
   int y, {
+  SatelliteTile? base,
   bool Function()? cancelled,
 }) async {
   final world = _size * math.pow(2, z);
@@ -660,8 +751,13 @@ Future<SatelliteTile?> composeSatelliteTile(
 
   final lists = await Future.wait([
     for (final s in squares)
-      _scenes(s).then((l) => [for (final p in l) (s, p)]),
+      _scenes(s).then(
+        (l) => [
+          for (final p in base == null ? l : newScenes(l, base.seen)) (s, p),
+        ],
+      ),
   ]);
+  if (base != null && lists.every((l) => l.isEmpty)) return base;
   final scenes = [for (final l in lists) ...l]
     ..sort((a, b) => b.$2.day.compareTo(a.$2.day));
 
@@ -669,7 +765,12 @@ Future<SatelliteTile?> composeSatelliteTile(
   final metersPerPixel =
       40075016.7 / world * math.cos(latAt(_size / 2) * math.pi / 180);
   var left = out.length;
-  DateTime? oldest, newest;
+  final days = Uint16List(out.length);
+  final seen = {
+    ...?base?.seen,
+    for (final l in lists)
+      for (final p in l) p.$2.path,
+  };
 
   // Par lots, du plus récent au plus ancien : les images d'un lot se lisent
   // en même temps, et on s'arrête dès que la tuile est remplie.
@@ -686,7 +787,13 @@ Future<SatelliteTile?> composeSatelliteTile(
             utm[square.zone]!,
             metersPerPixel,
             out,
-          ).onError<_Missing>((_, _) => null),
+          ).onError<_Missing>((_, _) {
+            // Image en cours de publication : à relire la prochaine fois.
+            if (DateTime.now().difference(scene.day).inDays < 3) {
+              seen.remove(scene.path);
+            }
+            return null;
+          }),
       ]))
         ?v,
     ];
@@ -708,8 +815,8 @@ Future<SatelliteTile?> composeSatelliteTile(
             continue;
           }
           out[k] = state.index;
+          days[k] = _dayNumber(v.scene.day);
           left--;
-          v.used = true;
           break;
         }
       }
@@ -748,18 +855,20 @@ Future<SatelliteTile?> composeSatelliteTile(
         final state = view.darkState(k);
         if (state == SnowPixel.unknown) continue;
         out[k] = state.index;
+        days[k] = _dayNumber(view.scene.day);
         left--;
-        view.used = true;
       }
     }
-    for (final v in views) {
-      if (!v.used) continue;
-      final day = v.scene.day;
-      if (newest == null || day.isAfter(newest)) newest = day;
-      if (oldest == null || day.isBefore(oldest)) oldest = day;
+  }
+  // Là où les nouveaux passages ne montrent rien, l'ancienne carte reste.
+  if (base != null) {
+    for (var k = 0; k < out.length; k++) {
+      if (out[k] != 0) continue;
+      out[k] = base.pixels[k];
+      days[k] = base.days[k];
     }
   }
-  return SatelliteTile(out, oldest, newest);
+  return SatelliteTile(out, days, seen);
 }
 
 // ---------------------------------------------------------------------------
@@ -812,7 +921,7 @@ class SatelliteStatus extends ChangeNotifier {
 
 final satelliteStatus = SatelliteStatus();
 
-/// Oublie la liste des passages et les tuiles calculées (bouton Actualiser).
+/// Cherche tout de suite de nouveaux passages (bouton Actualiser).
 void refreshSatelliteSnow() {
   _sceneLists.clear();
   satelliteStatus
@@ -859,38 +968,52 @@ class _SatelliteImage extends ImageProvider<_SatelliteImage> {
   ImageStreamCompleter loadImage(
     _SatelliteImage key,
     ImageDecoderCallback decode,
-  ) {
-    final image = _load();
-    final completer = OneFrameImageStreamCompleter(image);
-    // Tuile sortie de l'écran avant la fin du calcul : Flutter fermerait le
-    // flux, puis signalerait une erreur à l'arrivée de l'image. On le garde
-    // ouvert jusque-là.
-    final keep = completer.keepAlive();
-    image.then((_) => keep.dispose(), onError: (_) => keep.dispose());
-    return completer;
-  }
+  ) => _SatelliteImageCompleter(_load);
 
-  Future<ImageInfo> _load() async {
+  /// Affiche d'abord la carte gardée sur l'appareil, puis la carte à jour si
+  /// un nouveau passage la change.
+  Future<void> _load(void Function(ui.Image) show) async {
     var cancelled = false;
     cancel.then((_) => cancelled = true);
+    final name = '${z}_${x}_$y';
+    Future<void> display(SatelliteTile tile) async {
+      if (tile case SatelliteTile(:final oldest?, :final newest?)) {
+        satelliteStatus._dates[(z, x, y)] = (oldest, newest);
+      }
+      show(await _paint(tile.pixels));
+    }
+
     satelliteStatus._start();
-    SatelliteTile? tile;
+    SatelliteTile? tile, kept;
     try {
-      tile = await composeSatelliteTile(z, x, y, cancelled: () => cancelled);
-      if (tile != null) satelliteStatus.failed = false;
+      final data = await readSatelliteTile(name);
+      if (data != null) kept = SatelliteTile.decode(data);
+      if (kept != null) await display(kept);
+      tile = await composeSatelliteTile(
+        z,
+        x,
+        y,
+        base: kept,
+        cancelled: () => cancelled,
+      );
+      if (tile != null) {
+        satelliteStatus.failed = false;
+        if (!identical(tile, kept)) {
+          await display(tile);
+          await writeSatelliteTile(name, tile.encode());
+        }
+      }
     } catch (_) {
-      if (!cancelled) satelliteStatus.failed = true;
+      // Sans réseau, la carte gardée suffit.
+      if (!cancelled && kept == null) satelliteStatus.failed = true;
     } finally {
       satelliteStatus._end();
     }
-    // Abandon ou échec : ne pas garder cette image vide.
+    // Abandon ou échec : à refaire au prochain affichage.
     if (tile == null) {
+      if (kept == null) show(await _paint(null));
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));
     }
-    if (tile case SatelliteTile(:final oldest?, :final newest?)) {
-      satelliteStatus._dates[(z, x, y)] = (oldest, newest);
-    }
-    return ImageInfo(image: await _paint(tile?.pixels));
   }
 
   static Future<ui.Image> _paint(Uint8List? pixels) {
@@ -931,6 +1054,20 @@ class _SatelliteImage extends ImageProvider<_SatelliteImage> {
 
   @override
   int get hashCode => Object.hash(z, x, y, generation);
+}
+
+/// Image d'une tuile, qui peut être remplacée par une plus récente.
+class _SatelliteImageCompleter extends ImageStreamCompleter {
+  _SatelliteImageCompleter(
+    Future<void> Function(void Function(ui.Image) show) load,
+  ) {
+    // Tuile sortie de l'écran avant la fin du calcul : Flutter fermerait le
+    // flux, puis signalerait une erreur à l'arrivée de l'image. On le garde
+    // ouvert jusque-là.
+    final keep = keepAlive();
+    load((image) => setImage(ImageInfo(image: image)))
+        .whenComplete(keep.dispose);
+  }
 }
 
 /// Légende de l'enneigement satellite.
