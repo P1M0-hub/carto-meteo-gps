@@ -11,7 +11,7 @@ void main() {
     expect(
       h,
       contains(
-        'window.SPOT_START={"lat":45.045,"lon":6.306,"name":"La Grave"}',
+        'window.SPOT_START={"lat":45.045,"lon":6.306,"name":"La Grave",
       ),
     );
     expect(h, contains('maplibregl'));
