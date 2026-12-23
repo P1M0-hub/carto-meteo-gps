@@ -28,7 +28,7 @@ section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glas
 #date{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);box-shadow:0 2px 10px #0008;display:flex;align-items:center;background:rgba(0,0,0,.85);border:1.5px solid #FFD400;border-radius:10px;padding:0 2px;white-space:nowrap}
 #date button{background:none;color:#FFD400;font-size:26px;line-height:1;width:48px;min-height:41px;padding:0}
 #when{font-size:20px;font-weight:700;color:#fff;padding:0 4px}
-#rtag{display:none;margin-left:6px;font-size:12px;font-weight:700;color:#0a2540;background:#8fd3ff;border-radius:6px;padding:1px 6px;vertical-align:middle}#rtag.on{display:inline}
+#rtag{display:none;margin-left:6px;font-size:12px;font-weight:700;color:#0a2540;background:#8fd3ff;border-radius:6px;padding:1px 6px;vertical-align:middle}#rtag.on{display:inline}#rtag.est{background:#ffb74d}
 #srcrow{margin:2px 0 4px}#src{width:100%;font-size:15px;min-height:34px;background:#ffffff1f;color:#fff}#src option{color:#0a2540}#srcrow:has(#src:empty){display:none}
 #radius{min-height:34px;flex:none}
 #banner{position:absolute;left:12px;right:68px;top:64px;z-index:5;background:rgba(10,37,64,.94);border:1.5px solid #ffb3c6;border-radius:12px;padding:8px 12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px #0008}
@@ -183,7 +183,7 @@ function mergeModels(r, models = MODELS) {
   }
   return {...r, hourly: out};
 }
-let D = null, h = 0, cells = null, loadSeq = 0, radarHours = new Set();
+let D = null, h = 0, cells = null, loadSeq = 0, radarHours = new Map();
 
 // ---------- messages (chargement, erreurs) ----------
 const notes = {};
@@ -456,7 +456,7 @@ async function reverseName(c) {
 
 // ---------- données Open-Meteo ----------
 async function load() {
-  $('err').textContent = ''; const seq = ++loadSeq; radarHours = new Set();
+  $('err').textContent = ''; const seq = ++loadSeq; radarHours = new Map();
   status('forecast', 'Chargement des prévisions…', {info: true});
   const g = geo(), pts = [];
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const [lo,la] = g.at((i-(N-1)/2)*STEP, (j-(N-1)/2)*STEP); pts.push([la,lo]); }
@@ -493,22 +493,23 @@ $('bretry').addEventListener('click', () => load());
   });
 }
 
-// Radar (Spot) : pour les heures déjà passées et mesurées, la pluie mesurée
-// remplace la prévision ; la date l'indique (« radar »).
+// Radar (Spot) : mesuré sur les heures passées, puis prolongé d'1 h 30
+// (estimation), puis les modèles. Cumul par heure comme les modèles : l'heure
+// H couvre ]H-1h, H] ; la moyenne des images de 15 min (mm/h) donne les mm de
+// l'heure. Au moins 2 images dans l'heure, sinon la prévision reste.
 async function loadRadar(pts, seq) {
   if (!BRIDGE) return;
   try {
     const frames = (await ask('radar', {points: pts}))?.frames || [];
     if (!D || D.seq !== seq) return;
     if (!frames.length) { status('radar', 'Radar : pas de mesure récente ici (hors de portée des radars ou réseau). Les heures passées restent celles de la prévision.', {info: true}); setTimeout(() => status('radar', null), 8000); return; }
-    const last = Math.max(...frames.map(f => Date.parse(f.t)));
     D.times.forEach((t, k) => {
       const end = Date.parse(t + ':00Z') - D.off*1000, start = end - 3600e3;
-      if (end > last + 60e3) return; // heure pas encore entièrement mesurée
       const fs = frames.filter(f => { const x = Date.parse(f.t); return x > start && x <= end; });
-      if (!fs.length) return;
-      D.grid.forEach((g, i) => { const vs = fs.map(f => f.v[i]).filter(v => v != null); if (vs.length) g.hourly.precipitation[k] = vs.reduce((a, b) => a + b, 0)/vs.length; });
-      radarHours.add(k);
+      if (fs.length < 2) return;
+      let used = false;
+      D.grid.forEach((g, i) => { const vs = fs.map(f => f.v[i]).filter(v => v != null); if (vs.length >= 2) { g.hourly.precipitation[k] = vs.reduce((a, b) => a + b, 0)/vs.length; used = true; } });
+      if (used) radarHours.set(k, fs.some(f => f.e) ? 'est' : 'mes');
     });
     render();
   } catch (e) {
@@ -761,7 +762,8 @@ function render() {
   const narrow = innerWidth < 640;
   const w = d.toLocaleDateString('fr-FR', narrow ? {weekday:'short', day:'numeric', month:'short', timeZone:'UTC'} : {weekday:'long', day:'numeric', month:'long', timeZone:'UTC'}) + ' · ' + D.times[h].slice(11,13) + ':00';
   $('when').textContent = w[0].toUpperCase() + w.slice(1);
-  $('rtag').classList.toggle('on', radarHours.has(h));
+  const rk = radarHours.get(h), tag = $('rtag');
+  tag.className = rk ? 'on ' + rk : ''; tag.textContent = rk === 'est' ? 'radar estimé' : 'radar mesuré';
   const hr = $('hour'); hr.max = D.times.length - 1; hr.value = h;
   legend(); gram();
 }
@@ -790,6 +792,8 @@ function gram() {
   // température + pluie
   const top = 44, bot = Hh - 20, ts = c.temperature_2m, lo = Math.min(...ts) - 1, hi = Math.max(...ts) + 1, Y = t => bot - (t-lo)/(hi-lo)*(bot-top);
   for (let i = 0; i < n; i++) { const p = c.precipitation[i] ?? 0, col = step(PAL.rain, p); if (!col) continue; x.fillStyle = css(col); const hh = Math.min(1, p/6)*(bot-top); x.fillRect(X(i)-bw/2, bot-hh, bw, hh); }
+  // radar : bande sous les nuages, bleu clair = mesuré, orange = estimé
+  for (const [i, k] of radarHours) { x.fillStyle = k === 'est' ? '#ffb74d' : '#8fd3ff'; x.fillRect(X(i)-bw/2, 39, bw, 4); }
   if (lo < 0 && hi > 0) { x.strokeStyle = '#8fd3ff88'; x.setLineDash([3,3]); x.beginPath(); x.moveTo(0,Y(0)); x.lineTo(W,Y(0)); x.stroke(); x.setLineDash([]); }
   x.lineWidth = 2; x.strokeStyle = '#ff6b6b'; x.beginPath(); ts.forEach((t,i) => i ? x.lineTo(X(i),Y(t)) : x.moveTo(X(i),Y(t))); x.stroke();
   // vent, flèches toutes les 3 h

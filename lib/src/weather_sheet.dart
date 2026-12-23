@@ -9,6 +9,7 @@ import 'favorites.dart';
 import 'geocoding.dart';
 import 'meteo3d.dart';
 import 'place_actions.dart';
+import 'radar_point.dart';
 import 'meteogram.dart';
 import 'settings.dart';
 import 'snow.dart';
@@ -212,6 +213,12 @@ class _WeatherPageState extends State<WeatherPage> {
           throw e;
         }));
   late final Future<List<(Webcam, double)>> _cams = _nearbyWebcams();
+
+  /// Radar mesuré puis prolongé au point (vide pour les aperçus, hors de
+  /// portée ou sans réseau : le météogramme garde alors la prévision).
+  late final Future<List<RadarSample>> _radar = widget.debugWeather != null
+      ? Future.value(const <RadarSample>[])
+      : radarTimeline([widget.point]).catchError((Object _) => <RadarSample>[]);
 
   void _reload() => setState(() => _future = fetchWeather(widget.point));
 
@@ -581,11 +588,23 @@ class _WeatherPageState extends State<WeatherPage> {
             style: t.bodySmall?.copyWith(color: Colors.purple.shade200),
           ),
         ),
-        Meteogram(
-          hours: w.hours,
-          sunrises: w.sunrises,
-          sunsets: w.sunsets,
-          fallbackName: w.fallbackModel?.name,
+        FutureBuilder<List<RadarSample>>(
+          future: _radar,
+          builder: (context, snap) {
+            final samples = snap.data ?? const <RadarSample>[];
+            return Meteogram(
+              hours: w.hours,
+              sunrises: w.sunrises,
+              sunsets: w.sunsets,
+              fallbackName: w.fallbackModel?.name,
+              radar: samples.isEmpty
+                  ? const []
+                  : [
+                      for (final e in w.hours)
+                        radarHourAt(samples, 0, e.time.toUtc()),
+                    ],
+            );
+          },
         ),
         const SizedBox(height: 12),
         Text('Jour par jour', style: t.titleSmall),

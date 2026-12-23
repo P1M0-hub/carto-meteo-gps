@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import 'radar_point.dart';
 import 'weather.dart';
 
 /// Météogramme sur toute l'échéance (5 jours) en 4 bandeaux :
@@ -16,8 +17,13 @@ class Meteogram extends StatelessWidget {
     this.sunsets = const [],
     this.pxPerHour = 7,
     this.fallbackName,
+    this.radar = const [],
   });
   final List<HourlyWeather> hours;
+
+  /// Pluie du radar, heure par heure (alignée sur [hours]) : mesurée sur les
+  /// heures passées, puis prolongée ; null là où la prévision reste.
+  final List<RadarHour?> radar;
   final List<DateTime> sunrises;
   final List<DateTime> sunsets;
   final double pxPerHour;
@@ -53,15 +59,16 @@ class Meteogram extends StatelessWidget {
                     sunrises: sunrises,
                     sunsets: sunsets,
                     fallbackName: fallbackName,
+                    radar: radar,
                   ),
                 ),
               ),
             ),
           ),
           const SizedBox(height: 6),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: _MeteogramKey(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: _MeteogramKey(radar: radar.any((r) => r != null)),
           ),
         ],
       ),
@@ -70,7 +77,8 @@ class Meteogram extends StatelessWidget {
 }
 
 class _MeteogramKey extends StatelessWidget {
-  const _MeteogramKey();
+  const _MeteogramKey({this.radar = false});
+  final bool radar;
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +123,14 @@ class _MeteogramKey extends StatelessWidget {
               Text(t, style: style),
             ],
           ),
+        if (radar) ...[
+          dot(MeteogramPainter.radarColor, 'Radar mesuré', line: true),
+          dot(
+            MeteogramPainter.estimateColor,
+            'Radar prolongé (estimation)',
+            line: true,
+          ),
+        ],
         dot(MeteogramPainter.freezingColor, 'Isotherme 0 °C', line: true),
         dot(MeteogramPainter.sunColor, 'Soleil'),
         dot(MeteogramPainter.windColor, 'Vent moyen', line: true),
@@ -149,8 +165,11 @@ class MeteogramPainter extends CustomPainter {
     this.sunrises = const [],
     this.sunsets = const [],
     this.fallbackName,
+    this.radar = const [],
     DateTime? now,
   }) : now = now ?? DateTime.now();
+  final List<RadarHour?> radar;
+  RadarHour? _radar(int i) => i < radar.length ? radar[i] : null;
   final List<HourlyWeather> h;
   final double px;
   final List<DateTime> sunrises;
@@ -179,6 +198,10 @@ class MeteogramPainter extends CustomPainter {
   static const snowColor = Color(0xFFE6007E);
   static const rainColor = Color(0xFF1F3BFF);
   static const showerColor = Color(0xFF6EC3F7);
+
+  /// Repères des heures venues du radar : mesurées, puis prolongées.
+  static const radarColor = Color(0xFF29B6F6);
+  static const estimateColor = Color(0xFFFF9800);
 
   /// Nuages façon meteoblue : 4 gris, du moins au plus couvert, pour
   /// 10–30 %, 30–50 %, 50–70 % et 70–100 %.
@@ -771,11 +794,14 @@ class MeteogramPainter extends CustomPainter {
 
     // Précipitations en barres : la hauteur donne l'intensité (mm/h), la
     // couleur le type. Pluie continue, averses puis neige empilées.
+    // Heures du radar : sa pluie remplace la prévision ; le type (pluie ou
+    // neige) reste celui du modèle, le radar ne mesurant que l'intensité.
     final totals = [
-      for (final e in h)
-        e.precipitation.isNaN
-            ? double.nan
-            : _orZero(e.rainWater) + e.showerWater + _orZero(e.snowWater),
+      for (final (i, e) in h.indexed)
+        _radar(i)?.mm ??
+            (e.precipitation.isNaN
+                ? double.nan
+                : _orZero(e.rainWater) + e.showerWater + _orZero(e.snowWater)),
     ];
     final ok = totals.where((v) => !v.isNaN);
     final rMax = math.max(
@@ -788,16 +814,23 @@ class MeteogramPainter extends CustomPainter {
       if (totals[i].isNaN || totals[i] < 0.1) continue;
       final x0 = left + i * px + 0.8;
       final x1 = left + (i + 1) * px - 0.8;
+      final r = _radar(i);
+      final share = r == null ? 0.0 : _snowShare(w);
+      // Estimation : barres plus pâles.
+      final alpha = r != null && r.estimate ? 0.5 : 1.0;
       var base = 0.0;
-      for (final (v, col) in [
-        (_orZero(w.rainWater), rainColor),
-        (w.showerWater, showerColor),
-        (_orZero(w.snowWater), snowColor),
-      ]) {
+      for (final (v, col)
+          in r != null
+              ? [(r.mm * (1 - share), rainColor), (r.mm * share, snowColor)]
+              : [
+                  (_orZero(w.rainWater), rainColor),
+                  (w.showerWater, showerColor),
+                  (_orZero(w.snowWater), snowColor),
+                ]) {
         if (v < 0.02) continue;
         c.drawRect(
           Rect.fromLTRB(x0, yR(base + v), x1, yR(base)),
-          Paint()..color = col,
+          Paint()..color = col.withValues(alpha: alpha),
         );
         base += v;
       }
@@ -905,6 +938,7 @@ class MeteogramPainter extends CustomPainter {
         color: const Color(0xFF2A00FA),
       );
     }
+    _paintRadarStrip(c);
     _text(
       c,
       'mm/h',
@@ -913,6 +947,52 @@ class MeteogramPainter extends CustomPainter {
       color: const Color(0xFF2A00FA),
       center: false,
     );
+  }
+
+  /// Bande au-dessus des nuages : bleu sur les heures mesurées par le radar,
+  /// orange sur les heures où il est prolongé, avec leur nom.
+  void _paintRadarStrip(Canvas c) {
+    var i = 0;
+    var cursor = 0.0; // fin du dernier nom écrit : les noms ne se chevauchent pas
+    while (i < h.length) {
+      final r = _radar(i);
+      if (r == null) {
+        i++;
+        continue;
+      }
+      var j = i;
+      while (j + 1 < h.length && _radar(j + 1)?.estimate == r.estimate) {
+        j++;
+      }
+      final col = r.estimate ? estimateColor : radarColor;
+      final x0 = left + i * px, x1 = left + (j + 1) * px;
+      c.drawRect(
+        Rect.fromLTRB(x0, cloudTop - 5, x1, cloudTop - 1),
+        Paint()..color = col,
+      );
+      final name = r.estimate ? 'estimé' : 'radar';
+      final at = math.max(x0, cursor + 5);
+      cursor = at + name.length * 5.2;
+      _text(
+        c,
+        name,
+        Offset(at, cloudTop - 12),
+        size: 8.5,
+        color: col,
+        weight: FontWeight.bold,
+        center: false,
+      );
+      i = j + 1;
+    }
+  }
+
+  /// Part de neige pour la pluie du radar : celle du modèle s'il prévoit des
+  /// précipitations, sinon d'après la température.
+  static double _snowShare(HourlyWeather w) {
+    if (!w.precipitation.isNaN && w.precipitation > 0) return w.snowShare;
+    final t = w.temperature;
+    if (t.isNaN) return 0;
+    return t <= 0 ? 1 : (t >= 2 ? 0 : 1 - t / 2);
   }
 
   // -------------------------------------------------------------------- Vent
@@ -1002,7 +1082,10 @@ class MeteogramPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant MeteogramPainter old) =>
-      old.h != h || old.px != px || old.fallbackName != fallbackName;
+      old.h != h ||
+      old.px != px ||
+      old.fallbackName != fallbackName ||
+      old.radar != radar;
 
   static double _orZero(double v) => v.isNaN ? 0 : v;
 }
