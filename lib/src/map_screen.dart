@@ -341,8 +341,34 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _loadSorties() async {
     await SortieSettings.load();
     await SortieStore.instance.load();
+    await _restoreShownSorties();
     if (mounted) setState(() {});
     _remindSortie();
+  }
+
+  static const _kShown = 'sortiesSurLaCarte';
+  bool _shownRestored = false;
+
+  /// Les sorties affichées sur la carte le restent après une fermeture ou une
+  /// mise à jour de Spot.
+  Future<void> _restoreShownSorties() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final ids = (p.getStringList(_kShown) ?? const []).toSet();
+      final add = <String, List<TrackPoint>>{};
+      for (final s in SortieStore.instance.items) {
+        if (!ids.contains(s.id)) continue;
+        final pts = await sortieTrack(s);
+        final shown = pts.isNotEmpty
+            ? pts
+            : s.sommet != null
+            ? [TrackPoint(s.sommet!, s.date)]
+            : const <TrackPoint>[];
+        if (shown.isNotEmpty) add[s.id] = shown;
+      }
+      if (add.isNotEmpty) shownSorties.value = {...add, ...shownSorties.value};
+    } catch (_) {}
+    _shownRestored = true;
   }
 
   /// Pendant 24 h, à l'ouverture de Spot, rappelle qu'une sortie attend ses
@@ -2654,14 +2680,28 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _toggleRecording() async {
     if (_recorder.recording) {
+      final started = _recorder.startedAt ?? DateTime.now();
       final f = await _recorder.stop();
+      // La trace est rangée tout de suite dans « Mes sorties », comme une
+      // sortie, pour ne jamais rester invisible sur le téléphone.
+      if (f != null && !kIsWeb) {
+        await SortieStore.instance.save(
+          newSortie(trackFile: f.name, date: started)
+            ..keep = true
+            ..reminderOff = true
+            ..nom =
+                'Trace du ${DateFormat('d MMMM y', 'fr_FR').format(started)}',
+        );
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             f == null
                 ? 'Aucun point enregistré.'
-                : 'Trace enregistrée : ${f.name}',
+                : kIsWeb
+                ? 'Trace enregistrée : ${f.name}'
+                : 'Trace gardée dans Mes sorties.',
           ),
         ),
       );
@@ -2961,6 +3001,12 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _onShownSorties() {
+    if (_shownRestored) {
+      final ids = shownSorties.value.keys.toList();
+      SharedPreferences.getInstance().then(
+        (p) => p.setStringList(_kShown, ids),
+      );
+    }
     if (mounted) setState(() {});
   }
 

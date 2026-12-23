@@ -247,6 +247,7 @@ class TrackRecorder extends ChangeNotifier {
 
   /// Garde l'état de l'enregistrement (et le dit au côté Android).
   Future<void> _saveState() async {
+    _activeTrack = recording ? _currentFile?.name : null;
     try {
       final p = await SharedPreferences.getInstance();
       if (!recording || _currentFile == null) {
@@ -361,4 +362,21 @@ class InterruptedRecording {
   DateTime? get lastTime => points.isNotEmpty
       ? points.last.time.toLocal()
       : DateTime.tryParse(_state['started'] as String? ?? '')?.toLocal();
+}
+
+String? _activeTrack;
+
+/// Fichiers GPX d'un enregistrement en cours ou interrompu : ils ne sont pas
+/// encore des sorties.
+Future<Set<String>> recordingTrackNames() async {
+  final names = {?_activeTrack};
+  try {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(TrackRecorder._kState);
+    if (raw != null) {
+      final f = (jsonDecode(raw) as Map)['file'];
+      if (f is String) names.add(f);
+    }
+  } catch (_) {}
+  return names;
 }
