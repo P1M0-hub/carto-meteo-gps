@@ -7,6 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'gpx.dart';
 import 'ma_sortie_store.dart';
+import 'track_store.dart';
+import 'track_backup.dart';
+import 'tracking.dart' show recordingTrackNames;
 
 /// Module « Ma sortie » : enregistrer sa sortie, la garder dans l'appli,
 /// la publier 7 jours sur Spot, partager sa position en direct.
@@ -31,10 +34,14 @@ class SortieSettings {
   /// Cacher les participants (rester anonyme) par défaut.
   static final anonymous = ValueNotifier<bool>(false);
 
+  /// Copie automatique des traces dans Téléchargements/Spot (Android).
+  static final backup = ValueNotifier<bool>(true);
+
   static const _kEnabled = 'sortieEnabled';
   static const _kPublish = 'sortiePublish';
   static const _kLive = 'sortieLive';
   static const _kAnon = 'sortieAnonymous';
+  static const _kBackup = 'sauvegardeTraces';
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -42,6 +49,7 @@ class SortieSettings {
     publishEnabled.value = p.getBool(_kPublish) ?? true;
     liveEnabled.value = p.getBool(_kLive) ?? true;
     anonymous.value = p.getBool(_kAnon) ?? false;
+    backup.value = p.getBool(_kBackup) ?? true;
     await TraceStyle.load();
   }
 
@@ -53,6 +61,8 @@ class SortieSettings {
         ? _kPublish
         : identical(n, liveEnabled)
         ? _kLive
+        : identical(n, backup)
+        ? _kBackup
         : _kAnon;
     final p = await SharedPreferences.getInstance();
     await p.setBool(key, v);
@@ -393,8 +403,78 @@ class SortieStore extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('Mes sorties illisibles : $e');
+      // Ne jamais écraser un fichier illisible : on en garde une copie.
+      await backupSortiesFile();
     }
+    if (!kIsWeb) await _recoverTracks();
     notifyListeners();
+    // Premier lancement : toutes les traces existantes sont copiées.
+    TrackBackup.sync(sortiesJson: _json());
+  }
+
+  /// Après « Restaurer mes traces » : les sorties de la sauvegarde qui
+  /// manquent reviennent, puis chaque trace sans sortie en reçoit une.
+  Future<void> restoreFrom(String? json) async {
+    if (json != null) {
+      try {
+        final have = {for (final s in items) s.id};
+        final tracks = {for (final s in items) ?s.trackFile};
+        for (final j in jsonDecode(json) as List) {
+          final s = Sortie.fromJson((j as Map).cast<String, dynamic>());
+          if (have.contains(s.id)) continue;
+          if (s.trackFile != null && tracks.contains(s.trackFile)) continue;
+          // Les photos restaient dans l'ancienne installation.
+          s.photos = [];
+          s.keep = true;
+          items.add(s);
+        }
+      } catch (e) {
+        debugPrint('Sauvegarde des sorties illisible : $e');
+      }
+    }
+    // Une trace restaurée ne doit pas rester « non gardée ».
+    final p = await SharedPreferences.getInstance();
+    await p.remove(_kDropped);
+    await _recoverTracks();
+    _sort();
+    await _write();
+    notifyListeners();
+  }
+
+  /// Traces non gardées volontairement (« Garder dans mon appli » décoché) :
+  /// leur fichier reste, mais elles ne reviennent pas dans « Mes sorties ».
+  static const _kDropped = 'tracesNonGardees';
+
+  /// Toute trace GPX du téléphone qui n'appartient à aucune sortie (trace
+  /// lancée par le bouton Trace, ou d'avant la disparition de « Mes traces »)
+  /// devient une sortie, pour rester visible dans « Mes sorties ».
+  Future<void> _recoverTracks() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final dropped = (p.getStringList(_kDropped) ?? const []).toSet();
+      final used = {for (final s in items) ?s.trackFile};
+      final busy = await recordingTrackNames();
+      var added = 0;
+      for (final t in await listTracks()) {
+        if (used.contains(t.name) || dropped.contains(t.name)) continue;
+        // Trace en cours ou interrompue : pas encore une sortie.
+        if (busy.contains(t.name)) continue;
+        final date = trackFileDate(t.name) ?? DateTime.now();
+        items.add(
+          Sortie(id: newSortieId(), date: date, trackFile: t.name)
+            ..keep = true
+            ..reminderOff = true
+            ..nom = 'Trace du ${_frDate(date)}',
+        );
+        added++;
+      }
+      if (added > 0) {
+        _sort();
+        await _write();
+      }
+    } catch (e) {
+      debugPrint('Traces non retrouvées : $e');
+    }
   }
 
   void _sort() => items.sort((a, b) => b.date.compareTo(a.date));
@@ -420,13 +500,29 @@ class SortieStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _write() => writeSortiesFile(
-    jsonEncode([
+  Future<void> _write() async {
+    // Une sortie seulement publiée disparaît d'ici après ses 7 jours.
+    bool stays(Sortie s) => s.keep || s.isOnline || !s.infoDone;
+    final gone = [
       for (final s in items)
-        // Une sortie seulement publiée disparaît d'ici après ses 7 jours.
-        if (s.keep || s.isOnline || !s.infoDone) s.toJson(),
-    ]),
-  );
+        if (!stays(s) && s.trackFile != null) s.trackFile!,
+    ];
+    if (gone.isNotEmpty) {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList(
+        _kDropped,
+        {...?p.getStringList(_kDropped), ...gone}.toList(),
+      );
+    }
+    final json = _json();
+    await writeSortiesFile(json);
+    TrackBackup.sync(sortiesJson: json);
+  }
+
+  String _json() => jsonEncode([
+    for (final s in items)
+      if (s.keep || s.isOnline || !s.infoDone) s.toJson(),
+  ]);
 
   /// Sortie la plus récente qui attend encore ses informations (24 h).
   Sortie? get waitingForInfo => items.where((s) => s.needsInfo).firstOrNull;
@@ -559,3 +655,29 @@ String hhmm(DateTime t) {
   final l = t.toLocal();
   return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
 }
+
+/// Date d'une trace d'après son nom de fichier (« 20261216_101500.gpx »).
+DateTime? trackFileDate(String name) {
+  final m = RegExp(r'^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})')
+      .firstMatch(name);
+  if (m == null) return null;
+  final v = [for (var i = 1; i <= 6; i++) int.parse(m[i]!)];
+  return DateTime(v[0], v[1], v[2], v[3], v[4], v[5]);
+}
+
+const _mois = [
+  'janvier',
+  'février',
+  'mars',
+  'avril',
+  'mai',
+  'juin',
+  'juillet',
+  'août',
+  'septembre',
+  'octobre',
+  'novembre',
+  'décembre',
+];
+
+String _frDate(DateTime d) => '${d.day} ${_mois[d.month - 1]} ${d.year}';

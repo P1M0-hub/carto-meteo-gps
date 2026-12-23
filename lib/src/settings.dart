@@ -25,8 +25,19 @@ const _builtInWindyKey = kIsWeb ? '' : String.fromEnvironment('WINDY_KEY');
 /// et pas de serveur Spot qui ait la sienne.
 bool get windyKeyNeeded => windyKey.value.isEmpty && !serverHas('webcams');
 
+/// Gaucher : le logo soleil, le volet et le retour à la carte passent à
+/// gauche. Choisi en bas des Paramètres, gardé d'un lancement à l'autre.
+final leftHanded = ValueNotifier<bool>(false);
+
+Future<void> setLeftHanded(bool v) async {
+  leftHanded.value = v;
+  final p = await SharedPreferences.getInstance();
+  await p.setBool('leftHanded', v);
+}
+
 Future<void> loadSettings() async {
   final p = await SharedPreferences.getInstance();
+  leftHanded.value = p.getBool('leftHanded') ?? false;
   final saved = p.getString('windyKey') ?? '';
   windyKey.value = saved.isNotEmpty ? saved : _builtInWindyKey;
 }

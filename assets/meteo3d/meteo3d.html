@@ -26,11 +26,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--sky);outline-of
 section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glass);border-radius:14px;padding:8px 12px 10px;backdrop-filter:blur(6px)}
 #bar{display:flex;align-items:center;gap:12px;margin-bottom:4px}
 #date{display:flex;align-items:center;background:rgba(0,0,0,.85);border:1.5px solid #FFD400;border-radius:10px;padding:0 2px;white-space:nowrap}
-#date button{background:none;color:#FFD400;font-size:26px;line-height:1;width:40px;min-height:34px;padding:0}
+#date button{background:none;color:#FFD400;font-size:26px;line-height:1;width:48px;min-height:41px;padding:0}
 #when{font-size:16px;font-weight:700;color:#fff;padding:0 2px}
 #opts{border-top:1px solid #ffffff22;margin-top:4px;padding-top:2px}
 section.min #gram,section.min .cop,section.min #opts .row+.row{display:none}
-#hour{display:none;width:100%;margin:4px 0 2px}section.min #hour{display:block}
+#hourbar{display:none;align-items:center;gap:4px;margin:4px 0 2px}section.min #hourbar{display:flex}
+#hourbar button{background:none;width:44px;min-height:40px;padding:0}
+.arr{display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:auto;border:1.5px solid #FFD400;border-radius:50%}
+.arr svg{width:16px;height:16px;fill:none;stroke:#FFD400;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #layers{display:flex;flex-wrap:wrap;gap:0 12px;margin:0;flex:2}
 #layers label{min-height:30px;font-size:14px}
 .cop{flex:1;min-width:220px;min-height:30px;font-size:14px;white-space:nowrap}
@@ -71,14 +74,14 @@ select{font:16px inherit;padding:6px 8px;border-radius:8px;border:0}
 .maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left{bottom:var(--foot,360px)}
 summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--sky);font-weight:600}
 #layers label{white-space:nowrap}
-@media(max-width:640px){#lieu{font-size:14px}#bar{gap:6px}#layers{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%}.cop{flex:1 1 100%}#gram{height:100px}#when{font-size:14px}#date button{width:32px}#play{width:38px}}
+@media(max-width:640px){#lieu{font-size:14px}#bar{gap:6px}#layers{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%}.cop{flex:1 1 100%}#gram{height:100px}#when{font-size:14px}#date button{width:38px}#play{width:38px}}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <section id="foot">
-  <div id="bar"><button id="play" aria-label="Lecture">▶</button><div id="date"><button id="prev" aria-label="Heure précédente">‹</button><span id="when">–</span><button id="next" aria-label="Heure suivante">›</button></div><button id="gfold" class="ghost" aria-label="Réduire les réglages" aria-expanded="true">–</button></div>
-  <input type="range" id="hour" min="0" max="0" value="0" aria-label="Heure affichée">
+  <div id="bar"><button id="play" aria-label="Lecture">▶</button><div id="date"><button id="prev" aria-label="Heure précédente"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><span id="when">–</span><button id="next" aria-label="Heure suivante"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button></div><button id="gfold" class="ghost" aria-label="Réduire les réglages" aria-expanded="true">–</button></div>
+  <div id="hourbar"><button id="hprev" aria-label="Reculer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><input type="range" id="hour" min="0" max="0" value="0" aria-label="Heure affichée"><button id="hnext" aria-label="Avancer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button></div>
   <canvas id="gram" aria-label="Météogramme 5 jours, touchez pour choisir l'heure"></canvas>
   <div id="opts">
     <div class="row">
@@ -112,7 +115,8 @@ function setRadius(km) {
 setRadius(10);
 // La carte 3D n'est chargée et montrée que dans un disque de 1,5 fois le rayon des données.
 const SHOW = 1.5;
-const ZOOM = {10: 10.6, 20: 9.6};
+// vue de départ reprise de la capture de François (22/12) : vue rasante, plus près
+const ZOOM = {10: 12.3, 20: 11.3}, PITCH = 78;
 const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300];
 // Nuanciers de Spot (lib/src/weather_layers.dart, notes/nuanciers-valides.md)
 const PAL = {
@@ -277,7 +281,7 @@ const sky3d = {
 // ---------- carte ----------
 const blank = document.createElement('canvas'); blank.width = blank.height = 4;
 const map = window.map = new maplibregl.Map({
-  container: 'map', center: [center.lon, center.lat], zoom: ZOOM[10] - (innerWidth > 640 ? 0 : 0.6), minZoom: 8, pitch: 62, bearing: 170, maxPitch: 85,
+  container: 'map', center: [center.lon, center.lat], zoom: ZOOM[10] - (innerWidth > 640 ? 0 : 0.6), minZoom: 8, pitch: PITCH, bearing: 170, maxPitch: 85,
   attributionControl: false,
   style: {
     version: 8,
@@ -711,6 +715,7 @@ pclose.addEventListener('click', e => {
 });
 const stepHour = d => { if (!D) return; h = Math.max(0, Math.min(D.times.length-1, h + d)); render(); };
 $('prev').addEventListener('click', () => stepHour(-1)); $('next').addEventListener('click', () => stepHour(1));
+$('hprev').addEventListener('click', () => stepHour(-1)); $('hnext').addEventListener('click', () => stepHour(1));
 // transparence des nuages
 $('cop').addEventListener('input', e => { sky3d.op = 1 - e.target.value/100; $('copv').textContent = e.target.value + ' %'; map.triggerRepaint(); });
 if (START) document.body.classList.add('spot');

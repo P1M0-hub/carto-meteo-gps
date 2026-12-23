@@ -14,7 +14,13 @@ class _FileTrack implements StoredTrack {
   @override
   Future<String> read() => file.readAsString();
   @override
-  Future<void> write(String gpx) => file.writeAsString(gpx);
+  Future<void> write(String gpx) async {
+    // Écrit à côté puis remplace : une coupure ne laisse jamais un GPX tronqué.
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(gpx, flush: true);
+    await tmp.rename(file.path);
+  }
+
   @override
   Future<void> delete() => file.delete();
   @override

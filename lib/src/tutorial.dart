@@ -11,6 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// [tutorialMaxAutoPlays] premières utilisations, puis se désactive ; les
 /// paramètres permettent de le revoir ou de le réactiver.
 
+/// Tuto retiré le temps d'en créer un nouveau (demande de François, 22/12) :
+/// ses captures ne sont plus à jour. Remettre à vrai avec le nouveau tuto.
+final tutorialAvailable = false;
+
 const tutorialMaxAutoPlays = 10;
 const _kCount = 'tutorialAutoPlays';
 
@@ -22,7 +26,8 @@ Future<void> loadTutorialSettings() async {
   tutorialAutoPlays.value = p.getInt(_kCount) ?? 0;
 }
 
-bool get tutorialAutoEnabled => tutorialAutoPlays.value < tutorialMaxAutoPlays;
+bool get tutorialAutoEnabled =>
+    tutorialAvailable && tutorialAutoPlays.value < tutorialMaxAutoPlays;
 
 Future<void> _saveCount(int n) async {
   tutorialAutoPlays.value = n;

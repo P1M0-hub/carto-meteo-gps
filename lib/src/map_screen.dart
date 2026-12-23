@@ -12,10 +12,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'avalanche_sheet.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
 import 'ma_sortie_ui.dart';
+import 'track_backup.dart';
 import 'spot_cloud.dart';
 
 import 'geocoding.dart';
@@ -25,11 +27,16 @@ import 'italy_slopes.dart';
 import 'layers.dart';
 import 'legal.dart';
 import 'meteo3d.dart';
+import 'map_download.dart';
 import 'offline.dart';
 import 'om_cache.dart';
+import 'hut_sheet.dart';
+import 'huts.dart';
 import 'outings.dart';
 import 'place_actions.dart';
+import 'radar.dart';
 import 'permissions.dart';
+import 'satellite_snow.dart';
 import 'settings.dart';
 import 'share_spot.dart';
 import 'skitour.dart';
@@ -45,6 +52,9 @@ import 'usage_ping.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
+import 'webcam_view.dart';
+import 'wind_stations.dart';
+import 'wind_stations_ui.dart';
 
 const _ua = 'ch.francois.carto_meteo_gps';
 
@@ -74,6 +84,10 @@ class _MapScreenState extends State<MapScreen> {
   Map<String, int> _usage = {};
   final _recorder = TrackRecorder();
   final _italySlopes = ItalySlopeTileProvider();
+  final _satelliteSnow = SatelliteSnowTileProvider();
+  final _afterMove = TileUpdateTransformers.debounce(
+    const Duration(milliseconds: 400),
+  );
   BaseLayer _layer = _defaultLayer;
   static final _defaultLayer = allBaseLayers.firstWhere(
     (l) => l.id == 'opentopomap',
@@ -135,7 +149,35 @@ class _MapScreenState extends State<MapScreen> {
   WeatherField? _wField;
   WeatherGrid? _grid;
   ui.Image? _gridImg;
+
+  /// Cran du curseur du temps : heure de la grille, ou rang dans [_steps].
   int _gridHour = 0;
+
+  /// Précipitations : images radar puis heures de prévision (vide si le
+  /// radar n'est pas affiché).
+  List<PrecipStep> _steps = const [];
+  Timer? _radarTimer;
+
+  /// Vrai tant que l'utilisateur n'a pas choisi d'heure : la carte suit la
+  /// dernière image radar.
+  bool _radarLive = true;
+
+  /// Crans du curseur du temps.
+  List<DateTime> get _times => _steps.isEmpty
+      ? _grid?.times ?? const []
+      : [for (final s in _steps) s.time];
+
+  /// Grille et heure affichées sur la carte.
+  (WeatherGrid, int)? get _shownGrid {
+    final g = _grid;
+    if (g == null) return null;
+    if (_steps.isEmpty) return (g, _gridHour);
+    final s = _steps[_gridHour.clamp(0, _steps.length - 1)];
+    return (s.grid, s.hour);
+  }
+
+  bool get _radarShown =>
+      _steps.isNotEmpty && _steps[_gridHour.clamp(0, _steps.length - 1)].radar;
 
   /// Vrai pendant qu'on fait glisser le curseur du temps : la date des
   /// données s'affiche en haut de l'écran.
@@ -150,6 +192,16 @@ class _MapScreenState extends State<MapScreen> {
   List<Webcam> _webcamList = const [];
   String? _webcamMsg;
   bool _webcamLoading = false;
+
+  // Mode Vent : balises en direct.
+  bool _balises = false;
+  final _windLoader = WindStationsLoader();
+  List<WindStation> _windStations = const [];
+  String? _balisesMsg;
+  bool _balisesLoading = false;
+  int _balisesReq = 0;
+  Timer? _balisesTimer;
+
   bool _avalanche = false;
   AvalancheData? _ava;
 
@@ -160,6 +212,22 @@ class _MapScreenState extends State<MapScreen> {
   bool _outingLoading = false;
   int _outingReq = 0;
 
+  // Refuges, cabanes, abris et bivouacs (refuges.info et Camptocamp).
+  bool _huts = false;
+  List<Hut> _hutList = const [];
+  String? _hutMsg;
+  bool _hutLoading = false;
+  int _hutReq = 0;
+
+  /// Zone dont tous les refuges sont déjà chargés.
+  LatLngBounds? _hutArea;
+
+  /// Cette zone a-t-elle été chargée avec ses points d'eau ?
+  bool _hutWater = false;
+
+  /// Points d'eau : à partir de ce zoom, sinon la carte est illisible.
+  static const _waterZoom = 11.0;
+
   // Sorties publiées par les utilisateurs de Spot (7 jours).
   bool _spotOutings = false;
   List<PublishedSortie> _spotList = const [];
@@ -168,8 +236,10 @@ class _MapScreenState extends State<MapScreen> {
 
   // Ma sortie en cours : partage de position, prévision du départ.
   LiveShare? _live;
-  String _meteoPrevue = '';
   bool _wantForecast = false;
+
+  /// Spot passe en arrière-plan : la trace en cours est écrite tout de suite.
+  late final AppLifecycleListener _life;
   bool _reminded = false;
 
   /// Parties des paramètres ouvertes (les autres ne montrent que leur titre).
@@ -198,26 +268,114 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    leftHanded.addListener(_onHand);
     shownSorties.addListener(_onShownSorties);
     _recorder.explain = (kind) async =>
         mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
+    mapDownload.addListener(_onMapDownload);
     _recorder.onPoint = _onRecordedPoint;
+    _life = AppLifecycleListener(
+      onHide: _recorder.flush,
+      onPause: _recorder.flush,
+      onDetach: _recorder.flush,
+    );
     _loadPrefs();
-    if (!kIsWeb) _loadSorties();
+    if (kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkInterrupted());
+    } else {
+      _loadSorties();
+    }
+  }
+
+  /// Au lancement : Spot avait été fermé pendant une trace ou une sortie.
+  /// Proposer de la reprendre ou de la terminer, rien n'est perdu.
+  Future<void> _checkInterrupted() async {
+    final r = await TrackRecorder.interrupted();
+    if (r == null || !mounted || _recorder.recording) return;
+    final when = r.lastTime;
+    final quoi = r.sortie ? 'Ta sortie' : 'Ta trace';
+    final resume = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => recThemed(
+        AlertDialog(
+          title: RecTitle(
+            r.sortie ? 'Sortie interrompue' : 'Trace interrompue',
+            size: 20,
+          ),
+          content: Text(
+            '$quoi n\'est pas perdue : Spot a été fermé pendant '
+            'l\'enregistrement${when != null ? ' (dernier point à ${DateFormat('HH:mm').format(when)})' : ''}. '
+            '${r.points.length} points sont gardés.\n\n'
+            'Reprendre l\'enregistrement, ou terminer avec ce qui est déjà '
+            'enregistré ?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Terminer'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Reprendre'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || resume == null) return;
+    if (!await _recorder.restore(r, listen: resume)) return;
+    if (!mounted) return;
+    if (resume) {
+      _wantForecast = r.sortie && _recorder.meteoPrevue.isEmpty;
+      setState(() => _follow = true);
+      if (r.sortie) await _askContinueShare();
+    } else if (r.sortie) {
+      await _endSortie();
+    } else {
+      await _toggleRecording();
+    }
   }
 
   /// Réglages et liste de « Ma sortie », puis rappel d'une sortie à compléter.
   Future<void> _loadSorties() async {
     await SortieSettings.load();
     await SortieStore.instance.load();
+    await _restoreShownSorties();
     if (mounted) setState(() {});
     _remindSortie();
+  }
+
+  static const _kShown = 'sortiesSurLaCarte';
+  bool _shownRestored = false;
+
+  /// Les sorties affichées sur la carte le restent après une fermeture ou une
+  /// mise à jour de Spot.
+  Future<void> _restoreShownSorties() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final ids = (p.getStringList(_kShown) ?? const []).toSet();
+      final add = <String, List<TrackPoint>>{};
+      for (final s in SortieStore.instance.items) {
+        if (!ids.contains(s.id)) continue;
+        final pts = await sortieTrack(s);
+        final shown = pts.isNotEmpty
+            ? pts
+            : s.sommet != null
+            ? [TrackPoint(s.sommet!, s.date)]
+            : const <TrackPoint>[];
+        if (shown.isNotEmpty) add[s.id] = shown;
+      }
+      if (add.isNotEmpty) shownSorties.value = {...add, ...shownSorties.value};
+    } catch (_) {}
+    _shownRestored = true;
   }
 
   /// Pendant 24 h, à l'ouverture de Spot, rappelle qu'une sortie attend ses
   /// informations. L'utilisateur peut aussi abandonner (« Ne plus me rappeler »).
   Future<void> _remindSortie() async {
+    await _checkInterrupted();
     final s = SortieStore.instance.waitingForInfo;
     if (s == null || _reminded || !mounted) return;
     _reminded = true;
@@ -260,7 +418,8 @@ class _MapScreenState extends State<MapScreen> {
   void _onRecordedPoint(List<TrackPoint> pts) {
     if (_wantForecast && pts.isNotEmpty) {
       _wantForecast = false;
-      forecastSummary(pts.first.position).then((t) => _meteoPrevue = t ?? '');
+      forecastSummary(pts.first.position)
+          .then((t) => _recorder.setMeteoPrevue(t ?? ''));
     }
     _live?.push(pts);
   }
@@ -271,6 +430,12 @@ class _MapScreenState extends State<MapScreen> {
     if (p.getBool('defaultOpenTopo') != true) {
       await p.setString('layer', _defaultLayer.id);
       await p.setBool('defaultOpenTopo', true);
+    }
+    // Copernicus devient la source par défaut de la hauteur de neige (une
+    // fois : le choix fait ensuite dans le bandeau est gardé).
+    if (p.getBool('defaultCopernicus') != true) {
+      await p.setString('snowSource', satelliteSnowSource);
+      await p.setBool('defaultCopernicus', true);
     }
     final id = p.getString('layer');
     _mode = SpotMode.values.firstWhere(
@@ -294,7 +459,7 @@ class _MapScreenState extends State<MapScreen> {
         _shownLayerIds = l.toSet();
       }
       _dailyModel = modelById(p.getString('dailyModel') ?? 'best_match');
-      setSnowSource(p.getString('snowSource') ?? 'auto');
+      setSnowSource(p.getString('snowSource') ?? satelliteSnowSource);
       _slfOn = slfAvailable && (p.getBool('slfStations') ?? true);
       _slopes =
           _fluxIds.contains('slopes') && (p.getBool('slopes_$_m') ?? false);
@@ -307,6 +472,8 @@ class _MapScreenState extends State<MapScreen> {
       _webcams =
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
+      _balises = !_neige && (p.getBool('windStations') ?? false);
+      _huts = _fluxIds.contains('huts') && (p.getBool('huts_$_m') ?? false);
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
       // Sorties Spot : affichées avec les sorties ski de rando.
@@ -323,6 +490,8 @@ class _MapScreenState extends State<MapScreen> {
       if (!mounted) return;
       if (f.isNotEmpty && _fluxIds.contains(f.first.name)) _setField(f.first);
       if (_webcams) _loadWebcams();
+      if (_balises) _startBalises();
+      if (_huts) _loadHuts();
       if (_avalanche) _loadAvalanche();
       if (_outings) _loadOutings();
       if (_spotOutings) _loadSpotOutings();
@@ -338,15 +507,23 @@ class _MapScreenState extends State<MapScreen> {
     setState(() {
       _wField = null;
       _grid = null;
+      _steps = const [];
       _gridError = null;
       _gridHint = null;
       _webcamList = const [];
       _webcamMsg = null;
+      _balises = false;
+      _windStations = const [];
+      _balisesMsg = null;
       _outingList = const [];
       _outingMsg = null;
+      _hutList = const [];
+      _hutMsg = null;
+      _hutArea = null;
       _spotList = const [];
       _spotMsg = null;
     });
+    _balisesTimer?.cancel();
     await _loadPrefs();
   }
 
@@ -366,10 +543,17 @@ class _MapScreenState extends State<MapScreen> {
     }
     await p.setString('field_$_m', _wField?.name ?? '');
     await p.setBool('webcams_$_m', _webcams);
+    if (!_neige) await p.setBool('windStations', _balises);
+    await p.setBool('huts_$_m', _huts);
     if (_neige) {
       await p.setBool('avalanche', _avalanche);
       await p.setBool('outings', _outings);
     }
+  }
+
+  /// Droitier ou gaucher : le logo et le volet changent de côté.
+  void _onHand() {
+    if (mounted) setState(() {});
   }
 
   void _onRecorder() {
@@ -401,8 +585,13 @@ class _MapScreenState extends State<MapScreen> {
     _clock?.cancel();
     _moveDebounce?.cancel();
     _scrubHide?.cancel();
+    _balisesTimer?.cancel();
+    _radarTimer?.cancel();
     _placeActionsHide?.cancel();
+    _life.dispose();
     _recorder.removeListener(_onRecorder);
+    mapDownload.removeListener(_onMapDownload);
+    leftHanded.removeListener(_onHand);
     shownSorties.removeListener(_onShownSorties);
     _recorder.dispose();
     super.dispose();
@@ -424,6 +613,8 @@ class _MapScreenState extends State<MapScreen> {
       setState(() {}); // libellés selon le zoom
       if (_wField == WeatherField.snowDepth) _loadGrid();
       if (_webcams) _loadWebcams();
+      if (_balises) _loadBalises();
+      if (_huts) _loadHuts();
       if (_outings) _loadOutings();
     });
   }
@@ -511,12 +702,27 @@ class _MapScreenState extends State<MapScreen> {
 
   // ---------------------------------------------------------------- Grilles
 
+  /// Hauteur de neige affichée avec les images satellite Copernicus.
+  bool get _satelliteOn =>
+      _wField == WeatherField.snowDepth && snowSource == satelliteSnowSource;
+
   Future<void> _loadGrid() async {
     final f = _wField;
     if (f == null) return;
+    // Images satellite : ce sont des tuiles, sans grille ni heures.
+    if (_satelliteOn) {
+      setState(() {
+        _grid = null;
+        _gridImg = null;
+        _gridError = null;
+        _gridHint = null;
+      });
+      return;
+    }
     final b = _map.camera.visibleBounds;
-    final keepTime = _grid != null && _grid!.times.isNotEmpty
-        ? _grid!.times[_gridHour.clamp(0, _grid!.times.length - 1)]
+    final old = _times;
+    final keepTime = old.isNotEmpty
+        ? old[_gridHour.clamp(0, old.length - 1)]
         : null;
     setState(() {
       _gridLoading = true;
@@ -543,7 +749,7 @@ class _MapScreenState extends State<MapScreen> {
           field: f,
         ),
       };
-      if (!mounted || _wField != f) return;
+      if (!mounted || _wField != f || _satelliteOn) return;
       var idx = keepTime == null ? -1 : g.times.indexOf(keepTime);
       if (idx < 0) {
         // Grille par jour : on part d'aujourd'hui.
@@ -553,9 +759,9 @@ class _MapScreenState extends State<MapScreen> {
         );
       }
       if (idx < 0) idx = 0;
-      _updateImage(g, idx);
       setState(() {
         _grid = g;
+        _steps = const [];
         _gridHour = idx;
         if (g.times.isEmpty) {
           _gridError =
@@ -563,15 +769,26 @@ class _MapScreenState extends State<MapScreen> {
               'ou ne fournit pas « ${f.label} ».';
         }
       });
+      _updateImage();
+      if (f == WeatherField.precipitation) _loadRadar(g, keepTime);
     } on TooManyPoints catch (e) {
       if (mounted && _wField == f) {
         setState(() {
           _grid = null;
+          _steps = const [];
           _gridHint = '$e';
         });
       }
     } catch (e) {
-      if (mounted && _wField == f) setState(() => _gridError = '$e');
+      if (mounted && _wField == f) {
+        setState(() => _gridError = '$e');
+        // Prévision injoignable : le radar reste utile, seul.
+        if (f == WeatherField.precipitation && _times.isEmpty) {
+          final g = _emptyGrid(b, f);
+          setState(() => _grid = g);
+          _loadRadar(g, null);
+        }
+      }
     } finally {
       if (mounted) setState(() => _gridLoading = false);
     }
@@ -606,24 +823,80 @@ class _MapScreenState extends State<MapScreen> {
     return get(weatherModels.first);
   }
 
+  /// Grille sans aucune heure, qui ne porte que la zone affichée.
+  WeatherGrid _emptyGrid(LatLngBounds b, WeatherField f) => WeatherGrid(
+    field: f,
+    model: selectedModel.value,
+    times: const [],
+    cells: [GridCell(b.center, const [], const [])],
+    dLat: b.north - b.south,
+    dLon: b.east - b.west,
+  );
+
+  /// Radar des trois dernières heures devant la prévision [g]. Sans radar
+  /// (réseau, zone non couverte), la prévision reste seule.
+  Future<void> _loadRadar(WeatherGrid g, DateTime? keepTime) async {
+    if (g.cells.isEmpty) return;
+    final b = gridBounds(g);
+    WeatherGrid? temp;
+    if (g.times.isNotEmpty) {
+      try {
+        temp = await fetchWeatherGrid(
+          southWest: b.southWest,
+          northEast: b.northEast,
+          field: WeatherField.temperature,
+        );
+      } catch (_) {
+        // Facultative : sert à distinguer la pluie de la neige.
+      }
+    }
+    final radar = await fetchRadar(
+      b,
+      snowShare: snowShareFrom(g, temp, DateTime.now()),
+    );
+    if (!mounted || !identical(_grid, g) || radar.isEmpty) return;
+    final steps = precipSteps(g, radar);
+    final want = _radarLive
+        ? radar.last.times[0]
+        : _times.isEmpty || keepTime == null
+        ? _times.elementAtOrNull(_gridHour)
+        : keepTime;
+    var idx = steps.indexWhere((s) => want != null && !s.time.isBefore(want));
+    if (idx < 0) idx = radar.length - 1;
+    setState(() {
+      _steps = steps;
+      _gridHour = idx;
+    });
+    _updateImage();
+  }
+
   /// Image lissée de la grille pour l'heure choisie.
-  Future<void> _updateImage(WeatherGrid g, int hour) async {
-    final img = await gridImage(g, hour);
+  Future<void> _updateImage() async {
+    final shown = _shownGrid;
+    if (shown == null) return;
+    final img = await gridImage(
+      shown.$1,
+      shown.$2,
+      missing: _radarShown ? radarMissingColor : null,
+    );
     // Ignore une image devenue obsolète (autre grille ou autre heure).
-    if (!mounted || !identical(_grid, g) || _gridHour != hour) return;
+    if (!mounted || _shownGrid != shown) return;
     setState(() => _gridImg = img);
   }
 
   void _setHour(int h) {
     if (h == _gridHour) return;
+    _radarLive = false;
     setState(() => _gridHour = h);
-    if (_grid != null) _updateImage(_grid!, h);
+    _updateImage();
   }
 
   void _setField(WeatherField? f) {
     setState(() {
       _wField = f;
       _grid = null;
+      _steps = const [];
+      _radarLive = true;
       _gridImg = null;
       _gridError = null;
       _gridHint = null;
@@ -631,6 +904,18 @@ class _MapScreenState extends State<MapScreen> {
     _savePrefs();
     if (f != null) _loadGrid();
     if (f == WeatherField.snowDepth) _loadSlf();
+    // Précipitations : une nouvelle image radar tous les quarts d'heure.
+    _radarTimer?.cancel();
+    if (f == WeatherField.precipitation) {
+      _radarTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+        final s = WidgetsBinding.instance.lifecycleState;
+        final front = s == null || s == AppLifecycleState.resumed;
+        final g = _grid;
+        if (front && !_gridLoading && !_scrubbing && g != null) {
+          _loadRadar(g, _times.elementAtOrNull(_gridHour));
+        }
+      });
+    }
   }
 
   // ------------------------------------------------------- Stations SLF
@@ -742,6 +1027,74 @@ class _MapScreenState extends State<MapScreen> {
     ),
   ];
 
+  // -------------------------------------------------------- Balises de vent
+
+  /// Charge les balises, puis les actualise toutes les 5 minutes tant que
+  /// Spot est à l'écran.
+  void _startBalises() {
+    _balisesTimer?.cancel();
+    _balisesTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == null || state == AppLifecycleState.resumed) _loadBalises();
+    });
+    _loadBalises();
+  }
+
+  Future<void> _loadBalises({bool force = false}) async {
+    if (!_balises) return;
+    final req = ++_balisesReq;
+    setState(() => _balisesLoading = true);
+    try {
+      final l = await _windLoader.load(_map.camera.visibleBounds, force: force);
+      if (!mounted || !_balises || req != _balisesReq) return;
+      setState(() {
+        _windStations = l;
+        _balisesMsg = null;
+      });
+    } catch (_) {
+      if (mounted && req == _balisesReq) {
+        setState(() => _balisesMsg = 'Balises injoignables pour le moment');
+      }
+    } finally {
+      if (mounted && req == _balisesReq) {
+        setState(() => _balisesLoading = false);
+      }
+    }
+  }
+
+  void _setBalises(bool v) {
+    setState(() {
+      _balises = v;
+      _balisesMsg = null;
+      if (!v) _windStations = const [];
+    });
+    _savePrefs();
+    if (v) {
+      _startBalises();
+    } else {
+      _balisesTimer?.cancel();
+    }
+  }
+
+  Widget _balisesRow() => _bandRow(
+    title: 'Balises de vent en direct',
+    source: 'winds.mobi, OpenWindMap',
+    busy: _balisesLoading,
+    onRefresh: () => _loadBalises(force: true),
+    onClose: () => _setBalises(false),
+    extra: Text(
+      _balisesMsg ??
+          (_windStations.isEmpty && _balisesLoading
+              ? 'Chargement des balises…'
+              : 'Moyenne | rafale en km/h · touchez une balise'),
+      style: const TextStyle(fontSize: 12),
+    ),
+    // La légende du vent est déjà là si la couche Vent est affichée.
+    child: _wField == WeatherField.wind
+        ? const SizedBox.shrink()
+        : const WeatherLegend(field: WeatherField.wind),
+  );
+
   // ---------------------------------------------------------------- Webcams
 
   Future<void> _loadWebcams() async {
@@ -787,72 +1140,111 @@ class _MapScreenState extends State<MapScreen> {
     if (v) _loadWebcams();
   }
 
-  void _showWebcam(Webcam w) {
-    final fmt = DateFormat('EEE d MMM · HH:mm', 'fr_FR');
-    showDialog<void>(
+  // ---------------------------------------------------------------- Refuges
+
+  Future<void> _loadHuts() async {
+    if (!_huts) return;
+    final b = _map.camera.visibleBounds;
+    // Déjà chargée : rien à redemander (et la carte reste utilisable sans
+    // réseau dans cette zone).
+    final water = _map.camera.zoom >= _waterZoom;
+    if ((_hutArea?.containsBounds(b) ?? false) && (_hutWater || !water)) {
+      return;
+    }
+    final req = ++_hutReq;
+    setState(() => _hutLoading = true);
+    try {
+      final r = await fetchHuts(
+        southWest: b.southWest,
+        northEast: b.northEast,
+        water: water,
+      );
+      if (!mounted || !_huts || req != _hutReq) return;
+      setState(() {
+        _hutList = r.huts;
+        _hutWater = water;
+        // Source en panne : on redemandera au prochain déplacement.
+        _hutArea = r.complete && r.missing == null ? b : null;
+        final notes = [
+          if (r.huts.isEmpty) 'Aucun refuge dans cette zone',
+          if (!r.complete) 'zoomez pour les voir tous',
+          if (r.missing != null) '${r.missing} ne répond pas',
+        ];
+        _hutMsg = notes.isEmpty ? null : notes.join(' · ');
+      });
+    } catch (_) {
+      if (mounted && req == _hutReq) {
+        setState(() => _hutMsg = 'Refuges indisponibles (réseau ?)');
+      }
+    } finally {
+      if (mounted && req == _hutReq) setState(() => _hutLoading = false);
+    }
+  }
+
+  void _setHuts(bool v) {
+    setState(() {
+      _huts = v;
+      _hutMsg = null;
+      _hutArea = null;
+      _hutLoading = false;
+      if (!v) _hutList = const [];
+    });
+    _savePrefs();
+    if (v) _loadHuts();
+  }
+
+  void _showHut(Hut h) {
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        insetPadding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (w.preview ?? w.thumbnail case final url?)
-              InteractiveViewer(
-                child: Image.network(
-                  url,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (_, child, p) => p == null
-                      ? child
-                      : const SizedBox(
-                          height: 200,
-                          child: Center(child: CircularProgressIndicator()),
-                        ),
-                  errorBuilder: (_, _, _) => const SizedBox(
-                    height: 120,
-                    child: Center(child: Text('Image indisponible')),
-                  ),
+      isScrollControlled: true,
+      builder: (ctx) => HutSheet(
+        hut: h,
+        onWeather: () {
+          Navigator.of(ctx).pop();
+          _showWeather(h.position, title: h.name);
+        },
+      ),
+    );
+  }
+
+  /// Refuges dans la partie affichée (la zone chargée peut être plus grande).
+  int get _visibleHuts {
+    final b = _map.camera.visibleBounds;
+    return _hutList
+        .where((h) => h.kind != HutKind.water && b.contains(h.position))
+        .length;
+  }
+
+  /// Pastilles réduites de loin, pour ne pas couvrir la carte.
+  Widget _hutLayer(double zoom) {
+    final size = zoom >= 11.5 ? 28.0 : (zoom >= 10 ? 20.0 : 12.0);
+    // Zone à toucher un peu plus grande que la petite pastille.
+    final box = math.max(size, 22.0);
+    return MarkerLayer(
+      markers: [
+        // Points d'eau dessous, et de près seulement.
+        for (final h in [
+          if (zoom >= _waterZoom)
+            ..._hutList.where((h) => h.kind == HutKind.water),
+          ..._hutList.where((h) => h.kind != HutKind.water),
+        ])
+          Marker(
+            point: h.position,
+            width: box,
+            height: box,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _showHut(h),
+              child: Center(
+                child: HutBadge(
+                  h.kind,
+                  size: h.kind == HutKind.water ? size * 0.75 : size,
+                  closed: h.closed != null,
                 ),
-              )
-            else
-              const SizedBox(
-                height: 120,
-                child: Center(child: Text('Image indisponible')),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          w.title,
-                          style: Theme.of(ctx).textTheme.titleMedium,
-                        ),
-                        Text(
-                          [
-                            if (w.updated != null)
-                              'Mise à jour ${fmt.format(w.updated!)}',
-                            'Webcams fournies par Windy.com',
-                          ].join(' · '),
-                          style: Theme.of(ctx).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
               ),
             ),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 
@@ -1152,111 +1544,13 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _showAvalanche(AvalancheRegion r, LatLng p) {
-    final d = _ava!.days[_avaDay];
-    final name = _ava!.names[r.id] ?? r.id;
-    final lvl = d.level(r.id);
-    final hi = d.level('${r.id}:high'), lo = d.level('${r.id}:low');
-    final am = d.level('${r.id}:am'), pm = d.level('${r.id}:pm');
-    String txt(int l) => l > 0 ? '$l – ${avalancheLevelNames[l]}' : '—';
-    final fmt = DateFormat('EEEE d MMMM', 'fr_FR');
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: avalancheColors[lvl] ?? Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      lvl > 0 ? '$lvl' : '?',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: lvl >= 4 ? Colors.white : Colors.black,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(name, style: Theme.of(ctx).textTheme.titleLarge),
-                        Text(
-                          'Risque ${lvl > 0 ? avalancheLevelNames[lvl] : 'non évalué'}'
-                          ' · ${fmt.format(d.date)}',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (hi > 0 && lo > 0 && hi != lo)
-                Text('En altitude : ${txt(hi)}   ·   Plus bas : ${txt(lo)}'),
-              if (am > 0 && pm > 0 && am != pm)
-                Text('Matin : ${txt(am)}   ·   Après-midi : ${txt(pm)}'),
-              const SizedBox(height: 8),
-              Text(
-                'Bulletin officiel : ${avalancheProvider(r.id)}, via EAWS. '
-                'Lisez le bulletin complet avant toute sortie.',
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: spotYellow,
-                      foregroundColor: Colors.black,
-                    ),
-                    onPressed: () => _openBulletin(r.id),
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('Lire le bulletin'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _showWeather(p);
-                    },
-                    icon: const Icon(Icons.wb_sunny_outlined),
-                    label: const Text('Météo à cet endroit'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+    showAvalancheSheet(
+      context,
+      data: _ava!,
+      region: r,
+      day: _avaDay,
+      onWeather: () => _showWeather(p),
     );
-  }
-
-  /// Ouvre le bulletin complet du massif sur le site du service officiel.
-  Future<void> _openBulletin(String regionId) async {
-    final ok = await launchUrl(
-      Uri.parse(avalancheBulletinUrl(regionId)),
-      mode: LaunchMode.externalApplication,
-    );
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Impossible d\'ouvrir le bulletin.')),
-      );
-    }
   }
 
   List<Widget> _avalancheLayers() {
@@ -1289,12 +1583,10 @@ class _MapScreenState extends State<MapScreen> {
   bool get _outingsAvailable => !kIsWeb || serverHas('outings');
 
   /// Couches proposées dans le volet, dans un ordre fixe.
-  List<String> get _fluxIds => !_outingsAvailable
-      ? [
-          for (final id in _fluxIdsAll)
-            if (id != 'outings') id,
-        ]
-      : _fluxIdsAll;
+  List<String> get _fluxIds => [
+    for (final id in _fluxIdsAll)
+      if (id != 'outings' || _outingsAvailable) id,
+  ];
 
   List<String> get _fluxIdsAll => _neige
       // Mode neige : pentes, sorties, webcams, avalanches d'abord ;
@@ -1303,6 +1595,7 @@ class _MapScreenState extends State<MapScreen> {
           'slopes',
           'outings',
           'webcams',
+          'huts',
           'avalanche',
           'wind',
           'cloudCover',
@@ -1314,6 +1607,7 @@ class _MapScreenState extends State<MapScreen> {
       : const [
           'temperature',
           'wind',
+          'balises',
           'pressure',
           'thunder',
           'cloudCover',
@@ -1323,12 +1617,13 @@ class _MapScreenState extends State<MapScreen> {
         ];
 
   /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond passe
-  /// alors en gris). Sorties, pentes et webcams gardent le fond choisi.
+  /// alors en gris). Sorties, pentes, webcams et refuges gardent le fond choisi.
   bool get _anyLayer => _wField != null || _avalanche;
 
   (String, IconData) _fluxInfo(String id) => switch (id) {
     'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
     'webcams' => ('Webcams', Icons.videocam_outlined),
+    'huts' => ('Refuges et cabanes', Icons.cabin),
     'outings' => ('Sorties ski de rando', Icons.downhill_skiing),
     'slopes' => ('Pentes > 30°', Icons.terrain),
     'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
@@ -1338,6 +1633,7 @@ class _MapScreenState extends State<MapScreen> {
     'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
     'temperature' => ('Température', Icons.thermostat),
     'wind' => ('Vent', Icons.air),
+    'balises' => ('Balises de vent en direct', Icons.sensors),
     'pressure' => ('Isobares', Icons.speed),
     'thunder' => ('Orages', Icons.thunderstorm_outlined),
     _ => (id, Icons.layers),
@@ -1346,6 +1642,8 @@ class _MapScreenState extends State<MapScreen> {
   bool _fluxOn(String id) => switch (id) {
     'avalanche' => _avalanche,
     'webcams' => _webcams,
+    'balises' => _balises,
+    'huts' => _huts,
     'outings' => _outings,
     'slopes' => _slopes,
     _ => _wField?.name == id,
@@ -1366,6 +1664,10 @@ class _MapScreenState extends State<MapScreen> {
           await showWindyKeyDialog(ctx);
         }
         _setWebcams(on);
+      case 'balises':
+        _setBalises(on);
+      case 'huts':
+        _setHuts(on);
       case 'outings':
         _setOutings(on);
       case 'slopes':
@@ -1448,15 +1750,20 @@ class _MapScreenState extends State<MapScreen> {
                                   },
                                 ),
                               ),
-                              // Petit logo Spot sobre : réglages des cartes.
-                              IconButton(
-                                tooltip: 'Réglages des cartes',
-                                onPressed: () async {
-                                  await _openMapSettings();
-                                  setDrawer(() {});
-                                },
-                                icon: const SpotLogo(size: 30, mono: true),
-                              ),
+                              // Version web : pas de cartes hors ligne, le
+                              // logo ouvre les réglages des cartes. Ailleurs
+                              // ils sont dans Paramètres > Cartes.
+                              if (kIsWeb)
+                                IconButton(
+                                  tooltip: 'Réglages des cartes',
+                                  onPressed: () async {
+                                    await _openMapSettings();
+                                    setDrawer(() {});
+                                  },
+                                  icon: const SpotLogo(size: 30, mono: true),
+                                )
+                              else
+                                _downloadButton(ctx),
                             ],
                           ),
                         ),
@@ -1535,6 +1842,71 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Télécharge la carte affichée ; un cercle montre la progression.
+  Widget _downloadButton(BuildContext ctx) => ListenableBuilder(
+    listenable: mapDownload,
+    builder: (_, _) => IconButton(
+      tooltip: 'Télécharger la carte affichée',
+      onPressed: () {
+        final cam = _map.camera;
+        showMapDownload(
+          ctx,
+          bounds: cam.visibleBounds,
+          zoom: cam.zoom,
+          base: _viewLayer,
+          overlays: [
+            for (final o in overlaysFor(_viewLayer.id))
+              if (_overlayIds.contains(o.id)) o,
+          ],
+          slopes: _slopes,
+        );
+      },
+      icon: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            Icons.download,
+            color: spotYellow,
+            size: mapDownload.running ? 18 : 28,
+          ),
+          if (mapDownload.running)
+            SizedBox(
+              width: 30,
+              height: 30,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: spotYellow,
+                value: mapDownload.total == 0
+                    ? null
+                    : mapDownload.done / mapDownload.total,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  /// Annonce la fin du téléchargement de la carte.
+  bool _wasDownloading = false;
+  void _onMapDownload() {
+    final d = mapDownload;
+    final ended = _wasDownloading && !d.running;
+    _wasDownloading = d.running;
+    if (!ended || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          d.cancelled
+              ? 'Téléchargement de la carte arrêté.'
+              : d.failed > 0
+              ? 'Carte téléchargée, mais ${d.failed} images manquent : '
+                    'relancez le téléchargement pour les reprendre.'
+              : 'Carte téléchargée : cette zone s\'affiche sans réseau.',
         ),
       ),
     );
@@ -1832,7 +2204,7 @@ class _MapScreenState extends State<MapScreen> {
 
   Widget _settingsPage(BuildContext ctx, StateSetter setPage) {
     final size = MediaQuery.sizeOf(ctx);
-    final spot = spotLayout(size);
+    final spot = handLayout(size);
     final title = Theme.of(ctx).textTheme.titleSmall
         ?.copyWith(color: spotYellow, letterSpacing: 1.5);
     Widget section(String t) => Padding(
@@ -1840,7 +2212,22 @@ class _MapScreenState extends State<MapScreen> {
       child: Text(t.toUpperCase(), style: title),
     );
     // Parties repliées : seul le titre s'affiche, un appui les ouvre.
-    List<Widget> fold(String t, List<Widget> kids) {
+    // Point rouge de Spot REC, à côté des titres « Ma sortie ».
+    Widget recTitle(String t) => Row(
+      children: [
+        Flexible(child: Text(t.toUpperCase(), style: title)),
+        const SizedBox(width: 6),
+        Container(
+          width: 9,
+          height: 9,
+          decoration: const BoxDecoration(
+            color: recRed,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ],
+    );
+    List<Widget> fold(String t, List<Widget> kids, {bool rec = false}) {
       final open = _openSettingsParts.contains(t);
       return [
         InkWell(
@@ -1852,7 +2239,11 @@ class _MapScreenState extends State<MapScreen> {
             padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
             child: Row(
               children: [
-                Expanded(child: Text(t.toUpperCase(), style: title)),
+                Expanded(
+                  child: rec
+                      ? recTitle(t)
+                      : Text(t.toUpperCase(), style: title),
+                ),
                 Icon(
                   open ? Icons.expand_less : Icons.expand_more,
                   color: spotYellow,
@@ -1921,7 +2312,7 @@ class _MapScreenState extends State<MapScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
                       child: Row(
                         children: [
-                          Expanded(child: Text('MES SORTIES', style: title)),
+                          Expanded(child: recTitle('Mes sorties')),
                           const Icon(Icons.chevron_right, color: spotYellow),
                         ],
                       ),
@@ -1962,6 +2353,37 @@ class _MapScreenState extends State<MapScreen> {
                       'Ne pas publier les participants (par défaut)',
                       const Icon(Icons.visibility_off_outlined),
                     ),
+                    if (TrackBackup.available) ...[
+                      _settingSwitch(
+                        setPage,
+                        SortieSettings.backup,
+                        'Sauvegarde des traces',
+                        'Copie automatique dans Téléchargements/Spot',
+                        const Icon(Icons.save_alt),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.restore),
+                        title: const Text('Restaurer mes traces'),
+                        subtitle: const Text(
+                          'Après une réinstallation : choisir le dossier '
+                          'Téléchargements/Spot',
+                        ),
+                        onTap: () async {
+                          final n = await TrackBackup.restore();
+                          if (!mounted || n == null) return;
+                          setState(() {});
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                n == 0
+                                    ? 'Aucune nouvelle trace dans ce dossier.'
+                                    : '$n trace(s) remise(s) dans Mes sorties.',
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
                       child: Text(
@@ -1972,7 +2394,7 @@ class _MapScreenState extends State<MapScreen> {
                         style: TextStyle(color: Colors.white70, height: 1.35),
                       ),
                     ),
-                  ]),
+                  ], rec: true),
                 ...fold('Cartes', [
                   ListTile(
                     leading: const SpotLogo(size: 26, mono: true),
@@ -2063,30 +2485,31 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
-                ...fold('Tuto', [
-                  ListTile(
-                    leading: const Icon(Icons.play_circle_outline),
-                    title: const Text('Revoir le tuto'),
-                    subtitle: const Text('Toucher l\'écran l\'arrête'),
-                    onTap: () => showTutorial(ctx),
-                  ),
-                  ValueListenableBuilder<int>(
-                    valueListenable: tutorialAutoPlays,
-                    builder: (_, n, _) => SwitchListTile(
-                      secondary: const Icon(Icons.school_outlined),
-                      title: const Text('Tuto au démarrage'),
-                      subtitle: Text(
-                        tutorialAutoEnabled
-                            ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
-                                  'il se désactive'
-                            : 'Désactivé · le réactiver pour '
-                                  '$tutorialMaxAutoPlays démarrages',
-                      ),
-                      value: tutorialAutoEnabled,
-                      onChanged: setTutorialAuto,
+                if (tutorialAvailable)
+                  ...fold('Tuto', [
+                    ListTile(
+                      leading: const Icon(Icons.play_circle_outline),
+                      title: const Text('Revoir le tuto'),
+                      subtitle: const Text('Toucher l\'écran l\'arrête'),
+                      onTap: () => showTutorial(ctx),
                     ),
-                  ),
-                ]),
+                    ValueListenableBuilder<int>(
+                      valueListenable: tutorialAutoPlays,
+                      builder: (_, n, _) => SwitchListTile(
+                        secondary: const Icon(Icons.school_outlined),
+                        title: const Text('Tuto au démarrage'),
+                        subtitle: Text(
+                          tutorialAutoEnabled
+                              ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
+                                    'il se désactive'
+                              : 'Désactivé · le réactiver pour '
+                                    '$tutorialMaxAutoPlays démarrages',
+                        ),
+                        value: tutorialAutoEnabled,
+                        onChanged: setTutorialAuto,
+                      ),
+                    ),
+                  ]),
                 ...fold('Sources', [
                   const Padding(
                     padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -2205,22 +2628,112 @@ class _MapScreenState extends State<MapScreen> {
               ],
             ),
           ),
-          SpotDot(layout: spot, onTap: () => Navigator.pop(ctx)),
+          _handBand(ctx, size),
         ],
       ),
     );
   }
 
+  /// Bas des paramètres : bandeau noir, un soleil de chaque côté. Toucher
+  /// un côté le choisit et ramène à la carte.
+  Widget _handBand(BuildContext ctx, Size size) {
+    final right = spotLayout(size);
+    Widget label(String text, bool left) {
+      final on = leftHanded.value == left;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _chooseHand(ctx, left),
+            child: Align(
+              alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: on ? spotYellow : Colors.white60,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final dot = right.dot;
+    // Place prise par le soleil de chaque côté, marge comprise.
+    final side = size.width - dot.left + 12;
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: dot.top - 12,
+            bottom: 0,
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black,
+                border: Border(top: BorderSide(color: Colors.white24)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: side,
+            right: side,
+            top: dot.top,
+            height: dot.height,
+            child: Row(
+              children: [label('Gaucher', true), label('Droitier', false)],
+            ),
+          ),
+          SpotDot(
+            layout: right.mirrored(size.width),
+            tooltip: 'Gaucher',
+            onTap: () => _chooseHand(ctx, true),
+          ),
+          SpotDot(
+            layout: right,
+            tooltip: 'Droitier',
+            onTap: () => _chooseHand(ctx, false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _chooseHand(BuildContext ctx, bool left) {
+    setLeftHanded(left);
+    Navigator.pop(ctx);
+  }
+
   Future<void> _toggleRecording() async {
     if (_recorder.recording) {
+      final started = _recorder.startedAt ?? DateTime.now();
       final f = await _recorder.stop();
+      // La trace est rangée tout de suite dans « Mes sorties », comme une
+      // sortie, pour ne jamais rester invisible sur le téléphone.
+      if (f != null && !kIsWeb) {
+        await SortieStore.instance.save(
+          newSortie(trackFile: f.name, date: started)
+            ..keep = true
+            ..reminderOff = true
+            ..nom =
+                'Trace du ${DateFormat('d MMMM y', 'fr_FR').format(started)}',
+        );
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             f == null
                 ? 'Aucun point enregistré.'
-                : 'Trace enregistrée : ${f.name}',
+                : kIsWeb
+                ? 'Trace enregistrée : ${f.name}'
+                : 'Trace gardée dans Mes sorties.',
           ),
         ),
       );
@@ -2254,9 +2767,8 @@ class _MapScreenState extends State<MapScreen> {
       await _openSortieForm(s);
       return;
     }
-    _meteoPrevue = '';
     _wantForecast = true;
-    await _recorder.start();
+    await _recorder.start(sortie: true);
     if (!_recorder.recording) return;
     setState(() => _follow = true);
     if (share) await _startLiveShare();
@@ -2323,33 +2835,45 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  /// Fermer Spot pendant un enregistrement coupe la trace et le partage :
-  /// toujours demander confirmation.
+  /// Retour Android pendant un enregistrement : toujours demander avant de
+  /// fermer. Fermer laisse l'enregistrement continuer en arrière-plan.
   Future<void> _confirmQuit() async {
-    final quit = await showDialog<bool>(
+    final sortie = _recorder.sortie;
+    final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => recThemed(
         AlertDialog(
           title: const RecTitle('Fermer Spot ?', size: 20),
           content: Text(
-            'Un enregistrement est en cours. Fermer Spot peut couper la '
-            'trace${_live != null ? ' et le partage de ta position' : ''}, '
-            'et tes proches ne sauraient plus où tu es.',
+            '${sortie ? 'Ta sortie' : 'Ta trace'} est en cours '
+            'd\'enregistrement${_live != null ? ' et ta position est partagée' : ''}. '
+            'Si tu fermes Spot, l\'enregistrement continue en arrière-plan '
+            '(notification « Enregistrement de la trace »).',
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Fermer quand même'),
+              onPressed: () => Navigator.pop(ctx, 'fin'),
+              child: Text(sortie ? 'Terminer la sortie' : 'Arrêter la trace'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'fermer'),
+              child: const Text('Fermer'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Continuer la sortie'),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Rester'),
             ),
           ],
         ),
       ),
     );
-    if (quit == true) await SystemNavigator.pop();
+    if (!mounted) return;
+    if (choice == 'fin') {
+      sortie ? await _endSortie() : await _toggleRecording();
+    } else if (choice == 'fermer') {
+      await _recorder.flush();
+      await SystemNavigator.pop();
+    }
   }
 
   /// Pendant la sortie : pause, fin, partage de position.
@@ -2416,6 +2940,7 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _endSortie() async {
     final started = _recorder.startedAt ?? DateTime.now();
     final pts = List.of(_recorder.points);
+    final meteo = _recorder.meteoPrevue;
     final f = await _recorder.stop();
     final live = _live;
     _live = null;
@@ -2442,7 +2967,7 @@ class _MapScreenState extends State<MapScreen> {
     final s = newSortie(trackFile: f.name, date: started)
       ..keep = c.keep
       ..publish = c.publish
-      ..meteoPrevue = _meteoPrevue;
+      ..meteoPrevue = meteo;
     await SortieStore.instance.save(s);
     if (c.fillNow) {
       await _openSortieForm(s);
@@ -2508,6 +3033,12 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _onShownSorties() {
+    if (_shownRestored) {
+      final ids = shownSorties.value.keys.toList();
+      SharedPreferences.getInstance().then(
+        (p) => p.setStringList(_kShown, ids),
+      );
+    }
     if (mounted) setState(() {});
   }
 
@@ -2590,8 +3121,9 @@ class _MapScreenState extends State<MapScreen> {
 
   static const _searchBarHeight = 44.0;
 
-  /// Marge entre le bord gauche de l'écran et le curseur du temps.
-  static const _sliderEdgeGap = 24.0;
+  /// Barre du temps : largeur des flèches, marge du curseur à chaque bout.
+  static const _barArrowWidth = 38.0;
+  static const _barInset = 18.0;
 
   /// Hauteur de la ligne des crédits, tout en bas du bandeau.
   static const _attributionHeight = 14.0;
@@ -2619,6 +3151,7 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
       if (_wField != null) _gridRow(),
+      if (_balises) _balisesRow(),
       if (_avalanche) _avalancheRow(),
       if (_slopes)
         _bandRow(
@@ -2661,6 +3194,27 @@ class _MapScreenState extends State<MapScreen> {
             style: const TextStyle(fontSize: 12),
           ),
         ),
+      if (_huts)
+        _bandRow(
+          title: 'Refuges et cabanes',
+          source: 'refuges.info · camptocamp.org',
+          busy: _hutLoading,
+          onClose: () => _setHuts(false),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _hutList.isEmpty
+                    ? _hutMsg ?? 'Chargement des refuges…'
+                    : '$_visibleHuts refuges · '
+                          '${_hutMsg ?? 'touchez-en un pour sa fiche'}',
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              HutLegend(water: _safeZoom() >= _waterZoom),
+            ],
+          ),
+        ),
     ];
     final bottomPad = 2 + MediaQuery.paddingOf(context).bottom;
     // Espace entre la barre de recherche et les crédits, pour que la barre
@@ -2701,12 +3255,14 @@ class _MapScreenState extends State<MapScreen> {
                 : size.height - spot.dot.top + 12,
           ),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              10,
-              4,
-              size.width - spot.dot.left + 10,
-              bottomPad,
-            ),
+            padding: leftHanded.value
+                ? EdgeInsets.fromLTRB(spot.dot.right + 10, 4, 10, bottomPad)
+                : EdgeInsets.fromLTRB(
+                    10,
+                    4,
+                    size.width - spot.dot.left + 10,
+                    bottomPad,
+                  ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.end,
@@ -2906,6 +3462,100 @@ class _MapScreenState extends State<MapScreen> {
     onPressed: onTap,
   );
 
+  /// Flèche du temps dans un cercle, grisée au bout de la période.
+  static Widget _circled(IconData icon, bool enabled) {
+    final color = enabled ? spotYellow : Colors.white24;
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 1.5),
+      ),
+      child: Icon(icon, size: 26, color: color),
+    );
+  }
+
+  /// Barre du temps : une flèche de chaque côté avance ou recule d'un cran.
+  /// La flèche gauche écarte aussi le curseur du bord de l'écran, d'où part
+  /// le geste « retour » d'Android.
+  Widget _timeBar(List<DateTime> times, bool daily, DateFormat fmt) {
+    final n = times.length;
+    final radar = _steps.where((s) => s.radar).length;
+    Widget arrow(IconData icon, String tip, int step) {
+      final h = _gridHour + step;
+      return IconButton(
+        tooltip: tip,
+        constraints: const BoxConstraints.tightFor(
+          width: _barArrowWidth,
+          height: 44,
+        ),
+        padding: EdgeInsets.zero,
+        onPressed: h < 0 || h >= n
+            ? null
+            : () {
+                _setHour(h);
+                _keepBanner();
+              },
+        icon: _circled(icon, h >= 0 && h < n),
+      );
+    }
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            arrow(Icons.chevron_left, 'Reculer d\'un cran', -1),
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                // Bouton du curseur agrandi (×1,7) pour le doigt.
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 6,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 17,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 26,
+                    ),
+                    showValueIndicator: ShowValueIndicator.onDrag,
+                  ),
+                  // Sans « divisions » : les crans du radar et de la
+                  // prévision n'ont pas la même largeur.
+                  child: Slider(
+                    value: timePosition(_gridHour.clamp(0, n - 1), n, radar),
+                    label: fmt.format(times[_gridHour.clamp(0, n - 1)]),
+                    semanticFormatterCallback: (_) =>
+                        fmt.format(times[_gridHour.clamp(0, n - 1)]),
+                    padding: const EdgeInsets.symmetric(horizontal: _barInset),
+                    onChanged: (v) => _setHour(timeIndexAt(v, n, radar)),
+                    onChangeStart: (_) {
+                      _scrubHide?.cancel();
+                      setState(() => _scrubbing = true);
+                    },
+                    onChangeEnd: (_) => _keepBanner(),
+                  ),
+                ),
+              ),
+            ),
+            arrow(Icons.chevron_right, 'Avancer d\'un cran', 1),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _barArrowWidth),
+          child: TimeTicks(
+            times: times,
+            daily: daily,
+            inset: _barInset,
+            current: _gridHour,
+            radarCount: radar,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _gridRow() {
     final g = _grid;
     final f = _wField!;
@@ -2916,6 +3566,7 @@ class _MapScreenState extends State<MapScreen> {
         snowSources.firstWhere((s) => s.$1 == snowSource).$2,
       WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
       // Isobares et orages : le modèle automatique a pu prendre le relais.
+      _ when _radarShown => radarModel.name,
       _ => g?.model.name ?? selectedModel.value.name,
     };
     final modelChoices = [for (final m in enabledModels) (m.id, m.name)];
@@ -2952,9 +3603,14 @@ class _MapScreenState extends State<MapScreen> {
         },
       ),
     };
-    final when = g != null && g.times.isNotEmpty
-        ? ' · ${fmt.format(g.times[_gridHour])}'
-        : '';
+    final times = _times;
+    final when = times.isNotEmpty ? ' · ${fmt.format(times[_gridHour])}' : '';
+    if (_satelliteOn) {
+      return ListenableBuilder(
+        listenable: satelliteStatus,
+        builder: (_, _) => _satelliteRow(model, sources, onSource),
+      );
+    }
     return _bandRow(
       title: '${_fluxInfo(f.name).$1}$when',
       source: model,
@@ -2978,80 +3634,97 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ],
             ),
-          if (f == WeatherField.snowDepth && slfAvailable)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: FilterChip(
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                label: Text(
-                  _slfOn && _slf.isNotEmpty
-                      ? 'Stations SLF mesurées (${_slf.length})'
-                      : 'Stations SLF mesurées',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                selected: _slfOn,
-                onSelected: (v) {
-                  setState(() => _slfOn = v);
-                  _savePrefs();
-                  if (v) _loadSlf();
-                },
-              ),
-            ),
+          if (f == WeatherField.snowDepth && slfAvailable) _slfChip(),
           if (_gridError != null)
             Text(
               _gridError!,
               style: TextStyle(color: Colors.red.shade300, fontSize: 12),
             ),
-          // Écarté du bord gauche : le geste « retour » d'Android part du
-          // bord de l'écran et se confondait avec le curseur.
-          if (g != null && g.times.length > 1)
-            Padding(
-              padding: const EdgeInsets.only(left: _sliderEdgeGap),
-              child: SizedBox(
-                height: 44,
-                // Bouton du curseur agrandi (×1,7) pour le doigt.
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 6,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 17,
-                    ),
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 26,
-                    ),
-                  ),
-                  child: Slider(
-                    value: _gridHour.toDouble(),
-                    min: 0,
-                    max: (g.times.length - 1).toDouble(),
-                    divisions: g.times.length - 1,
-                    label: fmt.format(g.times[_gridHour]),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    onChanged: (v) => _setHour(v.round()),
-                    onChangeStart: (_) {
-                      _scrubHide?.cancel();
-                      setState(() => _scrubbing = true);
-                    },
-                    onChangeEnd: (_) {
-                      _keepBanner();
-                    },
-                  ),
-                ),
-              ),
+          if (times.length > 1) _timeBar(times, daily, fmt),
+          if (_radarShown && _grid!.times.isEmpty)
+            const Text(
+              'Radar seul : sans prévision, pluie et neige ne sont pas '
+              'distinguées.',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
             ),
-          if (g != null && g.times.length > 1)
-            Padding(
-              padding: const EdgeInsets.only(left: _sliderEdgeGap),
-              child: TimeTicks(
-                times: g.times,
-                daily: daily,
-                current: _gridHour,
-              ),
+          if (_radarShown && radarPartial(_shownGrid!.$1))
+            const Text(
+              'Zone grise : hors de portée du radar (l\'Italie ne le partage '
+              'pas). La prévision, elle, couvre toute la carte.',
+              style: TextStyle(fontSize: 11, color: Colors.white70),
             ),
         ],
       ),
       child: WeatherLegend(field: f),
+    );
+  }
+
+  Widget _slfChip() => Padding(
+    padding: const EdgeInsets.only(top: 2),
+    child: FilterChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      label: Text(
+        _slfOn && _slf.isNotEmpty
+            ? 'Stations SLF mesurées (${_slf.length})'
+            : 'Stations SLF mesurées',
+        style: const TextStyle(fontSize: 12),
+      ),
+      selected: _slfOn,
+      onSelected: (v) {
+        setState(() => _slfOn = v);
+        _savePrefs();
+        if (v) _loadSlf();
+      },
+    ),
+  );
+
+  /// Bandeau de l'enneigement satellite : dates des images à la place du
+  /// curseur du temps.
+  Widget _satelliteRow(
+    String source,
+    List<(String, String)> sources,
+    ValueChanged<String> onSource,
+  ) {
+    final zoom = _safeZoom();
+    final tooFar = zoom.round() < satelliteMinZoom;
+    final dates = tooFar
+        ? null
+        : satelliteStatus.datesIn(_map.camera.visibleBounds, zoom);
+    final fmt = DateFormat('d MMM', 'fr_FR');
+    final text = tooFar
+        ? 'Zoomez pour afficher l\'enneigement.'
+        : dates == null
+        ? (satelliteStatus.loading
+              ? 'Lecture des images satellite…'
+              : 'Pas d\'image sans nuage ces 30 derniers jours.')
+        : dates.$1 == dates.$2
+        ? 'Image du ${fmt.format(dates.$2)}'
+        : 'Images du ${fmt.format(dates.$1)} au ${fmt.format(dates.$2)}, '
+              'selon les nuages';
+    return _bandRow(
+      title: 'Enneigement',
+      source: source,
+      sources: sources,
+      sourceValue: snowSource,
+      onSource: onSource,
+      busy: satelliteStatus.loading,
+      onRefresh: () => setState(refreshSatelliteSnow),
+      opacityId: WeatherField.snowDepth.name,
+      onClose: () => _setField(null),
+      extra: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text, style: const TextStyle(fontSize: 12)),
+          if (satelliteStatus.failed)
+            Text(
+              'Images satellite injoignables, réessayez plus tard.',
+              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
+            ),
+          if (slfAvailable) _slfChip(),
+        ],
+      ),
+      child: const SatelliteSnowLegend(),
     );
   }
 
@@ -3120,9 +3793,16 @@ class _MapScreenState extends State<MapScreen> {
     if (_slopes && !base.contains('IGN')) parts.add('© IGN');
     if (_slopes) parts.add(tinitalyAttribution);
     if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
-    if (_wField != null) parts.add('Météo : Open-Meteo.com');
+    if (_satelliteOn) {
+      parts.add(satelliteSnowAttribution);
+    } else if (_wField != null) {
+      parts.add('Météo : Open-Meteo.com');
+    }
+    if (_balises) parts.add(windStationsAttribution);
+    if (_steps.isNotEmpty) parts.add(radarAttribution);
     if (_avalanche) parts.add('Avalanches : EAWS');
     if (_webcams) parts.add('Webcams : Windy.com');
+    if (_huts) parts.add(hutsAttribution);
     if (_outings) parts.add(outingsAttribution);
     return parts.join(' · ');
   }
@@ -3138,7 +3818,8 @@ class _MapScreenState extends State<MapScreen> {
     final size = wide && _panelOpen
         ? Size(screen.width - _panelWidth, screen.height)
         : screen;
-    final spot = spotLayout(size);
+    final spot = handLayout(size);
+    final left = leftHanded.value;
     return PopScope(
       // Pendant un enregistrement, le retour Android demande avant de fermer.
       canPop: !_recorder.recording,
@@ -3147,7 +3828,8 @@ class _MapScreenState extends State<MapScreen> {
       },
       child: Scaffold(
         key: _scaffoldKey,
-        endDrawer: wide ? null : _drawer(context),
+        drawer: wide || !left ? null : _drawer(context),
+        endDrawer: wide || left ? null : _drawer(context),
         body: _withPanel(
           context,
           wide,
@@ -3193,6 +3875,7 @@ class _MapScreenState extends State<MapScreen> {
                     if (_overlayIds.contains(o.id))
                       TileLayer(
                         key: ValueKey(o.id),
+                        tileProvider: OfflineTileProvider(o.id),
                         urlTemplate: o.urlTemplate,
                         maxNativeZoom: o.maxNativeZoom,
                         userAgentPackageName: _ua,
@@ -3206,10 +3889,32 @@ class _MapScreenState extends State<MapScreen> {
                         child: ColoredBox(color: Color(0x80101820)),
                       ),
                     ),
-                  if (_grid != null)
+                  if (_satelliteOn)
+                    Opacity(
+                      opacity: _op(WeatherField.snowDepth.name),
+                      child: TileLayer(
+                        key: ValueKey('satellite_$satelliteGeneration'),
+                        tileProvider: _satelliteSnow,
+                        urlTemplate: 'copernicus://{z}/{x}/{y}',
+                        minZoom: satelliteMinZoom - 0.5,
+                        minNativeZoom: satelliteMinZoom,
+                        maxNativeZoom: satelliteMaxNativeZoom,
+                        // Une carte gardée remplacée par une plus récente ne
+                        // disparaît pas entre les deux.
+                        tileDisplay: const TileDisplay.fadeIn(
+                          reloadStartOpacity: 1,
+                        ),
+                        // Tuiles lourdes : seulement la zone à l'écran, et
+                        // une fois la carte arrêtée.
+                        panBuffer: 0,
+                        tileUpdateTransformer: _afterMove,
+                        userAgentPackageName: _ua,
+                      ),
+                    ),
+                  if (_shownGrid case final shown?)
                     ...weatherMapLayers(
-                      _grid!,
-                      _gridHour,
+                      shown.$1,
+                      shown.$2,
                       // En maille fine, les valeurs ne s'écrivent qu'en zoomant.
                       image: _gridImg,
                       // Couches lissées : valeurs écrites seulement pour la
@@ -3269,8 +3974,14 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   if (_wField == WeatherField.snowDepth && _slfOn)
                     ..._slfLayers(),
+                  if (_balises && _windStations.isNotEmpty)
+                    WindStationsLayer(
+                      stations: _windStations,
+                      onTap: (s) => showWindStation(context, s),
+                    ),
                   if (_allShown case final all when all.isNotEmpty)
                     ..._shownTrackLayers(all),
+                  if (_huts) _hutLayer(zoom),
                   if (_outings) ..._outingLayers(),
                   if (_spotOutings) ..._spotOutingLayers(),
                   if (_webcams)
@@ -3282,7 +3993,7 @@ class _MapScreenState extends State<MapScreen> {
                             width: 34,
                             height: 34,
                             child: GestureDetector(
-                              onTap: () => _showWebcam(w),
+                              onTap: () => showWebcamDialog(context, w),
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -3458,15 +4169,26 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
               // Date et heure des données pendant qu'on fait glisser le temps.
-              if (_scrubbing && _grid != null && _grid!.times.isNotEmpty)
+              if (_scrubbing && _grid != null && _times.isNotEmpty)
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
                   child: SafeArea(
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Center(child: _timeBanner(_grid!)),
+                      padding: const EdgeInsets.only(top: 2),
+                      // La marge autour du cadre absorbe les appuis à côté
+                      // des flèches : ils choisissaient un lieu sur la carte.
+                      child: Center(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {},
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: _timeBanner(_grid!),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -3483,6 +4205,8 @@ class _MapScreenState extends State<MapScreen> {
                 pulses: 3,
                 onTap: () => wide
                     ? setState(() => _panelOpen = !_panelOpen)
+                    : left
+                    ? _scaffoldKey.currentState?.openDrawer()
                     : _scaffoldKey.currentState?.openEndDrawer(),
                 onLongPress: _openSettings,
               ),
@@ -3575,13 +4299,15 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  /// Grand écran : carte à gauche, panneau du volet à droite (s'il est ouvert).
+  /// Grand écran : carte et panneau du volet (s'il est ouvert), à droite ou,
+  /// pour un gaucher, à gauche.
   Widget _withPanel(BuildContext context, bool wide, Widget map) {
     if (!wide) return map;
     return Row(
       children: [
+        if (_panelOpen && leftHanded.value) _drawer(context, persistent: true),
         Expanded(child: map),
-        if (_panelOpen) _drawer(context, persistent: true),
+        if (_panelOpen && !leftHanded.value) _drawer(context, persistent: true),
       ],
     );
   }
@@ -3590,26 +4316,26 @@ class _MapScreenState extends State<MapScreen> {
   Widget _timeBanner(WeatherGrid g) {
     final f = g.field;
     final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
-    final t = g.times[_gridHour.clamp(0, g.times.length - 1)];
+    final times = _times;
+    final t = times[_gridHour.clamp(0, times.length - 1)];
     final text = DateFormat(
       daily ? 'EEEE d MMMM' : 'EEEE d MMMM · HH:mm',
       'fr_FR',
     ).format(t);
     Widget arrow(IconData icon, int step) {
       final h = _gridHour + step;
-      final ok = h >= 0 && h < g.times.length;
+      final ok = h >= 0 && h < times.length;
       return IconButton(
-        visualDensity: VisualDensity.compact,
-        iconSize: 30,
-        color: spotYellow,
-        disabledColor: Colors.white24,
+        // Zone à toucher de 48 (40 avant, +20 %), plus large que le cercle.
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        padding: EdgeInsets.zero,
         onPressed: ok
             ? () {
                 _setHour(h);
                 _keepBanner();
               }
             : null,
-        icon: Icon(icon),
+        icon: _circled(icon, ok),
       );
     }
 
@@ -3625,13 +4351,27 @@ class _MapScreenState extends State<MapScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             arrow(Icons.chevron_left, -1),
-            Text(
-              text[0].toUpperCase() + text.substring(1),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text[0].toUpperCase() + text.substring(1),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (_steps.isNotEmpty)
+                  Text(
+                    _radarShown ? 'Radar (mesuré)' : 'Prévision',
+                    style: TextStyle(
+                      color: _radarShown ? radarColor : Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
             ),
             arrow(Icons.chevron_right, 1),
           ],

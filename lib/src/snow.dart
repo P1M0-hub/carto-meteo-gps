@@ -145,15 +145,34 @@ const _avalancheRegionFiles = [
 bool _inAlpineZone(String id) =>
     _avalancheRegionFiles.any((c) => id == c || id.startsWith('$c-'));
 
-/// Site du service qui publie le bulletin complet d'un massif.
+/// Fichier EAWS (contours et bulletins) qui contient le massif, sinon null.
+String? avalancheRegionFile(String regionId) {
+  for (final c in _avalancheRegionFiles) {
+    if (regionId == c || regionId.startsWith('$c-')) return c;
+  }
+  return null;
+}
+
+/// Vrai pour les massifs publiés ensemble sur avalanche.report : Tyrol,
+/// Haut-Adige, Trentin et, depuis l'hiver 2025-2026, Carinthie.
+bool avalancheEuregio(String regionId) => const {
+  'AT-02',
+  'AT-07',
+  'IT-32-BZ',
+  'IT-32-TN',
+}.contains(avalancheRegionFile(regionId));
+
+/// Page du service officiel, ouverte sur le massif quand le site le permet
+/// (Suisse et avalanche.report). Pour la France, voir aussi avalanchePdfUrl.
 String avalancheBulletinUrl(String regionId) {
   bool p(String c) => regionId == c || regionId.startsWith('$c-');
   if (p('FR')) return 'https://meteofrance.com/meteo-montagne';
-  if (p('CH')) return 'https://whiterisk.ch/fr/conditions';
-  if (p('AT-07') || p('IT-32-BZ') || p('IT-32-TN')) {
-    return 'https://avalanche.report/bulletin/latest';
+  if (p('CH')) {
+    return 'https://whiterisk.ch/fr/conditions/bulletin?regionId=$regionId';
   }
-  if (p('AT-02')) return 'https://lawinenwarndienst.ktn.gv.at';
+  if (avalancheEuregio(regionId)) {
+    return 'https://avalanche.report/bulletin/latest?region=$regionId';
+  }
   if (p('AT-03')) return 'https://www.lawinenwarndienst-niederoesterreich.at';
   if (p('AT-04')) return 'https://oberoesterreich.avalanche-warnings.eu';
   if (p('AT-05')) return 'https://lawine.salzburg.at';
@@ -172,7 +191,7 @@ String avalancheProvider(String regionId) {
   bool p(String c) => regionId == c || regionId.startsWith('$c-');
   if (p('FR')) return 'Météo-France (BRA)';
   if (p('CH')) return 'SLF (whiterisk)';
-  if (p('AT-07') || p('IT-32-BZ') || p('IT-32-TN')) {
+  if (avalancheEuregio(regionId)) {
     return 'Euregio (avalanche.report)';
   }
   if (p('AT')) return 'service autrichien du Land';
@@ -305,10 +324,18 @@ class Webcam {
     this.preview,
     this.thumbnail,
     this.updated,
-  });
+    String? pageUrl,
+    this.providerUrl,
+  }) : pageUrl = pageUrl ?? 'https://www.windy.com/webcams/$id';
   final String id;
   final String title;
   final LatLng position;
+
+  /// Page de la webcam sur Windy.
+  final String pageUrl;
+
+  /// Site de l'exploitant de la webcam, quand Windy le connaît.
+  final String? providerUrl;
   final String? preview;
   final String? thumbnail;
   final DateTime? updated;
@@ -322,6 +349,13 @@ class WindyKeyMissing implements Exception {
 
 String? _str(dynamic v) => v is String && v.isNotEmpty ? v : null;
 
+/// Lien web (http ou https) ; toute autre adresse est ignorée.
+String? _webUrl(dynamic v) {
+  final u = Uri.tryParse(_str(v)?.trim() ?? '');
+  if (u == null || u.host.isEmpty) return null;
+  return u.isScheme('https') || u.isScheme('http') ? '$u' : null;
+}
+
 Webcam? parseWebcam(Map j) {
   final loc = j['location'] as Map?;
   if (loc == null) return null;
@@ -329,6 +363,7 @@ Webcam? parseWebcam(Map j) {
   if (lat.isNaN || lon.isNaN) return null;
   final cur = (j['images'] as Map?)?['current'] as Map?;
   final day = (j['images'] as Map?)?['daylight'] as Map?;
+  final urls = j['urls'] as Map?;
   final upd = j['lastUpdatedOn'];
   return Webcam(
     id: '${j['webcamId'] ?? j['id']}',
@@ -337,6 +372,8 @@ Webcam? parseWebcam(Map j) {
     preview: _str(cur?['preview']) ?? _str(day?['preview']),
     thumbnail: _str(cur?['thumbnail']) ?? _str(day?['thumbnail']),
     updated: upd is String ? DateTime.tryParse(upd)?.toLocal() : null,
+    pageUrl: _webUrl(urls?['detail']),
+    providerUrl: _webUrl(urls?['provider']),
   );
 }
 
@@ -358,7 +395,7 @@ Future<List<Webcam>> fetchWebcams({
       : Uri.https('api.windy.com', '/webcams/api/v3/webcams', {
           'bbox': bbox,
           'limit': '50',
-          'include': 'images,location',
+          'include': 'images,location,urls',
           'lang': 'fr',
         });
   final j = await _getJson(
@@ -394,7 +431,12 @@ const snowSources = <(String, String, String)>[
   ('icon_d2', 'ICON-D2', 'DWD · 2 km · environ 2 jours'),
   ('geosphere_seamless', 'GeoSphere', 'GeoSphere Austria · 1 km puis ECMWF'),
   ('ecmwf_ifs', 'ECMWF IFS', 'Centre européen · 9 km'),
+  (satelliteSnowSource, 'Copernicus', 'Neige vue par satellite · 20 m'),
 ];
+
+/// Source « satellite » : neige observée ou non (satellite_snow.dart), et non
+/// une hauteur de neige calculée par un modèle.
+const satelliteSnowSource = 'copernicus';
 
 String _snowSource = 'auto';
 String get snowSource => _snowSource;

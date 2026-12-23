@@ -127,6 +127,21 @@ class OfflineZone {
   final List<String> sources;
   final DateTime date;
 
+  bool sameArea(OfflineZone o) =>
+      o.bounds == bounds &&
+      o.minZoom == minZoom &&
+      o.maxZoom == maxZoom &&
+      listEquals(o.sources, sources);
+
+  OfflineZone incomplete() => OfflineZone(
+    name: '$name (incomplète)',
+    bounds: bounds,
+    minZoom: minZoom,
+    maxZoom: maxZoom,
+    sources: sources,
+    date: date,
+  );
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'n': bounds.north,
@@ -202,6 +217,18 @@ Future<void> deleteZone(OfflineZone zone) async {
   await _saveZones(zones);
 }
 
+/// Écart minimum entre deux demandes, tous téléchargements confondus : reste
+/// sous les 600 demandes par minute de swisstopo (wmts.geo.admin.ch).
+const tileInterval = Duration(milliseconds: 110);
+DateTime _nextSlot = DateTime.fromMillisecondsSinceEpoch(0);
+
+Future<void> _waitSlot() {
+  final now = DateTime.now();
+  final slot = _nextSlot.isAfter(now) ? _nextSlot : now;
+  _nextSlot = slot.add(tileInterval);
+  return Future.delayed(slot.difference(now));
+}
+
 /// Téléchargement en cours (4 tuiles à la fois, pour ménager les serveurs).
 class TileDownloader extends ChangeNotifier {
   int done = 0;
@@ -209,6 +236,7 @@ class TileDownloader extends ChangeNotifier {
   int failed = 0;
   bool running = false;
   bool _cancel = false;
+  bool get cancelled => _cancel;
   String? error;
 
   void cancel() => _cancel = true;
@@ -246,6 +274,8 @@ class TileDownloader extends ChangeNotifier {
               .replaceAll('{x}', '$x')
               .replaceAll('{y}', '$y');
           try {
+            await _waitSlot();
+            if (_cancel) return;
             final res = await client
                 .get(Uri.parse(url), headers: {'User-Agent': offlineUserAgent})
                 .timeout(const Duration(seconds: 30));
@@ -269,9 +299,12 @@ class TileDownloader extends ChangeNotifier {
     } finally {
       client.close();
     }
-    if (!_cancel) {
+    // Arrêté en route : la zone est gardée, marquée incomplète, pour que ses
+    // tuiles restent supprimables. Relancée, elle remplace l'ancienne.
+    if (done > 0) {
       final zones = await loadZones();
-      zones.add(zone);
+      zones.removeWhere(zone.sameArea);
+      zones.add(_cancel ? zone.incomplete() : zone);
       await _saveZones(zones);
     }
     running = false;
@@ -287,8 +320,31 @@ String formatBytes(num b) {
   return '${(b / 1024 / 1024 / 1024).toStringAsFixed(2)} Go';
 }
 
-/// Taille moyenne observée d'une tuile (Ko), pour l'estimation.
-const _avgTileKb = 25;
+/// Taille moyenne d'une tuile (Ko), mesurée en montagne aux zooms 14 et 16.
+int _tileKb(String id) => switch (id) {
+  'ign_plan' => 60,
+  'ign_ortho' => 18,
+  'slopes_ign' => 40,
+  'slopes_ch' => 5,
+  _ when id.startsWith('ch_') => 10,
+  _ => 28,
+};
+
+/// Taille estimée du téléchargement, en octets.
+int estimateBytes(
+  LatLngBounds b,
+  int minZoom,
+  int maxZoom,
+  List<OfflineSource> sources,
+) => sources.fold(
+  0,
+  (n, s) =>
+      n +
+      countTiles(b, minZoom, math.min(maxZoom, s.maxZoom)) *
+          _tileKb(s.id) *
+          1024,
+);
+
 const maxTilesPerDownload = 30000;
 
 /// Écran « Télécharger les cartes » pour la zone visible de la carte.
@@ -431,7 +487,7 @@ class _DownloadScreenState extends State<DownloadScreen> {
           ),
           Text(
             '$count tuiles · environ '
-            '${formatBytes(count * _avgTileKb * 1024)}',
+            '${formatBytes(estimateBytes(b, _minZoom, _maxZoom, _sources))}',
             style: TextStyle(
               fontWeight: FontWeight.bold,
               color: tooMany ? Colors.red : null,

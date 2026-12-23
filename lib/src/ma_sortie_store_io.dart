@@ -15,6 +15,14 @@ Future<String?> readSortiesFile() async {
   return await f.exists() ? f.readAsString() : null;
 }
 
+/// Copie de côté de « Mes sorties » quand le fichier est illisible.
+Future<void> backupSortiesFile() async {
+  final f = File('${(await _dir()).path}/mes_sorties.json');
+  if (!await f.exists()) return;
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  await f.copy('${f.path}.illisible-$stamp');
+}
+
 Future<void> writeSortiesFile(String json) async {
   final f = File('${(await _dir()).path}/mes_sorties.json');
   final tmp = File('${f.path}.tmp');
