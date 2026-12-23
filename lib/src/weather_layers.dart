@@ -736,6 +736,9 @@ class GridImageLayer extends StatelessWidget {
 /// Repère du radar sur l'échelle du temps et dans la date affichée.
 const radarColor = Color(0xFF4DD0E1);
 
+/// Repère du radar prolongé (estimation).
+const radarEstimateColor = Color(0xFFFFB74D);
+
 /// Voile gris des zones hors de portée des radars.
 const radarMissingColor = Color(0x66808890);
 
@@ -744,23 +747,35 @@ const radarMissingColor = Color(0x66808890);
 /// Part de la barre du temps réservée au radar (demande de François).
 const radarShare = 0.25;
 
+/// Part de la barre réservée au radar prolongé (1 h 30), quand il est là.
+const estimateShare = 0.15;
+
 /// Place du cran [i] sur la barre du temps, de 0 à 1. Les [radar] premiers
-/// crans (mesures) occupent [radarShare] de la barre, la prévision le reste.
-double timePosition(int i, int count, int radar) {
+/// crans (mesures) occupent [radarShare] de la barre, les [estimate] suivants
+/// [estimateShare], la prévision le reste.
+double timePosition(int i, int count, int radar, [int estimate = 0]) {
   if (count < 2) return 0;
   if (radar < 2 || radar >= count) return i / (count - 1);
   final last = radar - 1;
-  return i <= last
-      ? radarShare * i / last
-      : radarShare + (1 - radarShare) * (i - last) / (count - radar);
+  if (i <= last) return radarShare * i / last;
+  // Rien après le radar prolongé : il prend toute la place restante.
+  final forecast = count - radar - estimate;
+  final share = estimate == 0
+      ? 0.0
+      : forecast == 0
+      ? 1 - radarShare
+      : estimateShare;
+  if (i <= last + estimate) return radarShare + share * (i - last) / estimate;
+  final start = radarShare + share;
+  return start + (1 - start) * (i - last - estimate) / forecast;
 }
 
 /// Cran le plus proche de la position [x] (de 0 à 1).
-int timeIndexAt(double x, int count, int radar) {
+int timeIndexAt(double x, int count, int radar, [int estimate = 0]) {
   var best = 0;
   for (var i = 1; i < count; i++) {
-    if ((timePosition(i, count, radar) - x).abs() <
-        (timePosition(best, count, radar) - x).abs()) {
+    if ((timePosition(i, count, radar, estimate) - x).abs() <
+        (timePosition(best, count, radar, estimate) - x).abs()) {
       best = i;
     }
   }
@@ -776,7 +791,11 @@ class TimeTicks extends StatelessWidget {
     this.current,
     this.color,
     this.radarCount = 0,
+    this.estimateCount = 0,
   });
+
+  /// Nombre de crans du radar prolongé, juste après ceux du radar.
+  final int estimateCount;
 
   /// Nombre de crans du radar au début : ils sont soulignés.
   final int radarCount;
@@ -800,6 +819,7 @@ class TimeTicks extends StatelessWidget {
         current,
         color ?? DefaultTextStyle.of(context).style.color ?? Colors.black87,
         radarCount,
+        estimateCount,
       ),
     ),
   );
@@ -813,8 +833,9 @@ class _TicksPainter extends CustomPainter {
     this.current,
     this.color,
     this.radarCount,
+    this.estimateCount,
   );
-  final int radarCount;
+  final int radarCount, estimateCount;
   final List<DateTime> times;
   final bool daily;
   final double inset;
@@ -826,7 +847,8 @@ class _TicksPainter extends CustomPainter {
     final n = times.length;
     if (n < 2) return;
     final w = size.width - 2 * inset;
-    double xOf(int i) => inset + w * timePosition(i, n, radarCount);
+    double xOf(int i) =>
+        inset + w * timePosition(i, n, radarCount, estimateCount);
     final thin = Paint()
       ..color = color.withValues(alpha: 0.45)
       ..strokeWidth = 1;
@@ -859,14 +881,19 @@ class _TicksPainter extends CustomPainter {
       return;
     }
     if (radarCount > 1) {
-      canvas.drawLine(
-        Offset(xOf(0), 1.5),
-        Offset(xOf(radarCount - 1), 1.5),
+      void line(int from, int to, Color c) => canvas.drawLine(
+        Offset(xOf(from), 1.5),
+        Offset(xOf(to), 1.5),
         Paint()
-          ..color = radarColor
+          ..color = c
           ..strokeWidth = 3
           ..strokeCap = StrokeCap.round,
       );
+      final last = radarCount - 1;
+      if (estimateCount > 0) {
+        line(last, last + estimateCount, radarEstimateColor);
+      }
+      line(0, last, radarColor);
     }
     var dayStart = 0;
     for (var i = 0; i < n; i++) {
@@ -892,6 +919,7 @@ class _TicksPainter extends CustomPainter {
       old.times != times ||
       old.current != current ||
       old.radarCount != radarCount ||
+      old.estimateCount != estimateCount ||
       old.color != color;
 }
 

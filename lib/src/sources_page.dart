@@ -26,6 +26,14 @@ class SourcesPage extends StatelessWidget {
       '2 km',
     ],
     [
+      'Précipitations de l\'heure qui vient',
+      'Radar prolongé : le mouvement des 3 dernières images OPERA est '
+          'poursuivi pendant 1 h 30. C\'est une estimation, qui ne voit pas '
+          'les averses qui naissent ou s\'éteignent',
+      'calcul de Spot',
+      '2 km',
+    ],
+    [
       'Météogramme',
       'Pimotatique (par défaut) : pour chaque heure et chaque variable, le '
           'modèle le plus précis du pays qui la donne ; ou le modèle choisi',
@@ -115,6 +123,7 @@ class SourcesPage extends StatelessWidget {
     ['Pentes', 'fixe', '—'],
     ['Température, nébulosité, précipitations, vent', '1 h', '3 jours'],
     ['Radar de précipitations', '15 min', '3 dernières heures'],
+    ['Radar prolongé', '15 min', '1 h 30 après la dernière image'],
     ['Isobares, orages', '1 h', '3 jours'],
     ['Ensoleillement', '24 h (% de la journée)', '7 jours'],
     [
