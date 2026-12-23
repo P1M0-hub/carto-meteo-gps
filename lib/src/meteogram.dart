@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'radar_point.dart';
 import 'weather.dart';
+import 'weather_layers.dart' as layers show radarColor, radarEstimateColor;
 
 /// Météogramme sur toute l'échéance (5 jours) en 4 bandeaux :
 /// température, soleil, nuages par altitude avec la pluie, la neige et
@@ -200,8 +201,8 @@ class MeteogramPainter extends CustomPainter {
   static const showerColor = Color(0xFF6EC3F7);
 
   /// Repères des heures venues du radar : mesurées, puis prolongées.
-  static const radarColor = Color(0xFF29B6F6);
-  static const estimateColor = Color(0xFFFF9800);
+  static const radarColor = layers.radarColor;
+  static const estimateColor = layers.radarEstimateColor;
 
   /// Nuages façon meteoblue : 4 gris, du moins au plus couvert, pour
   /// 10–30 %, 30–50 %, 50–70 % et 70–100 %.
@@ -953,7 +954,8 @@ class MeteogramPainter extends CustomPainter {
   /// orange sur les heures où il est prolongé, avec leur nom.
   void _paintRadarStrip(Canvas c) {
     var i = 0;
-    var cursor = 0.0; // fin du dernier nom écrit : les noms ne se chevauchent pas
+    var cursor =
+        0.0; // fin du dernier nom écrit : les noms ne se chevauchent pas
     while (i < h.length) {
       final r = _radar(i);
       if (r == null) {

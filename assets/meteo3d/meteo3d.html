@@ -28,7 +28,7 @@ section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glas
 #date{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);box-shadow:0 2px 10px #0008;display:flex;align-items:center;background:rgba(0,0,0,.85);border:1.5px solid #FFD400;border-radius:10px;padding:0 2px;white-space:nowrap}
 #date button{background:none;color:#FFD400;font-size:26px;line-height:1;width:48px;min-height:41px;padding:0}
 #when{font-size:20px;font-weight:700;color:#fff;padding:0 4px}
-#rtag{display:none;margin-left:6px;font-size:12px;font-weight:700;color:#0a2540;background:#8fd3ff;border-radius:6px;padding:1px 6px;vertical-align:middle}#rtag.on{display:inline}#rtag.est{background:#ffb74d}
+#rtag{display:none;margin-left:6px;font-size:12px;font-weight:700;color:#0a2540;background:#4dd0e1;border-radius:6px;padding:1px 6px;vertical-align:middle}#rtag.on{display:inline}#rtag.est{background:#ffb74d}
 #srcrow{margin:2px 0 4px}#src{width:100%;font-size:15px;min-height:34px;background:#ffffff1f;color:#fff}#src option{color:#0a2540}#srcrow:has(#src:empty){display:none}
 #radius{min-height:34px;flex:none}
 #banner{position:absolute;left:12px;right:68px;top:64px;z-index:5;background:rgba(10,37,64,.94);border:1.5px solid #ffb3c6;border-radius:12px;padding:8px 12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px #0008}
@@ -793,7 +793,7 @@ function gram() {
   const top = 44, bot = Hh - 20, ts = c.temperature_2m, lo = Math.min(...ts) - 1, hi = Math.max(...ts) + 1, Y = t => bot - (t-lo)/(hi-lo)*(bot-top);
   for (let i = 0; i < n; i++) { const p = c.precipitation[i] ?? 0, col = step(PAL.rain, p); if (!col) continue; x.fillStyle = css(col); const hh = Math.min(1, p/6)*(bot-top); x.fillRect(X(i)-bw/2, bot-hh, bw, hh); }
   // radar : bande sous les nuages, bleu clair = mesuré, orange = estimé
-  for (const [i, k] of radarHours) { x.fillStyle = k === 'est' ? '#ffb74d' : '#8fd3ff'; x.fillRect(X(i)-bw/2, 39, bw, 4); }
+  for (const [i, k] of radarHours) { x.fillStyle = k === 'est' ? '#ffb74d' : '#4dd0e1'; x.fillRect(X(i)-bw/2, 39, bw, 4); }
   if (lo < 0 && hi > 0) { x.strokeStyle = '#8fd3ff88'; x.setLineDash([3,3]); x.beginPath(); x.moveTo(0,Y(0)); x.lineTo(W,Y(0)); x.stroke(); x.setLineDash([]); }
   x.lineWidth = 2; x.strokeStyle = '#ff6b6b'; x.beginPath(); ts.forEach((t,i) => i ? x.lineTo(X(i),Y(t)) : x.moveTo(X(i),Y(t))); x.stroke();
   // vent, flèches toutes les 3 h
