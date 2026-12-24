@@ -9,11 +9,15 @@ import 'spot_brand.dart';
 const spotDownloadUrl =
     'https://github.com/P1M0-hub/spot-versions/releases/latest/download/spot.apk';
 
-/// Site de Spot (serveur maxofficine).
+/// Site de Spot (serveur maxofficine) : la version web complète, pour iPhone
+/// et ordinateur (webcams et sorties ski de rando comprises).
 const spotSiteUrl = 'https://spot.maxofficine.fr';
 
-/// Version web (iPhone, Windows, Mac…), publiée sur GitHub Pages.
-const spotWebUrl = 'https://p1m0-hub.github.io/spot-versions/';
+/// Texte envoyé par « Partager Spot ».
+const spotShareText =
+    'Spot : cartes, météo, neige et vent en montagne.\n'
+    'Sur iPhone ou ordinateur, à ouvrir dans le navigateur : $spotSiteUrl\n'
+    'Télécharger l\'appli Android : $spotDownloadUrl';
 
 /// Ouvre le partage Android (mail, copie, WhatsApp…) avec le lien de Spot.
 Future<void> shareSpot(BuildContext context) async {
@@ -21,11 +25,7 @@ Future<void> shareSpot(BuildContext context) async {
   await SharePlus.instance.share(
     ShareParams(
       subject: 'Spot',
-      text:
-          'Spot : cartes, météo, neige et vent en montagne.\n'
-          'Site : $spotSiteUrl\n'
-          'Télécharger l\'appli Android : $spotDownloadUrl\n'
-          'Ou l\'ouvrir dans le navigateur (iPhone, ordinateur) : $spotWebUrl',
+      text: spotShareText,
       sharePositionOrigin: box == null
           ? null
           : box.localToGlobal(Offset.zero) & box.size,

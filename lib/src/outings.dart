@@ -33,7 +33,7 @@ const outingsUserAgent = 'Spot/2 (appli Android carto-meteo-gps)';
 const skitourKey = kIsWeb ? '' : String.fromEnvironment('SKITOUR_KEY');
 
 /// Accès partagé à l'API Skitour (le cache vit le temps de l'appli).
-final skitourApi = SkitourApi(skitourKey);
+final skitourApi = SkitourApi(skitourKey, relay: Uri.parse(spotCloudApi));
 
 /// Nombre de jours de sorties affichés (aujourd'hui compris).
 const outingsDays = 7;

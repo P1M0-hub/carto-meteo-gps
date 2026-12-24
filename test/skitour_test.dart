@@ -109,6 +109,39 @@ void main() {
     expect(calls, 1);
   });
 
+  test('serveur de Spot d\'abord, Skitour en secours', () async {
+    final relay = Uri.parse('https://spot.test/api/index.php');
+    var relayUp = true;
+    final hosts = <String>[];
+    final client = MockClient((req) async {
+      hosts.add(req.url.host);
+      if (req.url.host == 'spot.test') {
+        expect(req.url.queryParameters, {
+          'r': 'skitour',
+          'path': '/sorties',
+          'j': '7',
+          'c': '1',
+          'l': '1000',
+        });
+        // La clé ne part jamais vers notre serveur.
+        expect(req.headers.containsKey('cle'), isFalse);
+        if (!relayUp) return http.Response('{"ERROR":"panne"}', 503);
+      } else {
+        expect(req.headers['cle'], 'k');
+      }
+      return http.Response.bytes(utf8.encode(jsonEncode([_feedItem()])), 200);
+    });
+    final a = SkitourApi('k', relay: relay, client: client);
+    expect(await a.recent(), hasLength(1));
+    expect(hosts, ['spot.test']);
+
+    hosts.clear();
+    relayUp = false;
+    final b = SkitourApi('k', relay: relay, client: client);
+    expect(await b.recent(), hasLength(1));
+    expect(hosts, ['spot.test', 'skitour.fr']);
+  });
+
   test('flux vide et erreur de clé', () async {
     final empty = SkitourApi(
       'k',

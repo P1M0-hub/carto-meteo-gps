@@ -11,6 +11,10 @@ import 'spot_server.dart';
 /// 1000 requêtes par 24 h et 60 par minute : le flux des derniers jours est
 /// donc chargé en une seule requête et gardé en mémoire 30 minutes.
 ///
+/// Ces 1000 requêtes valent pour tous les utilisateurs réunis : l'appli
+/// demande donc d'abord au serveur de Spot, dont la réponse sert à tous
+/// pendant 30 minutes, et n'appelle Skitour elle-même qu'en secours.
+///
 /// Licence : les sorties (textes, photos) sont sous CC BY-NC-ND 4.0. Chaque
 /// écran qui en montre doit citer l'auteur et renvoyer vers la sortie sur
 /// skitour.fr. Les photos ne sont pas reprises (autorisation de l'auteur
@@ -253,11 +257,18 @@ SkitourOuting? parseSkitourOuting(Map j) {
 // ------------------------------------------------------------------- Réseau
 
 class SkitourApi {
-  SkitourApi(this.key, {http.Client? client, DateTime Function()? now})
-    : _client = client ?? http.Client(),
-      _now = now ?? DateTime.now;
+  SkitourApi(
+    this.key, {
+    this.relay,
+    http.Client? client,
+    DateTime Function()? now,
+  }) : _client = client ?? http.Client(),
+       _now = now ?? DateTime.now;
 
   final String key;
+
+  /// Serveur de Spot essayé avant Skitour (null : appel direct).
+  final Uri? relay;
   final http.Client _client;
   final DateTime Function() _now;
 
@@ -272,15 +283,32 @@ class SkitourApi {
   final _details = <String, SkitourOuting>{};
 
   Future<dynamic> _get(String path, [Map<String, String>? q]) async {
-    final viaServer = key.isEmpty;
-    final res = await _client
-        .get(
-          viaServer
-              ? serverUri('skitour', {'path': path, ...?q})
-              : Uri.parse('$_base/api$path').replace(queryParameters: q),
-          headers: viaServer ? null : {'cle': key},
-        )
-        .timeout(const Duration(seconds: 25));
+    if (key.isEmpty) {
+      return _load(serverUri('skitour', {'path': path, ...?q}));
+    }
+    final r = relay;
+    if (r != null) {
+      try {
+        return await _load(
+          r.replace(queryParameters: {'r': 'skitour', 'path': path, ...?q}),
+          timeout: const Duration(seconds: 12),
+        );
+      } catch (_) {
+        // Serveur de Spot en panne ou trop lent : Skitour directement.
+      }
+    }
+    return _load(
+      Uri.parse('$_base/api$path').replace(queryParameters: q),
+      headers: {'cle': key},
+    );
+  }
+
+  Future<dynamic> _load(
+    Uri uri, {
+    Map<String, String>? headers,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final res = await _client.get(uri, headers: headers).timeout(timeout);
     if (res.statusCode != 200) {
       throw Exception('Skitour a répondu ${res.statusCode}');
     }

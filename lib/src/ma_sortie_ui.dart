@@ -420,6 +420,30 @@ Future<void> shareLiveLink(String link) => SharePlus.instance.share(
   ),
 );
 
+/// Ouvre le partage avec le lien web d'une sortie publiée : les amis voient
+/// la carte, la trace et les photos sans installer Spot.
+Future<void> shareSortieLink(String id, String nom) => SharePlus.instance.share(
+  ShareParams(
+    text: 'Sortie « $nom » sur Spot (en ligne 7 jours) : ${sortieLink(id)}',
+    subject: nom,
+  ),
+);
+
+/// Message après une publication, avec « Envoyer le lien » si elle a réussi.
+SnackBar publishedSnackBar(Sortie s, String msg) {
+  final id = s.isOnline ? s.publishedId : null;
+  return SnackBar(
+    content: Text(msg),
+    persist: false,
+    action: id == null
+        ? null
+        : SnackBarAction(
+            label: 'Envoyer le lien',
+            onPressed: () => shareSortieLink(id, s.title),
+          ),
+  );
+}
+
 // --------------------------------------------------- Affichage de la trace
 
 /// Sorties de « Mes sorties » affichées sur la carte (par identifiant).
@@ -952,10 +976,9 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     }
     if (!mounted) return;
     setState(() => _busy = false);
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context, true);
-    if (msg != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    }
+    if (msg != null) messenger.showSnackBar(publishedSnackBar(s, msg));
   }
 
   @override
@@ -1363,7 +1386,8 @@ class PublishNotice extends StatelessWidget {
     'sauf celui des participants si vous le remplissez. La sortie, sa trace '
     'et ses photos sont effacées du serveur au bout de 7 jours ; Spot ne '
     'garde aucune donnée au-delà. Les photos partent réduites, sans leur '
-    'position GPS. Textes et photos publiés sous licence CC BY-SA 4.0.',
+    'position GPS. Toute personne qui reçoit le lien de la sortie peut la '
+    'voir. Textes et photos publiés sous licence CC BY-SA 4.0.',
     style: TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.35),
   );
 }
@@ -1706,12 +1730,13 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
 
   Future<void> _menu(Sortie s, String action) async {
     switch (action) {
+      case 'partager':
+        await shareSortieLink(s.publishedId!, s.title);
       case 'publier':
         s.publish = true;
         final msg = await publishWithFeedback(context, s);
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(msg)));
+          ScaffoldMessenger.of(context).showSnackBar(publishedSnackBar(s, msg));
         }
       case 'retirer':
         try {
@@ -1872,6 +1897,11 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                                         child: Text(
                                           'Publier sur Spot (7 jours)',
                                         ),
+                                      ),
+                                    if (s.isOnline)
+                                      const PopupMenuItem(
+                                        value: 'partager',
+                                        child: Text('Envoyer le lien'),
                                       ),
                                     if (s.isOnline)
                                       const PopupMenuItem(
@@ -2170,6 +2200,11 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
                   onPressed: () =>
                       widget.onShowTrack([for (final p in _track) p.position]),
                 ),
+              TextButton.icon(
+                icon: const Icon(Icons.share, size: 18),
+                label: const Text('Envoyer le lien'),
+                onPressed: () => shareSortieLink(s.id, s.nom),
+              ),
               TextButton.icon(
                 icon: const Icon(Icons.flag_outlined, size: 18),
                 label: const Text('Signaler'),
