@@ -31,7 +31,16 @@ bool get meteo3dAvailable =>
 /// du mode choisi dans Spot (Pimotatique, Automatique, Données brutes).
 List<Map<String, Object>> meteo3dSources() => [
   for (final m in enabledModels)
-    {'id': m.id, 'name': m.name, 'models': m.requestModels},
+    {
+      'id': m.id,
+      'name': m.name,
+      'models': m.requestModels,
+      // Noms lisibles des modèles, pour la situation des sources.
+      'names': [
+        for (final id in m.requestModels)
+          weatherModels.where((w) => w.id == id).firstOrNull?.name ?? id,
+      ],
+    },
 ];
 
 /// Adresse de la page 3D dans Spot web, relative au site de l'appli.
