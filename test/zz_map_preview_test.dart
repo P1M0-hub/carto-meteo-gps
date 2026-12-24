@@ -24,7 +24,6 @@ void main() {
     const m = '/opt/flutter/bin/cache/artifacts/material_fonts';
     await _font('Roboto', ['$m/Roboto-Regular.ttf', '$m/Roboto-Bold.ttf']);
     await _font('MaterialIcons', ['$m/MaterialIcons-Regular.otf']);
-    await _font('SpotDisplay', ['assets/fonts/InterDisplay-Black.otf']);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/path_provider'),

@@ -4,7 +4,7 @@ Application Flutter (Android, Windows, macOS, Linux). L'accueil affiche seulemen
 - **appui court** : volet à droite (à gauche si « Gaucher » est choisi en bas des Paramètres) avec les flux du mode (Neige ou Vent), classés selon l'usage, et les boutons Paramètres, Position et Trace ;
 - **appui long** : page des paramètres (mode, fond de carte, téléchargement des cartes hors ligne, randonnée, opacité des pentes, modèle météo, traces, clé webcams).
 
-Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le modèle utilisé. Police : Inter Display Black (licence OFL, `assets/fonts`).
+Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le modèle utilisé. Le logo « Spot » est dessiné dans `lib/src/spot_brand.dart`.
 
 **Cartes hors ligne** : l'icône de téléchargement à côté du menu « Fond de carte » télécharge la carte affichée, au niveau de détail choisi (10 000 tuiles au plus). Réglages complets et zones déjà téléchargées : Paramètres > Cartes > Réglages des cartes (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
 

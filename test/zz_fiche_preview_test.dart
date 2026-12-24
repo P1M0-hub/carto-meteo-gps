@@ -28,7 +28,6 @@ void main() {
     const m = '/opt/flutter/bin/cache/artifacts/material_fonts';
     await _font('Roboto', ['$m/Roboto-Regular.ttf', '$m/Roboto-Bold.ttf']);
     await _font('MaterialIcons', ['$m/MaterialIcons-Regular.otf']);
-    await _font('SpotDisplay', ['assets/fonts/InterDisplay-Black.otf']);
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day, now.hour);
     final hours = [

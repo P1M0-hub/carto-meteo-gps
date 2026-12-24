@@ -75,10 +75,6 @@ flutter:
   uses-material-design: true
 
   fonts:
-    - family: SpotDisplay
-      fonts:
-        - asset: assets/fonts/InterDisplay-Black.otf
-          weight: 900
     - family: SpotInk
       fonts:
         - asset: assets/fonts/Caveat.ttf
