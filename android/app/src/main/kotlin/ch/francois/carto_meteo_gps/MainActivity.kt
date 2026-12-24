@@ -12,6 +12,7 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.WindowManager
 import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -109,11 +110,19 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spot/background")
             .setMethodCallHandler { call, result ->
-                if (call.method == "keepAlive") {
-                    keepAlive = call.arguments as? Boolean ?: false
-                    result.success(null)
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    "keepAlive" -> {
+                        keepAlive = call.arguments as? Boolean ?: false
+                        result.success(null)
+                    }
+                    // Écran allumé pendant les vidéos du tuto.
+                    "keepScreenOn" -> {
+                        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        if (call.arguments == true) window.addFlags(flag)
+                        else window.clearFlags(flag)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
                 }
             }
         // Autorisation « Installer des applis inconnues » pour Spot, utilisée

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/crash_watch.dart';
 import 'src/favorites.dart';
+import 'src/home_animations.dart';
 import 'src/home_screen.dart';
 import 'src/offline.dart';
 import 'src/om_cache.dart';
@@ -22,6 +23,7 @@ Future<void> main() async {
   loadOmCache(); // mémoire tampon Open-Meteo, lue en arrière-plan
   await loadSettings();
   await loadTutorialSettings();
+  await loadHomeAnimationSettings();
   await initOffline();
   await detectServer();
   runApp(const CartoApp());

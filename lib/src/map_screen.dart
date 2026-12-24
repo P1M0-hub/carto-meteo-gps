@@ -22,6 +22,7 @@ import 'spot_cloud.dart';
 
 import 'geocoding.dart';
 import 'gpx.dart';
+import 'home_animations.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
@@ -47,7 +48,7 @@ import 'sources_page.dart';
 import 'spot_brand.dart';
 import 'spot_server.dart';
 import 'tracking.dart';
-import 'tutorial.dart';
+import 'tuto_page.dart';
 import 'updates.dart';
 import 'usage_ping.dart';
 import 'weather.dart';
@@ -2530,31 +2531,6 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
-                if (tutorialAvailable)
-                  ...fold('Tuto', [
-                    ListTile(
-                      leading: const Icon(Icons.play_circle_outline),
-                      title: const Text('Revoir le tuto'),
-                      subtitle: const Text('Toucher l\'écran l\'arrête'),
-                      onTap: () => showTutorial(ctx),
-                    ),
-                    ValueListenableBuilder<int>(
-                      valueListenable: tutorialAutoPlays,
-                      builder: (_, n, _) => SwitchListTile(
-                        secondary: const Icon(Icons.school_outlined),
-                        title: const Text('Tuto au démarrage'),
-                        subtitle: Text(
-                          tutorialAutoEnabled
-                              ? 'Encore ${tutorialMaxAutoPlays - n} fois, puis '
-                                    'il se désactive'
-                              : 'Désactivé · le réactiver pour '
-                                    '$tutorialMaxAutoPlays démarrages',
-                        ),
-                        value: tutorialAutoEnabled,
-                        onChanged: setTutorialAuto,
-                      ),
-                    ),
-                  ]),
                 ...fold('Sources', [
                   const Padding(
                     padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -2607,6 +2583,37 @@ class _MapScreenState extends State<MapScreen> {
                               : 'Version installée : …',
                         ),
                         onTap: () => checkForUpdateManually(ctx),
+                      ),
+                    ),
+                  ]),
+                if (homeAnimationsSupported)
+                  ...fold('Tuto', [
+                    ListTile(
+                      leading: const Icon(Icons.play_circle_outline),
+                      title: const Text('Voir le tuto'),
+                      subtitle: const Text(
+                        'Toutes les vidéos à la suite, ou une seule',
+                      ),
+                      onTap: () => Navigator.of(ctx).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => Theme(
+                            data: _darkTheme(),
+                            child: const TutoPage(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: homeAnimationsEnabled,
+                      builder: (_, on, _) => SwitchListTile(
+                        secondary: const Icon(Icons.movie_outlined),
+                        title: const Text('Tuto à l\'ouverture'),
+                        subtitle: const Text(
+                          'Une vidéo au hasard à chaque lancement. Toucher '
+                          'l\'écran ouvre la carte.',
+                        ),
+                        value: on,
+                        onChanged: setHomeAnimationsEnabled,
                       ),
                     ),
                   ]),
