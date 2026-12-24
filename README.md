@@ -40,7 +40,7 @@ Depuis la 2.19, Spot envoie au plus un signal par jour au serveur (https://spot.
 
 ## Version web (iPhone, Windows, Mac)
 
-Spot s'ouvre aussi dans un navigateur, sans rien installer : https://p1m0-hub.github.io/spot-versions/
+Spot s'ouvre aussi dans un navigateur, sans rien installer : https://spot.maxofficine.fr (version complète). Copie de secours, sans webcams ni sorties ski de rando : https://p1m0-hub.github.io/spot-versions/
 Elle est mise à jour en même temps que l'APK, par le workflow « Publier une version ».
 
 Ce qui change par rapport à l'appli Android :

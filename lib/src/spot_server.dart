@@ -15,6 +15,13 @@ import 'package:http/http.dart' as http;
 /// sinon « api/index.php » à côté du site. Sur GitHub Pages il n'y a pas de
 /// PHP : la détection échoue et la version web reste comme avant.
 
+/// Serveur de Spot en ligne, appelé aussi par l'appli Android
+/// (--dart-define=SPOT_STATS=… pour un autre).
+const spotCloudApi = String.fromEnvironment(
+  'SPOT_STATS',
+  defaultValue: 'https://spot.maxofficine.fr/api/index.php',
+);
+
 const _configured = String.fromEnvironment('SPOT_API');
 
 Uri? _base;

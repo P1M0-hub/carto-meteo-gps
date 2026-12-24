@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:carto_meteo_gps/src/gpx.dart';
 import 'package:carto_meteo_gps/src/ma_sortie.dart';
 import 'package:carto_meteo_gps/src/ma_sortie_net.dart';
+import 'package:carto_meteo_gps/src/share_spot.dart';
 import 'package:carto_meteo_gps/src/spot_cloud.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -34,6 +35,15 @@ List<TrackPoint> _track() {
 }
 
 void main() {
+  test('liens envoyés : page de la sortie, site complet pour iPhone', () {
+    expect(
+      sortieLink('0123456789ab'),
+      'https://spot.maxofficine.fr/sortie?id=0123456789ab',
+    );
+    expect(spotShareText, contains('$spotSiteUrl\n'));
+    expect(spotShareText, isNot(contains('github.io')));
+  });
+
   test('pré-remplissage à partir de la trace', () {
     final f = trackFacts(_track())!;
     expect(f.highest.latitude, closeTo(45.05, 1e-6));

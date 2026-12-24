@@ -18,16 +18,14 @@ import 'usage_ping.dart' show newUsageId;
 /// garde que l'empreinte) : il sert à bloquer un appareil qui publie des
 /// contenus inappropriés. Ni nom de compte, ni adresse IP.
 
-const _cloudApi = String.fromEnvironment(
-  'SPOT_STATS',
-  defaultValue: 'https://spot.maxofficine.fr/api/index.php',
-);
-
-/// Adresse publique du site (pages de suivi en direct).
+/// Adresse publique du site (suivi en direct, page d'une sortie publiée).
 const spotSite = 'https://spot.maxofficine.fr';
 
+/// Page web d'une sortie publiée, à envoyer à ses amis (carte, trace, photos).
+String sortieLink(String id) => '$spotSite/sortie?id=$id';
+
 Uri _uri(String route, [Map<String, String>? q]) {
-  final base = serverFound ? serverUri(route) : Uri.parse(_cloudApi);
+  final base = serverFound ? serverUri(route) : Uri.parse(spotCloudApi);
   return base.replace(queryParameters: {'r': route, ...?q});
 }
 
