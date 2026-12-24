@@ -25,8 +25,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--sky);outline-of
 #err{color:#ffb3c6;font-size:13px}
 section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glass);border-radius:14px;padding:8px 12px 10px;backdrop-filter:blur(6px)}
 #bar{display:flex;align-items:center;gap:12px;margin-bottom:4px}
-#date{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);box-shadow:0 2px 10px #0008;display:flex;align-items:center;background:rgba(0,0,0,.85);border:1.5px solid #FFD400;border-radius:10px;padding:0 2px;white-space:nowrap}
-#date button{background:none;color:#FFD400;font-size:26px;line-height:1;width:48px;min-height:41px;padding:0}
+/* chaque bouton couvre la moitié de la barre, date comprise ; largeur fixe pour que les flèches ne bougent pas */
+#date{position:absolute;left:0;right:0;margin:auto;max-width:520px;height:50px;bottom:calc(100% + 8px);box-shadow:0 2px 10px #0008;display:flex;background:rgba(0,0,0,.85);border:1.5px solid #FFD400;border-radius:10px;white-space:nowrap;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#date button{background:none;flex:1;padding:0 9px;display:flex;align-items:center;position:relative}#date button .arr{margin:0}#next{justify-content:flex-end}
+#date button::before{content:'';position:absolute;inset:-8px 0}#date button:active{background:#FFD40033}
+#dlab{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
 #when{font-size:20px;font-weight:700;color:#fff;padding:0 4px}
 #rtag{display:none;margin-left:6px;font-size:12px;font-weight:700;color:#0a2540;background:#4dd0e1;border-radius:6px;padding:1px 6px;vertical-align:middle}#rtag.on{display:inline}#rtag.est{background:#ffb74d}
 #situ{font-size:13px;line-height:1.45;color:#d6e6f5;margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid #ffffff22}#situ div+div{margin-top:3px}#situ b{color:#fff;font-weight:600}#situ .ko{color:#ffb3c6}#situ i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 2px;vertical-align:middle}
@@ -80,13 +83,13 @@ select{font:16px inherit;padding:6px 8px;border-radius:8px;border:0}
 .maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left{bottom:var(--foot,360px)}
 summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--sky);font-weight:600}
 #layers label{white-space:nowrap}
-@media(max-width:640px){#lieu{font-size:15px}#bar{gap:6px}#layers{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%}.cop{flex:1 1 100%}#gram{height:100px}#when{font-size:18px}#date button{width:40px}}
+@media(max-width:640px){#lieu{font-size:15px}#bar{gap:6px}#layers{display:grid;grid-template-columns:1fr 1fr;flex:1 1 100%}.cop{flex:1 1 100%}#gram{height:100px}#when{font-size:18px}#dlab{flex-direction:column}#when{line-height:1.2}#rtag{margin:1px 0 0;font-size:11px;line-height:1.3}}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <section id="foot">
-  <div id="date"><button id="prev" aria-label="Heure précédente"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><span id="when">–</span><span id="rtag">radar</span><button id="next" aria-label="Heure suivante"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button></div>
+  <div id="date"><button id="prev" aria-label="Heure précédente"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><button id="next" aria-label="Heure suivante"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button><div id="dlab"><span id="when">–</span><span id="rtag">radar</span></div></div>
   <div id="bar"><div id="lieu"><span id="pname">…</span><button id="pclose" aria-label="Changer de lieu">×</button></div><select id="radius" aria-label="Rayon"><option value="10">10 km</option><option value="20">20 km</option></select><button id="gfold" class="ghost" aria-label="Réduire le météogramme" aria-expanded="true">–</button></div>
   <div id="hourbar"><button id="hprev" aria-label="Reculer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><input type="range" id="hour" min="0" max="0" value="0" aria-label="Heure affichée"><button id="hnext" aria-label="Avancer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button></div>
   <div id="srcrow"><select id="src" aria-label="Source des prévisions"></select></div>
@@ -274,6 +277,24 @@ void main() {
   gl_FragColor = vec4(col*a, a);
 }`;
 
+// Étoiles : semis fixe (décor, pas un vrai catalogue) sur le bas du ciel, seule partie que la caméra montre.
+const STARS = 5000;
+const STAR_VS = `
+attribute vec4 a_s; uniform mat4 u_m; uniform float u_k, u_px; varying float v_b; // direction (est, sud, haut), éclat
+void main() {
+  vec4 p = u_m*vec4(a_s.xy*u_k, a_s.z, 0.0);
+  gl_Position = vec4(p.xy, 0.99999*p.w, p.w); gl_PointSize = u_px*(2.6 + 3.4*a_s.w); v_b = 0.55 + 0.45*a_s.w;
+}`;
+const STAR_FS = `
+precision mediump float;
+uniform float u_a; varying float v_b;
+void main() {
+  float a = (1.0 - smoothstep(0.35, 1.0, length(gl_PointCoord*2.0 - 1.0)))*v_b*u_a;
+  gl_FragColor = vec4(vec3(0.94, 0.96, 1.0)*a, a);
+}`;
+// Part de nuit (0 à 1) selon la hauteur du soleil : de 3° au-dessus de l'horizon à 12° au-dessous.
+const nightOf = el => Math.max(0, Math.min(1, (0.052 - el)/0.262));
+
 // ---------- nuages et précipitations en 3D (couche WebGL) ----------
 const VS = `
 attribute vec3 a_pos; attribute vec4 a_p; // taille (m), teinte, opacité, graine
@@ -314,7 +335,7 @@ void main() {
   gl_FragColor = vec4(col*a, a);
 }`;
 const sky3d = {
-  id: 'sky3d', type: 'custom', renderingMode: '3d', clouds: [], drops: [], sun: null, any: false, op: 1, t0: performance.now(),
+  id: 'sky3d', type: 'custom', renderingMode: '3d', clouds: [], drops: [], sun: null, stars: 0, any: false, op: 1, t0: performance.now(),
   onAdd(m, gl) {
     const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.log(gl.getShaderInfoLog(o)); return o; };
     const pr = this.pr = gl.createProgram();
@@ -326,6 +347,16 @@ const sky3d = {
     this.sc = gl.getAttribLocation(sp, 'a_c');
     this.su = Object.fromEntries(['u_p','u_s','u_low','u_dim'].map(k => [k, gl.getUniformLocation(sp, k)]));
     this.sbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const st = this.st = gl.createProgram();
+    gl.attachShader(st, sh(gl.VERTEX_SHADER, STAR_VS)); gl.attachShader(st, sh(gl.FRAGMENT_SHADER, STAR_FS)); gl.linkProgram(st);
+    this.sts = gl.getAttribLocation(st, 'a_s');
+    this.stu = Object.fromEntries(['u_m','u_k','u_px','u_a'].map(k => [k, gl.getUniformLocation(st, k)]));
+    const a = new Float32Array(STARS*4);
+    for (let i = 0; i < STARS; i++) {
+      const az = rnd(i, 91)*2*Math.PI, el = -0.1 + rnd(i, 93)*0.8;
+      a.set([Math.cos(el)*Math.sin(az), -Math.cos(el)*Math.cos(az), Math.sin(el), rnd(i, 95)**4], i*4);
+    }
+    this.stbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.stbuf); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW);
     this.buf = gl.createBuffer(); this.max = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
   },
   // positions converties une fois en coordonnées Mercator : [mx, my, z, a, b, c, d]
@@ -363,8 +394,22 @@ const sky3d = {
     gl.vertexAttribPointer(this.sc, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.depthMask(true);
   },
+  drawStars(gl, M, k) {
+    gl.useProgram(this.st);
+    gl.uniformMatrix4fv(this.stu.u_m, false, M); gl.uniform1f(this.stu.u_k, k);
+    gl.uniform1f(this.stu.u_px, devicePixelRatio); gl.uniform1f(this.stu.u_a, this.stars);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.stbuf); gl.enableVertexAttribArray(this.sts);
+    gl.vertexAttribPointer(this.sts, 4, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.POINTS, 0, STARS);
+    gl.depthMask(true);
+  },
   render(gl, args) {
-    if (this.sun) this.drawSun(gl, args.modelViewProjectionMatrix, maplibregl.MercatorCoordinate.fromLngLat([center.lon, center.lat]).meterInMercatorCoordinateUnits()*512*2**map.getZoom());
+    if (this.sun || this.stars) {
+      const M = args.modelViewProjectionMatrix, k = maplibregl.MercatorCoordinate.fromLngLat([center.lon, center.lat]).meterInMercatorCoordinateUnits()*512*2**map.getZoom();
+      if (this.stars) this.drawStars(gl, M, k);
+      if (this.sun) this.drawSun(gl, M, k);
+    }
     if (!this.any) return;
     // matrice monde (pixels Mercator à ce zoom, altitude en mètres) -> écran
     const M = args.modelViewProjectionMatrix, ws = 512*2**map.getZoom();
@@ -930,8 +975,7 @@ function skyCover() {
 }
 // Soleil à montrer pour l'heure affichée, de plus en plus voilé (dim) quand la
 // couverture monte vers SUN_MAX, ou null (nuit, ciel couvert).
-function sunFor(cover) {
-  const p = sunPos(Date.parse(D.times[h] + ':00Z') - D.off*1000, center.lat, center.lon);
+function sunFor(p, cover) {
   return p.el > SUN_SET && cover < SUN_MAX ? {...p, dim: cover/SUN_MAX} : null;
 }
 // Ligne « Nuages » de la situation des sources, pour l'heure affichée.
@@ -1020,12 +1064,15 @@ function render() {
   const pts = P.pts;
   const cl = clouds(pts);
   sky3d.set(on.cloud ? cl.parts : [], fallingPrecip(cl.base));
-  const cc = skyCover();
-  sky3d.sun = sunFor(cc); map.triggerRepaint();
+  const cc = skyCover(), sp = sunPos(Date.parse(D.times[h] + ':00Z') - D.off*1000, center.lat, center.lon), night = nightOf(sp.el);
+  sky3d.sun = sunFor(sp, cc);
+  // étoiles : seulement la nuit bien avancée et, comme le soleil, sous 70 % de couverture
+  sky3d.stars = Math.max(0, 2*night - 1)*Math.max(0, 1 - cc/SUN_MAX); map.triggerRepaint();
   if (cells) setSitu('cloud', on.cloud ? cloudSitu(cl) : 'non affichés');
-  // ciel bleu lumineux quand c'est dégagé, gris et plus sombre quand c'est couvert
-  const mix = (a,b) => css(rgb(a).map((x,i) => Math.round(x + (rgb(b)[i]-x)*cc)));
-  map.setSky({'sky-color':mix('#5a9fe2','#78818a'),'horizon-color':mix('#e4f0fa','#adb4ba'),'fog-color':mix('#e9f1f8','#bcc2c7'),'sky-horizon-blend':0.6,'horizon-fog-blend':0.3,'fog-ground-blend':0.97});
+  // ciel bleu lumineux quand c'est dégagé, gris et plus sombre quand c'est couvert ; bleu nuit après le crépuscule
+  const mid = (a,b,t) => a.map((x,i) => x + (b[i]-x)*t);
+  const mix = (a,b,na,nb) => css(mid(mid(rgb(a),rgb(b),cc), mid(rgb(na),rgb(nb),cc), night).map(Math.round));
+  map.setSky({'sky-color':mix('#5a9fe2','#78818a','#081230','#14181f'),'horizon-color':mix('#e4f0fa','#adb4ba','#22335f','#282d35'),'fog-color':mix('#e9f1f8','#bcc2c7','#1f2d52','#282d35'),'sky-horizon-blend':0.6,'horizon-fog-blend':0.3,'fog-ground-blend':0.97});
   for (const k in on) for (const id of k === 'wind' ? ['arrows'] : k === 'cloud' || k === 'rain' ? [] : [k]) map.setLayoutProperty(id, 'visibility', on[k] ? 'visible' : 'none');
   const t2 = val('temperature_2m');
   if (!placeName) pname.textContent = `${Math.round(D.elev)} m · ${t2.toFixed(0)} °C`;
