@@ -86,6 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
               SpotWord(layout: layout),
               SpotDot(
                 layout: layout,
+                halo: true,
                 pulses: null,
                 onTap: () => _open(context),
               ),
