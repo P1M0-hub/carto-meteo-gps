@@ -185,7 +185,9 @@ class _AnimationView extends StatelessWidget {
         label: 'Animation de Spot. Touchez l\'écran pour ouvrir la carte.',
         child: ColoredBox(
           color: Colors.black,
-          child: Center(
+          // Calée en bas, comme le logo : il ne bouge pas quand elle démarre.
+          child: Align(
+            alignment: Alignment.bottomCenter,
             child: AspectRatio(
               aspectRatio: video.value.aspectRatio,
               child: VideoPlayer(video),
