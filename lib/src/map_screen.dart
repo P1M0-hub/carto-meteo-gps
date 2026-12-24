@@ -22,6 +22,7 @@ import 'spot_cloud.dart';
 
 import 'geocoding.dart';
 import 'gpx.dart';
+import 'home_animations.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
@@ -2607,6 +2608,22 @@ class _MapScreenState extends State<MapScreen> {
                               : 'Version installée : …',
                         ),
                         onTap: () => checkForUpdateManually(ctx),
+                      ),
+                    ),
+                  ]),
+                if (homeAnimationsSupported)
+                  ...fold('Accueil', [
+                    ValueListenableBuilder<bool>(
+                      valueListenable: homeAnimationsEnabled,
+                      builder: (_, on, _) => SwitchListTile(
+                        secondary: const Icon(Icons.movie_outlined),
+                        title: const Text('Animations à l\'accueil'),
+                        subtitle: const Text(
+                          'Une au hasard à chaque lancement. Toucher '
+                          'l\'écran ouvre la carte.',
+                        ),
+                        value: on,
+                        onChanged: setHomeAnimationsEnabled,
                       ),
                     ),
                   ]),

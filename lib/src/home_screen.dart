@@ -1,14 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
 
+import 'home_animations.dart';
 import 'map_screen.dart';
 import 'settings.dart';
 import 'spot_brand.dart';
 import 'tutorial.dart';
 import 'updates.dart';
 
-/// Écran d'accueil de Spot : fond noir et « Spot. » seul, 2 secondes, puis
-/// la carte s'ouvre seule. En mode tuto (tant que le tuto se lance seul),
+/// Écran d'accueil de Spot : fond noir et logo seul, 2 secondes, puis la
+/// carte s'ouvre seule. Si une animation est déjà sur le téléphone, elle se
+/// joue après le logo, une fois par lancement, et la carte s'ouvre à sa fin
+/// ou au premier toucher. En mode tuto (tant que le tuto se lance seul),
 /// l'accueil reste : toucher l'écran ouvre la carte, et après 4 secondes le
 /// tuto démarre (une fois par lancement de l'app).
 class HomeScreen extends StatefulWidget {
@@ -25,6 +31,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// retour depuis la carte, l'accueil reste affiché).
   static bool _autoOpened = false;
 
+  /// Animation en cours, posée sur l'accueil.
+  VideoPlayerController? _video;
+
   @override
   void initState() {
     super.initState();
@@ -35,8 +44,69 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_tutorialDone && tutorialAutoEnabled) {
       Future<void>.delayed(const Duration(seconds: 4), _autoTutorial);
     } else if (!_autoOpened) {
-      Future<void>.delayed(const Duration(seconds: 2), _autoOpen);
+      _playOrOpen();
     }
+  }
+
+  @override
+  void dispose() {
+    _video?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _playOrOpen() async {
+    final logo = Future<void>.delayed(const Duration(seconds: 2));
+    final file = await pickHomeAnimation();
+    // Après le choix, pour ne pas effacer la vidéo qu'on va ouvrir.
+    unawaited(syncHomeAnimations());
+    VideoPlayerController? video;
+    if (file != null) {
+      video = VideoPlayerController.file(
+        file,
+        // Muette, sans couper la musique du téléphone.
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+      try {
+        await video.initialize().timeout(const Duration(seconds: 3));
+        await video.setVolume(0);
+      } catch (_) {
+        video.dispose();
+        video = null;
+      }
+    }
+    await logo;
+    // Carte déjà ouverte, ou fenêtre de mise à jour affichée : pas d'animation.
+    if (video == null ||
+        !mounted ||
+        _autoOpened ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      video?.dispose();
+      _autoOpen();
+      return;
+    }
+    video.addListener(_onVideo);
+    setState(() => _video = video);
+    await video.play();
+  }
+
+  void _onVideo() {
+    final v = _video?.value;
+    if (v == null || !(v.isCompleted || v.hasError)) return;
+    _video?.removeListener(_onVideo);
+    _autoOpen();
+  }
+
+  /// Rend l'accueil au logo : l'animation ne tourne pas sous la carte.
+  void _stopVideo() {
+    final v = _video;
+    if (v == null) return;
+    v.removeListener(_onVideo);
+    v.pause();
+    // Laisse la dernière image pendant le fondu vers la carte.
+    Future<void>.delayed(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _video = null);
+      v.dispose();
+    });
   }
 
   void _autoOpen() {
@@ -60,6 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _open(BuildContext context) {
     _tutorialDone = true;
     _autoOpened = true;
+    _stopVideo();
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         pageBuilder: (_, _, _) => const MapScreen(),
@@ -90,12 +161,40 @@ class _HomeScreenState extends State<HomeScreen> {
                 pulses: null,
                 onTap: () => _open(context),
               ),
+              if (_video case final v?) _AnimationView(v),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// L'animation, en entier sur fond noir, qui apparaît en fondu sur le logo.
+class _AnimationView extends StatelessWidget {
+  const _AnimationView(this.video);
+  final VideoPlayerController video;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: const Duration(milliseconds: 400),
+    builder: (_, o, child) => Opacity(opacity: o, child: child),
+    child: IgnorePointer(
+      child: Semantics(
+        label: 'Animation de Spot. Touchez l\'écran pour ouvrir la carte.',
+        child: ColoredBox(
+          color: Colors.black,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: video.value.aspectRatio,
+              child: VideoPlayer(video),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Saisie de la clé gratuite Windy Webcams.
