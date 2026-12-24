@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,13 +22,13 @@ const _animationsUrl = String.fromEnvironment(
 
 /// Au-delà, une vidéo est ignorée : elle serait trop lourde en montagne.
 const maxAnimationBytes = 15 * 1000 * 1000;
-const maxAnimations = 10;
+const maxAnimations = 15;
 
 /// Pas dans la version web, ni sur les ordinateurs sans lecteur vidéo.
 final homeAnimationsSupported =
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-/// Réglage « Animations à l'accueil ».
+/// Réglage « Tuto à l'ouverture ».
 final homeAnimationsEnabled = ValueNotifier<bool>(true);
 const _kEnabled = 'homeAnimations';
 const _kLast = 'homeAnimationLast';
@@ -43,12 +44,24 @@ Future<void> setHomeAnimationsEnabled(bool on) async {
   await p.setBool(_kEnabled, on);
 }
 
-/// Une animation proposée par le site.
-typedef HomeAnimation = ({String file, int bytes});
+/// Une animation proposée par le site, avec le titre montré dans le menu Tuto.
+typedef HomeAnimation = ({String file, int bytes, String title});
+
+const _listName = 'liste.json';
+
+/// Titre de secours : « couches-meteo-1.mp4 » donne « Couches meteo ».
+String _titleFrom(String file) {
+  final t = file
+      .replaceFirst(RegExp(r'(-\d+)?\.mp4$'), '')
+      .replaceAll('-', ' ');
+  return t.isEmpty ? file : t[0].toUpperCase() + t.substring(1);
+}
 
 final _safeName = RegExp(r'^[a-z0-9][a-z0-9-]*\.mp4$');
 
-/// Lit la liste du site : `{"animations":[{"fichier":"x-1.mp4","octets":123}]}`.
+/// Lit la liste du site :
+/// `{"animations":[{"fichier":"x-1.mp4","octets":123,"titre":"…"}]}`.
+/// Son ordre est celui du menu Tuto.
 /// Une entrée au nom douteux ou trop lourde est ignorée. Lève une exception
 /// si ce n'est pas la liste (le site répond autre chose tant qu'elle manque).
 List<HomeAnimation> parseHomeAnimations(String body) {
@@ -61,7 +74,14 @@ List<HomeAnimation> parseHomeAnimations(String body) {
           when _safeName.hasMatch(file) &&
               bytes > 0 &&
               bytes <= maxAnimationBytes)
-        (file: file, bytes: bytes),
+        (
+          file: file,
+          bytes: bytes,
+          title: switch (a['titre']) {
+            final String t when t.trim().isNotEmpty => t.trim(),
+            _ => _titleFrom(file),
+          },
+        ),
   ].take(maxAnimations).toList();
 }
 
@@ -95,19 +115,36 @@ Future<File?> pickHomeAnimation({Directory? dir, Random? random}) async {
 
 /// Aligne le téléphone sur le site : télécharge les nouvelles animations,
 /// efface celles qui n'y sont plus. Sans réseau, tout reste en place.
-Future<void> syncHomeAnimations({Directory? dir, http.Client? client}) async {
-  if (!homeAnimationsSupported || !homeAnimationsEnabled.value) return;
+/// [force] : même si le tuto à l'ouverture est désactivé (menu Tuto ouvert).
+Future<void> syncHomeAnimations({
+  Directory? dir,
+  http.Client? client,
+  bool force = false,
+}) {
+  if (!homeAnimationsSupported || !(force || homeAnimationsEnabled.value)) {
+    return Future.value();
+  }
+  // Un seul téléchargement à la fois : l'accueil et le menu Tuto le partagent.
+  return _syncing ??= _sync(dir, client).whenComplete(() => _syncing = null);
+}
+
+Future<void>? _syncing;
+
+Future<void> _sync(Directory? dir, http.Client? client) async {
   final c = client ?? http.Client();
   try {
     final base = Uri.parse(_animationsUrl);
     final r = await c
-        .get(base.resolve('liste.json'))
+        .get(base.resolve(_listName))
         .timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) return;
-    final wanted = parseHomeAnimations(utf8.decode(r.bodyBytes));
+    final body = utf8.decode(r.bodyBytes);
+    final wanted = parseHomeAnimations(body);
     final d = dir ?? await _defaultDir();
     await d.create(recursive: true);
-    final names = {for (final a in wanted) a.file};
+    // Gardée pour retrouver les titres et l'ordre sans réseau.
+    await File('${d.path}/$_listName').writeAsString(body);
+    final names = {_listName, for (final a in wanted) a.file};
     await for (final f in d.list()) {
       if (f is File && !names.contains(f.uri.pathSegments.last)) {
         await f.delete();
@@ -126,6 +163,61 @@ Future<void> syncHomeAnimations({Directory? dir, http.Client? client}) async {
     // Sans réseau ou site indisponible : on garde ce qu'on a.
   } finally {
     if (client == null) c.close();
+  }
+}
+
+/// Animations du menu Tuto, dans l'ordre du site : liste du site, sinon la
+/// dernière gardée sur le téléphone. Vide : jamais reçue et pas de réseau.
+Future<List<HomeAnimation>> loadTutoVideos({
+  Directory? dir,
+  http.Client? client,
+}) async {
+  final c = client ?? http.Client();
+  try {
+    final r = await c
+        .get(Uri.parse(_animationsUrl).resolve(_listName))
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode == 200) {
+      return parseHomeAnimations(utf8.decode(r.bodyBytes));
+    }
+  } catch (_) {
+    // Sans réseau : la liste gardée.
+  } finally {
+    if (client == null) c.close();
+  }
+  try {
+    final d = dir ?? await _defaultDir();
+    return parseHomeAnimations(
+      await File('${d.path}/$_listName').readAsString(),
+    );
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// La vidéo sur le téléphone si elle y est déjà, sinon son adresse sur le site.
+Future<({File? file, Uri url})> locateTutoVideo(
+  HomeAnimation a, {
+  Directory? dir,
+}) async {
+  final url = Uri.parse(_animationsUrl).resolve(a.file);
+  try {
+    final f = File('${(dir ?? await _defaultDir()).path}/${a.file}');
+    if (await f.exists()) return (file: f, url: url);
+  } catch (_) {
+    // Dossier inaccessible : lecture depuis le site.
+  }
+  return (file: null, url: url);
+}
+
+/// Garde l'écran allumé pendant une vidéo (Android seulement).
+Future<void> keepScreenOn(bool on) async {
+  if (!homeAnimationsSupported) return;
+  try {
+    await const MethodChannel('spot/background')
+        .invokeMethod('keepScreenOn', on);
+  } catch (_) {
+    // Sans effet sur la lecture.
   }
 }
 

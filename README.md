@@ -6,7 +6,7 @@ Application Flutter (Android, Windows, macOS, Linux). L'accueil affiche seulemen
 
 Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le modèle utilisé. Le logo « Spot » est dessiné dans `lib/src/spot_brand.dart`.
 
-À l'accueil, l'appli Android joue après le logo une courte vidéo tirée au hasard, téléchargée à l'avance depuis le site (`https://spot.maxofficine.fr/api/animations/`, code dans `lib/src/home_animations.dart`). Pour en ajouter ou en retirer sans nouvelle version de l'appli : branche `serveur` du dépôt spot-versions. Désactivable dans Paramètres > Accueil.
+À l'accueil, l'appli Android joue après le logo une courte vidéo tirée au hasard, téléchargée à l'avance depuis le site (`https://spot.maxofficine.fr/api/animations/`, code dans `lib/src/home_animations.dart`). Pour en ajouter ou en retirer sans nouvelle version de l'appli : branche `serveur` du dépôt spot-versions. Paramètres > Tuto : revoir toutes les vidéos à la suite ou une seule, dans l'ordre de la liste du site (`lib/src/tuto_page.dart`), et désactiver celle de l'ouverture.
 
 **Cartes hors ligne** : l'icône de téléchargement à côté du menu « Fond de carte » télécharge la carte affichée, au niveau de détail choisi (10 000 tuiles au plus). Réglages complets et zones déjà téléchargées : Paramètres > Cartes > Réglages des cartes (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
 

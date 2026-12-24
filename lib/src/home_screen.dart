@@ -50,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    if (_video != null) keepScreenOn(false);
     _video?.dispose();
     super.dispose();
   }
@@ -86,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     video.addListener(_onVideo);
     setState(() => _video = video);
+    keepScreenOn(true);
     await video.play();
   }
 
@@ -102,6 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (v == null) return;
     v.removeListener(_onVideo);
     v.pause();
+    keepScreenOn(false);
     // Laisse la dernière image pendant le fondu vers la carte.
     Future<void>.delayed(const Duration(milliseconds: 600), () {
       if (mounted) setState(() => _video = null);
