@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/meteogram.dart';
+import 'package:carto_meteo_gps/src/radar_point.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_layers.dart';
@@ -220,6 +221,13 @@ void main() {
                     DateTime(2026, 12, 12 + d, 16, 38 + d ~/ 2),
                 ],
                 fallbackName: 'Automatique',
+                // Deux heures mesurées par le radar, puis deux estimées.
+                radar: const [
+                  RadarHour(0.8, estimate: false),
+                  RadarHour(1.6, estimate: false),
+                  RadarHour(2.4, estimate: true),
+                  RadarHour(1.1, estimate: true),
+                ],
               ),
             ),
           ),

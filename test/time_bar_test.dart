@@ -35,4 +35,20 @@ void main() {
     expect(leftHanded.value, isTrue);
     await setLeftHanded(false);
   });
+
+  test('barre du temps : radar, radar prolongé, prévision', () {
+    const n = 90, radar = 13, est = 6;
+    expect(timePosition(0, n, radar, est), 0);
+    expect(timePosition(radar - 1, n, radar, est), radarShare);
+    expect(
+      timePosition(radar - 1 + est, n, radar, est),
+      closeTo(radarShare + estimateShare, 1e-9),
+    );
+    expect(timePosition(n - 1, n, radar, est), 1);
+    for (var i = 0; i < n; i++) {
+      expect(timeIndexAt(timePosition(i, n, radar, est), n, radar, est), i);
+    }
+    // Sans prévision (Open-Meteo injoignable), le radar remplit la barre.
+    expect(timePosition(18, 19, radar, est), 1);
+  });
 }

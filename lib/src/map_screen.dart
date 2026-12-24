@@ -35,6 +35,7 @@ import 'huts.dart';
 import 'outings.dart';
 import 'place_actions.dart';
 import 'radar.dart';
+import 'radar_motion.dart';
 import 'permissions.dart';
 import 'satellite_snow.dart';
 import 'settings.dart';
@@ -153,7 +154,7 @@ class _MapScreenState extends State<MapScreen> {
   /// Cran du curseur du temps : heure de la grille, ou rang dans [_steps].
   int _gridHour = 0;
 
-  /// Précipitations : images radar puis heures de prévision (vide si le
+  /// Précipitations : images radar, radar prolongé, puis prévision (vide si le
   /// radar n'est pas affiché).
   List<PrecipStep> _steps = const [];
   Timer? _radarTimer;
@@ -176,8 +177,11 @@ class _MapScreenState extends State<MapScreen> {
     return (s.grid, s.hour);
   }
 
-  bool get _radarShown =>
-      _steps.isNotEmpty && _steps[_gridHour.clamp(0, _steps.length - 1)].radar;
+  PrecipStep? get _shownStep =>
+      _steps.isEmpty ? null : _steps[_gridHour.clamp(0, _steps.length - 1)];
+
+  /// Image radar affichée, mesurée ou prolongée.
+  bool get _radarShown => _shownStep != null && !_shownStep!.forecast;
 
   /// Vrai pendant qu'on fait glisser le curseur du temps : la date des
   /// données s'affiche en haut de l'écran.
@@ -279,7 +283,9 @@ class _MapScreenState extends State<MapScreen> {
       onHide: _recorder.flush,
       onPause: _recorder.flush,
       onDetach: _recorder.flush,
+      onResume: _reviewSatellite,
     );
+    satelliteStatus.addListener(_reviewSatellite);
     _loadPrefs();
     if (kIsWeb) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkInterrupted());
@@ -589,6 +595,7 @@ class _MapScreenState extends State<MapScreen> {
     _radarTimer?.cancel();
     _placeActionsHide?.cancel();
     _life.dispose();
+    satelliteStatus.removeListener(_reviewSatellite);
     _recorder.removeListener(_onRecorder);
     mapDownload.removeListener(_onMapDownload);
     leftHanded.removeListener(_onHand);
@@ -612,6 +619,7 @@ class _MapScreenState extends State<MapScreen> {
       if (!mounted) return;
       setState(() {}); // libellés selon le zoom
       if (_wField == WeatherField.snowDepth) _loadGrid();
+      _reviewSatellite();
       if (_webcams) _loadWebcams();
       if (_balises) _loadBalises();
       if (_huts) _loadHuts();
@@ -705,6 +713,41 @@ class _MapScreenState extends State<MapScreen> {
   /// Hauteur de neige affichée avec les images satellite Copernicus.
   bool get _satelliteOn =>
       _wField == WeatherField.snowDepth && snowSource == satelliteSnowSource;
+
+  bool _askingSatellite = false;
+
+  void _refreshSatellite(Iterable<(int, int, int)> tiles) =>
+      setState(() => refreshSatelliteSnow(tiles));
+
+  /// Enneigement gardé depuis plus de 24 h dans la zone affichée : demande une
+  /// fois s'il faut l'actualiser ; après 4 jours, l'actualise d'office.
+  Future<void> _reviewSatellite() async {
+    if (!mounted ||
+        !_satelliteOn ||
+        _askingSatellite ||
+        satelliteStatus.loading ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        _safeZoom().round() < satelliteMinZoom) {
+      return;
+    }
+    List<(int, int, int)> toUpdate() =>
+        satelliteStatus.review(_map.camera.visibleBounds, _safeZoom()).update;
+    final checked = satelliteStatus
+        .review(_map.camera.visibleBounds, _safeZoom())
+        .ask;
+    if (checked != null) {
+      _askingSatellite = true;
+      try {
+        await askSatelliteUpdate(context, checked);
+      } finally {
+        _askingSatellite = false;
+      }
+      if (!mounted) return;
+    }
+    // Après un « Actualiser », les tuiles de plus de 24 h en font partie.
+    final tiles = toUpdate();
+    if (tiles.isNotEmpty) _refreshSatellite(tiles);
+  }
 
   Future<void> _loadGrid() async {
     final f = _wField;
@@ -854,8 +897,10 @@ class _MapScreenState extends State<MapScreen> {
       b,
       snowShare: snowShareFrom(g, temp, DateTime.now()),
     );
+    // Puis son mouvement, prolongé d'1 h 30.
+    final estimate = await fetchRadarEstimate(b, radar);
     if (!mounted || !identical(_grid, g) || radar.isEmpty) return;
-    final steps = precipSteps(g, radar);
+    final steps = precipSteps(g, radar, estimate);
     final want = _radarLive
         ? radar.last.times[0]
         : _times.isEmpty || keepTime == null
@@ -3482,6 +3527,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget _timeBar(List<DateTime> times, bool daily, DateFormat fmt) {
     final n = times.length;
     final radar = _steps.where((s) => s.radar).length;
+    final estimate = _steps.where((s) => s.estimate).length;
     Widget arrow(IconData icon, String tip, int step) {
       final h = _gridHour + step;
       return IconButton(
@@ -3524,12 +3570,18 @@ class _MapScreenState extends State<MapScreen> {
                   // Sans « divisions » : les crans du radar et de la
                   // prévision n'ont pas la même largeur.
                   child: Slider(
-                    value: timePosition(_gridHour.clamp(0, n - 1), n, radar),
+                    value: timePosition(
+                      _gridHour.clamp(0, n - 1),
+                      n,
+                      radar,
+                      estimate,
+                    ),
                     label: fmt.format(times[_gridHour.clamp(0, n - 1)]),
                     semanticFormatterCallback: (_) =>
                         fmt.format(times[_gridHour.clamp(0, n - 1)]),
                     padding: const EdgeInsets.symmetric(horizontal: _barInset),
-                    onChanged: (v) => _setHour(timeIndexAt(v, n, radar)),
+                    onChanged: (v) =>
+                        _setHour(timeIndexAt(v, n, radar, estimate)),
                     onChangeStart: (_) {
                       _scrubHide?.cancel();
                       setState(() => _scrubbing = true);
@@ -3550,6 +3602,7 @@ class _MapScreenState extends State<MapScreen> {
             inset: _barInset,
             current: _gridHour,
             radarCount: radar,
+            estimateCount: estimate,
           ),
         ),
       ],
@@ -3566,7 +3619,7 @@ class _MapScreenState extends State<MapScreen> {
         snowSources.firstWhere((s) => s.$1 == snowSource).$2,
       WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
       // Isobares et orages : le modèle automatique a pu prendre le relais.
-      _ when _radarShown => radarModel.name,
+      _ when _radarShown => _shownStep!.grid.model.name,
       _ => g?.model.name ?? selectedModel.value.name,
     };
     final modelChoices = [for (final m in enabledModels) (m.id, m.name)];
@@ -3709,7 +3762,9 @@ class _MapScreenState extends State<MapScreen> {
       sourceValue: snowSource,
       onSource: onSource,
       busy: satelliteStatus.loading,
-      onRefresh: () => setState(refreshSatelliteSnow),
+      onRefresh: () => _refreshSatellite(
+        satelliteStatus.tilesIn(_map.camera.visibleBounds, _safeZoom()),
+      ),
       opacityId: WeatherField.snowDepth.name,
       onClose: () => _setField(null),
       extra: Column(
@@ -4364,9 +4419,17 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 if (_steps.isNotEmpty)
                   Text(
-                    _radarShown ? 'Radar (mesuré)' : 'Prévision',
+                    switch (_shownStep!.source) {
+                      PrecipSource.radar => 'Radar (mesuré)',
+                      PrecipSource.estimate => 'Radar prolongé (estimation)',
+                      PrecipSource.forecast => 'Prévision',
+                    },
                     style: TextStyle(
-                      color: _radarShown ? radarColor : Colors.white70,
+                      color: switch (_shownStep!.source) {
+                        PrecipSource.radar => radarColor,
+                        PrecipSource.estimate => radarEstimateColor,
+                        PrecipSource.forecast => Colors.white70,
+                      },
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
