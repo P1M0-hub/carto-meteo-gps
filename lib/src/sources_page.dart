@@ -34,6 +34,15 @@ class SourcesPage extends StatelessWidget {
       '2 km',
     ],
     [
+      'Nuages de la vue 3D',
+      'Heure actuelle, de jour : position d\'après l\'image « type de nuage » '
+          'du satellite Meteosat (contains modified EUMETSAT Meteosat data '
+          '2026, CC BY 4.0). La nuit et les autres heures : grille de la '
+          'prévision. Hauteur : toujours la prévision',
+      'EUMETSAT, modèles météo',
+      '1 à 2 km (satellite)',
+    ],
+    [
       'Météogramme',
       'Pimotatique (par défaut) : pour chaque heure et chaque variable, le '
           'modèle le plus précis du pays qui la donne ; ou le modèle choisi',
@@ -125,6 +134,7 @@ class SourcesPage extends StatelessWidget {
     ['Radar de précipitations', '15 min', '3 dernières heures'],
     ['Radar prolongé', '15 min', '1 h 30 après la dernière image'],
     ['Isobares, orages', '1 h', '3 jours'],
+    ['Nuages de la vue 3D (satellite)', '10 min', 'dernière image'],
     ['Ensoleillement', '24 h (% de la journée)', '7 jours'],
     [
       'Risque d\'avalanche',
