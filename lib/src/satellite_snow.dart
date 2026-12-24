@@ -9,6 +9,7 @@ import 'package:archive/archive.dart' show ZLibDecoder, ZLibEncoder;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import 'satellite_store.dart';
@@ -27,7 +28,8 @@ import 'satellite_store.dart';
 ///
 /// Une zone nouvelle se charge en 10 à 25 s et pèse 5 à 15 Mo. La carte
 /// calculée (quelques Ko) est donc gardée sur l'appareil : ensuite, seuls les
-/// nouveaux passages du satellite sont lus.
+/// nouveaux passages du satellite sont lus, selon l'âge des données (voir
+/// [SnowAge]).
 
 const satelliteSnowAttribution =
     'Contient des données Copernicus Sentinel modifiées';
@@ -487,7 +489,7 @@ DateTime _dayOf(int n) => DateTime(2015, 1, 1 + n);
 /// Tuile calculée : état de chaque pixel, date de l'image qui le montre (0 :
 /// aucune) et passages déjà pris en compte.
 class SatelliteTile {
-  SatelliteTile(this.pixels, this.days, this.seen) {
+  SatelliteTile(this.pixels, this.days, this.seen, {this.checked}) {
     var first = 0, last = 0;
     for (final d in days) {
       if (d == 0) continue;
@@ -505,12 +507,21 @@ class SatelliteTile {
 
   /// Chemins des passages.
   final Set<String> seen;
+
+  /// Dernière fois que Spot a cherché de nouveaux passages.
+  final DateTime? checked;
   DateTime? oldest, newest;
 
-  static const _version = 1;
+  SatelliteTile checkedAt(DateTime t) =>
+      SatelliteTile(pixels, days, seen, checked: t);
+
+  // La version 1 ne gardait pas l'heure de la vérification.
+  static const _version = 2;
 
   Uint8List encode() {
-    final head = utf8.encode(seen.join('\n'));
+    final head = utf8.encode(
+      [checked?.millisecondsSinceEpoch ?? 0, ...seen].join('\n'),
+    );
     final n = pixels.length;
     final raw = Uint8List(5 + head.length + n * 3);
     final d = ByteData.sublistView(raw)
@@ -531,11 +542,13 @@ class SatelliteTile {
     try {
       final raw = const ZLibDecoder().decodeBytes(data);
       final d = ByteData.sublistView(raw);
-      if (d.getUint8(0) != _version) return null;
+      final version = d.getUint8(0);
+      if (version < 1 || version > _version) return null;
       final head = d.getUint32(1, Endian.little), at = 5 + head;
       const n = _size * _size;
       if (raw.length != at + n * 3) return null;
       final seen = utf8.decode(Uint8List.sublistView(raw, 5, at)).split('\n');
+      final checked = version == 1 ? 0 : int.parse(seen.removeAt(0));
       final pixels = raw.sublist(at, at + n), days = Uint16List(n);
       final limit = _dayNumber(now ?? DateTime.now()) - _maxAgeDays;
       for (var k = 0; k < n; k++) {
@@ -547,12 +560,100 @@ class SatelliteTile {
           days[k] = day;
         }
       }
-      final tile = SatelliteTile(pixels, days, seen.toSet());
+      final tile = SatelliteTile(
+        pixels,
+        days,
+        seen.toSet(),
+        checked: checked == 0
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(checked),
+      );
       return tile.newest == null ? null : tile;
     } catch (_) {
       return null;
     }
   }
+}
+
+/// Âge des données gardées, depuis la dernière recherche de nouveaux passages
+/// (règle de François) :
+/// - [fresh], moins de 24 h : affichées sans rien télécharger ;
+/// - [ask], de 24 h à 4 jours : affichées, et Spot demande s'il faut les
+///   actualiser ;
+/// - [old], au-delà : affichées pendant une mise à jour automatique.
+enum SnowAge {
+  fresh,
+  ask,
+  old;
+
+  static SnowAge of(DateTime? checked, {DateTime? now}) {
+    if (checked == null) return old;
+    final age = (now ?? DateTime.now()).difference(checked);
+    // Horloge du téléphone reculée : l'âge n'a plus de sens.
+    if (age.isNegative || age > const Duration(days: 4)) return old;
+    return age < const Duration(hours: 24) ? fresh : ask;
+  }
+}
+
+/// Dernière réponse à « Charger des données plus récentes ? ». Elle vaut
+/// quelque temps, pour ne pas redemander à chaque déplacement de la carte.
+(DateTime, bool)? _answer;
+const _answerLasts = Duration(hours: 4);
+
+bool? get _recentAnswer {
+  final a = _answer;
+  if (a == null || DateTime.now().difference(a.$1) > _answerLasts) return null;
+  return a.$2;
+}
+
+/// Pour les tests : oublie la réponse et les tuiles déjà vues.
+@visibleForTesting
+void satelliteReset() {
+  _answer = null;
+  _sceneLists.clear();
+  _forced.clear();
+  satelliteStatus
+    ..failed = false
+    .._dates.clear()
+    .._checked.clear()
+    .._tried.clear();
+}
+
+/// Faut-il chercher de nouveaux passages sans rien demander ?
+bool _autoUpdate(DateTime? checked) => switch (SnowAge.of(checked)) {
+  SnowAge.fresh => false,
+  SnowAge.ask => _recentAnswer ?? false,
+  SnowAge.old => true,
+};
+
+/// Montre l'heure des données et demande s'il faut les actualiser.
+Future<bool> askSatelliteUpdate(BuildContext context, DateTime checked) async {
+  final day = DateFormat('EEEE d MMMM', 'fr_FR').format(checked);
+  final hour = DateFormat('HH:mm', 'fr_FR').format(checked);
+  final yes =
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Enneigement Copernicus'),
+          content: Text(
+            'Ces données ont été chargées le $day à $hour.\n\n'
+            'Voulez-vous charger des données plus récentes ?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Garder celles-ci'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Actualiser'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+  _answer = (DateTime.now(), yes);
+  return yes;
 }
 
 /// Passages à lire pour mettre à jour une tuile qui a déjà pris en compte
@@ -868,7 +969,7 @@ Future<SatelliteTile?> composeSatelliteTile(
       days[k] = base.days[k];
     }
   }
-  return SatelliteTile(out, days, seen);
+  return SatelliteTile(out, days, seen, checked: DateTime.now());
 }
 
 // ---------------------------------------------------------------------------
@@ -879,6 +980,11 @@ class SatelliteStatus extends ChangeNotifier {
   int _loading = 0;
   bool failed = false;
   final _dates = <(int, int, int), (DateTime, DateTime)>{};
+
+  /// Dernière vérification des tuiles affichées, et dernier essai de mise à
+  /// jour, réussi ou non.
+  final _checked = <(int, int, int), DateTime?>{};
+  final _tried = <(int, int, int), DateTime>{};
 
   bool get loading => _loading > 0;
 
@@ -895,8 +1001,8 @@ class SatelliteStatus extends ChangeNotifier {
   // Une tuile peut démarrer pendant la construction de l'écran.
   void _notify() => scheduleMicrotask(notifyListeners);
 
-  /// Dates de la plus ancienne et de la plus récente image dans la zone.
-  (DateTime, DateTime)? datesIn(LatLngBounds b, double zoom) {
+  /// Tuiles de la zone affichée.
+  Iterable<(int, int, int)> tilesIn(LatLngBounds b, double zoom) sync* {
     final z = zoom.round().clamp(satelliteMinZoom, satelliteMaxNativeZoom);
     final n = 1 << z;
     int tx(double lon) => ((lon + 180) / 360 * n).floor();
@@ -906,27 +1012,69 @@ class SatelliteStatus extends ChangeNotifier {
           .floor();
     }
 
-    DateTime? oldest, newest;
     for (var x = tx(b.west); x <= tx(b.east); x++) {
       for (var y = ty(b.north); y <= ty(b.south); y++) {
-        final d = _dates[(z, x, y)];
-        if (d == null) continue;
-        if (oldest == null || d.$1.isBefore(oldest)) oldest = d.$1;
-        if (newest == null || d.$2.isAfter(newest)) newest = d.$2;
+        yield (z, x, y);
       }
     }
+  }
+
+  /// Dates de la plus ancienne et de la plus récente image dans la zone.
+  (DateTime, DateTime)? datesIn(LatLngBounds b, double zoom) {
+    DateTime? oldest, newest;
+    for (final t in tilesIn(b, zoom)) {
+      final d = _dates[t];
+      if (d == null) continue;
+      if (oldest == null || d.$1.isBefore(oldest)) oldest = d.$1;
+      if (newest == null || d.$2.isAfter(newest)) newest = d.$2;
+    }
     return oldest == null ? null : (oldest, newest!);
+  }
+
+  /// Ce qu'il faut faire pour la zone affichée : tuiles à mettre à jour
+  /// d'office ([update]), ou heure des données les plus anciennes à signaler
+  /// ([ask]), une seule question pour toute la zone.
+  ({List<(int, int, int)> update, DateTime? ask}) review(
+    LatLngBounds b,
+    double zoom,
+  ) {
+    final now = DateTime.now();
+    final update = <(int, int, int)>[];
+    DateTime? ask;
+    for (final t in tilesIn(b, zoom)) {
+      if (!_checked.containsKey(t)) continue;
+      final checked = _checked[t];
+      if (_autoUpdate(checked)) {
+        // Sans réseau, on ne réessaie pas en boucle.
+        final tried = _tried[t];
+        if (tried == null || now.difference(tried).inMinutes >= 60) {
+          update.add(t);
+        }
+      } else if (SnowAge.of(checked) == SnowAge.ask && _recentAnswer == null) {
+        if (ask == null || checked!.isBefore(ask)) ask = checked;
+      }
+    }
+    return (update: update, ask: ask);
   }
 }
 
 final satelliteStatus = SatelliteStatus();
 
-/// Cherche tout de suite de nouveaux passages (bouton Actualiser).
-void refreshSatelliteSnow() {
+/// Tuiles à mettre à jour quel que soit leur âge, à leur prochain affichage.
+final _forced = <(int, int, int)>{};
+
+/// Cherche tout de suite de nouveaux passages pour ces tuiles.
+void refreshSatelliteSnow(Iterable<(int, int, int)> tiles) {
+  // Compté comme un essai même si la carte ne recharge pas la tuile : sinon
+  // [SatelliteStatus.review] la redemanderait sans fin.
+  final now = DateTime.now();
+  for (final t in tiles.toList()) {
+    _forced.add(t);
+    satelliteStatus._tried[t] = now;
+  }
   _sceneLists.clear();
   satelliteStatus
     ..failed = false
-    .._dates.clear()
     .._notify();
   _generation++;
 }
@@ -971,41 +1119,42 @@ class _SatelliteImage extends ImageProvider<_SatelliteImage> {
   ) => _SatelliteImageCompleter(_load);
 
   /// Affiche d'abord la carte gardée sur l'appareil, puis la carte à jour si
-  /// un nouveau passage la change.
+  /// son âge le demande et qu'un nouveau passage la change.
   Future<void> _load(void Function(ui.Image) show) async {
     var cancelled = false;
     cancel.then((_) => cancelled = true);
-    final name = '${z}_${x}_$y';
+    final at = (z, x, y);
     Future<void> display(SatelliteTile tile) async {
       if (tile case SatelliteTile(:final oldest?, :final newest?)) {
-        satelliteStatus._dates[(z, x, y)] = (oldest, newest);
+        satelliteStatus._dates[at] = (oldest, newest);
       }
+      satelliteStatus._checked[at] = tile.checked;
       show(await _paint(tile.pixels));
     }
 
     satelliteStatus._start();
+    final forced = _forced.contains(at);
     SatelliteTile? tile, kept;
     try {
-      final data = await readSatelliteTile(name);
-      if (data != null) kept = SatelliteTile.decode(data);
+      kept = await _readKept(z, x, y);
       if (kept != null) await display(kept);
-      tile = await composeSatelliteTile(
-        z,
-        x,
-        y,
-        base: kept,
-        cancelled: () => cancelled,
-      );
-      if (tile != null) {
-        satelliteStatus.failed = false;
-        if (!identical(tile, kept)) {
-          await display(tile);
-          await writeSatelliteTile(name, tile.encode());
+      if (kept != null && !forced && !_autoUpdate(kept.checked)) {
+        tile = kept;
+      } else {
+        satelliteStatus._tried[at] = DateTime.now();
+        tile = await _updateTile(z, x, y, kept, cancelled: () => cancelled);
+        if (tile != null) {
+          _forced.remove(at);
+          satelliteStatus.failed = false;
+          satelliteStatus._checked[at] = tile.checked;
+          if (!identical(tile.pixels, kept?.pixels)) await display(tile);
         }
       }
     } catch (_) {
-      // Sans réseau, la carte gardée suffit.
-      if (!cancelled && kept == null) satelliteStatus.failed = true;
+      // Sans réseau, la carte gardée suffit, sauf si on vient de demander des
+      // données plus récentes.
+      _forced.remove(at);
+      if (!cancelled && (kept == null || forced)) satelliteStatus.failed = true;
     } finally {
       satelliteStatus._end();
     }
@@ -1096,25 +1245,52 @@ class SatelliteSnowLegend extends StatelessWidget {
   );
 }
 
-/// Enneigement d'une tuile pour la vue 3D : carte gardée sur l'appareil,
-/// complétée par les nouveaux passages du satellite (et gardée à son tour).
-/// Null si aucune image n'est lisible.
-Future<SatelliteTile?> satelliteSnowTile(int z, int x, int y) async {
-  final name = '${z}_${x}_$y';
-  SatelliteTile? kept;
-  try {
-    final data = await readSatelliteTile(name);
-    if (data != null) kept = SatelliteTile.decode(data);
-  } catch (_) {}
-  try {
-    final tile = await composeSatelliteTile(z, x, y, base: kept);
-    if (tile != null && !identical(tile, kept)) {
-      await writeSatelliteTile(name, tile.encode());
-    }
-    return tile ?? kept;
-  } catch (_) {
-    // Sans réseau, la carte gardée suffit.
-    if (kept != null) return kept;
-    rethrow;
+Future<SatelliteTile?> _readKept(int z, int x, int y) async {
+  final data = await readSatelliteTile('${z}_${x}_$y');
+  return data == null ? null : SatelliteTile.decode(data);
+}
+
+/// Complète [kept] avec les nouveaux passages et garde le résultat, avec
+/// l'heure de la vérification même si rien n'a changé. Null si abandonné.
+Future<SatelliteTile?> _updateTile(
+  int z,
+  int x,
+  int y,
+  SatelliteTile? kept, {
+  bool Function()? cancelled,
+}) async {
+  var tile = await composeSatelliteTile(
+    z,
+    x,
+    y,
+    base: kept,
+    cancelled: cancelled,
+  );
+  if (tile == null) return null;
+  if (identical(tile, kept)) tile = tile.checkedAt(DateTime.now());
+  await writeSatelliteTile('${z}_${x}_$y', tile.encode());
+  return tile;
+}
+
+/// Enneigement d'une tuile pour la vue 3D, avec la même règle d'âge que la
+/// carte. Une tuile gardée revient tout de suite ; `next` dit la suite :
+/// 'update' (redemander avec [update], pour la mettre à jour), 'ask'
+/// (demander d'abord à l'utilisateur) ou null.
+Future<(SatelliteTile, String?)?> satelliteSnowTile(
+  int z,
+  int x,
+  int y, {
+  bool update = false,
+}) async {
+  final kept = await _readKept(z, x, y);
+  if (kept != null && !update) {
+    final next = _autoUpdate(kept.checked)
+        ? 'update'
+        : SnowAge.of(kept.checked) == SnowAge.ask && _recentAnswer == null
+        ? 'ask'
+        : null;
+    return (kept, next);
   }
+  final tile = await _updateTile(z, x, y, kept);
+  return tile == null ? null : (tile, null);
 }

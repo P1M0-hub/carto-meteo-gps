@@ -568,13 +568,18 @@ async function loadSnow() {
     }
     g.putImageData(img, (x-x0)*256, (y-y0)*256);
   };
+  // Tuiles gardées par Spot depuis plus de 24 h : à actualiser d'office (plus de
+  // 4 jours) ou après une question, posée une fois pour toute la zone.
+  const dems = new Map(), stale = [];
+  const dem = (x, y) => { const k = x + '/' + y; if (!dems.has(k)) dems.set(k, demTile(z, x, y).catch(() => null)); return dems.get(k); };
   const worker = async () => {
     while (next < jobs.length) {
       const [x, y] = jobs[next++];
       try {
-        const [r, dem] = await Promise.all([ask('snow', {z, x, y}), demTile(z, x, y).catch(() => null)]);
+        const [r, d] = await Promise.all([ask('snow', {z, x, y}), dem(x, y)]);
         if (key !== snowKey) return;
-        if (r?.px) { paint(x, y, r.px, dem); if (r.newest && (!newest || r.newest > newest)) newest = r.newest; }
+        if (r?.next) stale.push({x, y, next: r.next, checked: r.checked});
+        if (r?.px) { paint(x, y, r.px, d); if (r.newest && (!newest || r.newest > newest)) newest = r.newest; }
       } catch (err) { failed++; lastErr = err.message; }
       if (key !== snowKey) return;
       done++;
@@ -584,6 +589,34 @@ async function loadSnow() {
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   if (key !== snowKey) return;
+  const old = stale.filter(t => t.next === 'ask');
+  let todo = stale.filter(t => t.next === 'update');
+  if (old.length) {
+    status('snow', null);
+    const yes = await ask('snowAsk', {checked: Math.min(...old.map(t => t.checked))}, 86400000).catch(() => false);
+    if (key !== snowKey) return;
+    if (yes) todo = stale;
+  }
+  if (todo.length) {
+    // La carte gardée reste affichée pendant la mise à jour, et sans réseau.
+    const n = todo.length, wait = i => status('snow', `Enneigement satellite : mise à jour (${i} / ${n})…`, {info: true});
+    let i = 0, ok = 0, missed = 0; wait(0);
+    const updater = async () => {
+      while (i < n) {
+        const {x, y} = todo[i++];
+        try {
+          const [r, d] = await Promise.all([ask('snow', {z, x, y, update: true}), dem(x, y)]);
+          if (key !== snowKey) return;
+          if (r?.px) { paint(x, y, r.px, d); if (r.newest && (!newest || r.newest > newest)) newest = r.newest; src.updateImage({url: cv.toDataURL(), coordinates: co}); }
+        } catch (err) { missed++; }
+        if (key !== snowKey) return;
+        wait(++ok);
+      }
+    };
+    await Promise.all([updater(), updater(), updater(), updater()]);
+    if (key !== snowKey) return;
+    if (missed) { status('snow', 'Enneigement satellite : mise à jour impossible, la carte gardée reste affichée.', {info: true}); setTimeout(() => notes.snow?.info && status('snow', null), 6000); return; }
+  }
   if (failed === total) { snowKey = null; status('snow', `Enneigement satellite indisponible (${lastErr || 'réseau'}). Décochez puis recochez « Neige au sol » pour réessayer.`); }
   else { const when = newest ? ` (image du ${new Date(newest).toLocaleDateString('fr-FR', {day:'numeric', month:'long'})})` : ''; status('snow', `Enneigement satellite Copernicus${when} : neige en blanc.`, {info: true}); setTimeout(() => notes.snow?.info && status('snow', null), 6000); }
 }

@@ -11,6 +11,7 @@ import 'meteo3d_bridge.dart';
 import 'meteo3d_frame.dart'
     if (dart.library.js_interop) 'meteo3d_frame_web.dart';
 import 'place_actions.dart';
+import 'satellite_snow.dart' show askSatelliteUpdate;
 import 'weather.dart';
 
 /// Météo en 3D autour d'un point : relief, nuages, pluie ou neige qui
@@ -108,7 +109,11 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
     ..addJavaScriptChannel(
       'SpotBridge',
       onMessageReceived: (m) async {
-        final a = await meteo3dAnswer(m.message);
+        final a = await meteo3dAnswer(
+          m.message,
+          askSnow: (checked) async =>
+              mounted && await askSatelliteUpdate(context, checked),
+        );
         if (!mounted) return;
         await _web.runJavaScript(
           'window.spotReply && spotReply(${jsonEncode(a)})',

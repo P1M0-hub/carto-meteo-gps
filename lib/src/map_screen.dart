@@ -177,9 +177,8 @@ class _MapScreenState extends State<MapScreen> {
     return (s.grid, s.hour);
   }
 
-  PrecipStep? get _shownStep => _steps.isEmpty
-      ? null
-      : _steps[_gridHour.clamp(0, _steps.length - 1)];
+  PrecipStep? get _shownStep =>
+      _steps.isEmpty ? null : _steps[_gridHour.clamp(0, _steps.length - 1)];
 
   /// Image radar affichée, mesurée ou prolongée.
   bool get _radarShown => _shownStep != null && !_shownStep!.forecast;
@@ -284,7 +283,9 @@ class _MapScreenState extends State<MapScreen> {
       onHide: _recorder.flush,
       onPause: _recorder.flush,
       onDetach: _recorder.flush,
+      onResume: _reviewSatellite,
     );
+    satelliteStatus.addListener(_reviewSatellite);
     _loadPrefs();
     if (kIsWeb) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkInterrupted());
@@ -594,6 +595,7 @@ class _MapScreenState extends State<MapScreen> {
     _radarTimer?.cancel();
     _placeActionsHide?.cancel();
     _life.dispose();
+    satelliteStatus.removeListener(_reviewSatellite);
     _recorder.removeListener(_onRecorder);
     mapDownload.removeListener(_onMapDownload);
     leftHanded.removeListener(_onHand);
@@ -617,6 +619,7 @@ class _MapScreenState extends State<MapScreen> {
       if (!mounted) return;
       setState(() {}); // libellés selon le zoom
       if (_wField == WeatherField.snowDepth) _loadGrid();
+      _reviewSatellite();
       if (_webcams) _loadWebcams();
       if (_balises) _loadBalises();
       if (_huts) _loadHuts();
@@ -710,6 +713,41 @@ class _MapScreenState extends State<MapScreen> {
   /// Hauteur de neige affichée avec les images satellite Copernicus.
   bool get _satelliteOn =>
       _wField == WeatherField.snowDepth && snowSource == satelliteSnowSource;
+
+  bool _askingSatellite = false;
+
+  void _refreshSatellite(Iterable<(int, int, int)> tiles) =>
+      setState(() => refreshSatelliteSnow(tiles));
+
+  /// Enneigement gardé depuis plus de 24 h dans la zone affichée : demande une
+  /// fois s'il faut l'actualiser ; après 4 jours, l'actualise d'office.
+  Future<void> _reviewSatellite() async {
+    if (!mounted ||
+        !_satelliteOn ||
+        _askingSatellite ||
+        satelliteStatus.loading ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        _safeZoom().round() < satelliteMinZoom) {
+      return;
+    }
+    List<(int, int, int)> toUpdate() =>
+        satelliteStatus.review(_map.camera.visibleBounds, _safeZoom()).update;
+    final checked = satelliteStatus
+        .review(_map.camera.visibleBounds, _safeZoom())
+        .ask;
+    if (checked != null) {
+      _askingSatellite = true;
+      try {
+        await askSatelliteUpdate(context, checked);
+      } finally {
+        _askingSatellite = false;
+      }
+      if (!mounted) return;
+    }
+    // Après un « Actualiser », les tuiles de plus de 24 h en font partie.
+    final tiles = toUpdate();
+    if (tiles.isNotEmpty) _refreshSatellite(tiles);
+  }
 
   Future<void> _loadGrid() async {
     final f = _wField;
@@ -3724,7 +3762,9 @@ class _MapScreenState extends State<MapScreen> {
       sourceValue: snowSource,
       onSource: onSource,
       busy: satelliteStatus.loading,
-      onRefresh: () => setState(refreshSatelliteSnow),
+      onRefresh: () => _refreshSatellite(
+        satelliteStatus.tilesIn(_map.camera.visibleBounds, _safeZoom()),
+      ),
       opacityId: WeatherField.snowDepth.name,
       onClose: () => _setField(null),
       extra: Column(
