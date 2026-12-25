@@ -299,7 +299,7 @@ Future<void> showAnnonceMessages(BuildContext context, {DateTime? now}) async {
     final p = await SharedPreferences.getInstance();
     final seen = {
       for (final s in p.getStringList(_kSeen) ?? const <String>[])
-        if (int.tryParse(s) case final n?) n,
+        ?int.tryParse(s),
     };
     final list = messagesToShow(
       a.messages,
