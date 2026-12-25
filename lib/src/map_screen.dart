@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'app_only.dart';
 import 'avalanche_sheet.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
@@ -1834,13 +1835,23 @@ class _MapScreenState extends State<MapScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        // Ma sortie (REC) : pas dans la version web.
-                        if (!kIsWeb && SortieSettings.enabled.value)
+                        // Version web : enregistrement et position grisés,
+                        // un appui renvoie vers l'appli Android.
+                        if (kIsWeb) ...const [
+                          AppOnlyButton(
+                            icon: Icons.fiber_manual_record,
+                            label: 'Enregistrer',
+                          ),
+                          AppOnlyButton(
+                            icon: Icons.location_searching,
+                            label: 'Ma position',
+                          ),
+                        ] else if (SortieSettings.enabled.value)
                           _sortieButton(() async {
                             if (!persistent) Navigator.pop(ctx);
                             await _onSortieButton();
                           })
-                        else if (!kIsWeb)
+                        else
                           _drawerButton(
                             Icon(
                               _recorder.recording
@@ -1857,20 +1868,21 @@ class _MapScreenState extends State<MapScreen> {
                               await _toggleRecording();
                             },
                           ),
-                        _drawerButton(
-                          Icon(
-                            _follow
-                                ? Icons.my_location
-                                : Icons.location_searching,
-                            color: spotYellow,
-                            size: 28,
+                        if (!kIsWeb)
+                          _drawerButton(
+                            Icon(
+                              _follow
+                                  ? Icons.my_location
+                                  : Icons.location_searching,
+                              color: spotYellow,
+                              size: 28,
+                            ),
+                            'Position',
+                            () {
+                              if (!persistent) Navigator.pop(ctx);
+                              _locate();
+                            },
                           ),
-                          'Position',
-                          () {
-                            if (!persistent) Navigator.pop(ctx);
-                            _locate();
-                          },
-                        ),
                         // Paramètres : le logo soleil sobre, comme pour les
                         // réglages des cartes.
                         _drawerButton(

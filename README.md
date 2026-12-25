@@ -46,7 +46,7 @@ Spot s'ouvre aussi dans un navigateur, sans rien installer : https://spot.maxoff
 Elle est mise à jour en même temps que l'APK, par le workflow « Publier une version ».
 
 Ce qui change par rapport à l'appli Android :
-- les traces sont gardées dans le navigateur de l'appareil (les partager en GPX pour les conserver) ; l'enregistrement s'arrête si la page est fermée ou l'écran éteint ;
+- les boutons « Enregistrer » et « Ma position » sont grisés : un appui explique qu'ils ne marchent que dans l'appli Android et propose de la télécharger (`lib/src/app_only.dart`) ;
 - pas de cartes hors ligne ni de mises à jour dans l'appli (le site est toujours à jour) ;
 - sur GitHub Pages, pas de sorties ski de rando ni de stations SLF, et refuges de refuges.info seulement : Camptocamp, Skitour et l'API des stations SLF refusent les appels depuis un site web (voir « Avec le serveur PHP » ci-dessous) ;
 - pas de clé Windy ni Skitour intégrées (elles seraient lisibles par tous) : pour les webcams, chacun saisit sa clé Windy dans Paramètres > Comptes, sauf avec le serveur PHP.
