@@ -268,6 +268,9 @@ void main() {
     // d n'est pas encore téléchargée : elle est sautée.
     order(['b-1.mp4', 'a-1.mp4', 'd-1.mp4', 'c-1.mp4', 'a-1.mp4', 3]);
     expect([for (var i = 0; i < 6; i++) await next()].join(), 'bacaba');
+    // Vidéo renommée sur le site, ordre pas encore corrigé : même place.
+    order(['c-7.mp4']);
+    expect(await next(), 'c');
     // Ordre raccourci sur le site : on repart sans erreur.
     order(['c-1.mp4']);
     expect(await next(), 'c');

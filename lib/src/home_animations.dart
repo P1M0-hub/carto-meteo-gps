@@ -53,9 +53,7 @@ const _listName = 'liste.json';
 
 /// Titre de secours : « couches-meteo-1.mp4 » donne « Couches meteo ».
 String _titleFrom(String file) {
-  final t = file
-      .replaceFirst(RegExp(r'(-\d+)?\.mp4$'), '')
-      .replaceAll('-', ' ');
+  final t = _stem(file).replaceAll('-', ' ');
   return t.isEmpty ? file : t[0].toUpperCase() + t.substring(1);
 }
 
@@ -90,6 +88,7 @@ List<HomeAnimation> parseHomeAnimations(String body) {
 /// Ordre de passage à l'ouverture, clé `ouverture` de la liste du site :
 /// `{"animations":[…],"ouverture":["a-1.mp4","b-1.mp4","a-1.mp4"]}`.
 /// Une vidéo peut y revenir plusieurs fois. Vide : pas d'ordre donné.
+/// Le numéro final ne compte pas : « a-2.mp4 » garde la place de « a-1.mp4 ».
 List<String> parseOpeningOrder(String body) {
   final json = jsonDecode(body);
   final list = json is Map ? json['ouverture'] : null;
@@ -99,6 +98,9 @@ List<String> parseOpeningOrder(String body) {
       if (f is String && _safeName.hasMatch(f)) f,
   ];
 }
+
+/// « couches-meteo-1.mp4 » donne « couches-meteo ».
+String _stem(String file) => file.replaceFirst(RegExp(r'(-\d+)?\.mp4$'), '');
 
 Future<List<String>> _openingOrder(Directory d) async {
   try {
@@ -133,9 +135,10 @@ Future<File?> pickHomeAnimation({Directory? dir, Random? random}) async {
     for (var i = 0; i < order.length; i++) {
       final at = (step + i) % order.length;
       for (final f in files) {
-        if (f.uri.pathSegments.last != order[at]) continue;
+        final name = f.uri.pathSegments.last;
+        if (_stem(name) != _stem(order[at])) continue;
         await p.setInt(_kStep, (at + 1) % order.length);
-        await p.setString(_kLast, order[at]);
+        await p.setString(_kLast, name);
         return f;
       }
     }
