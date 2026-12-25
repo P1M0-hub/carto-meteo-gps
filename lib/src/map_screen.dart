@@ -1888,7 +1888,7 @@ class _MapScreenState extends State<MapScreen> {
                         // réglages des cartes.
                         _drawerButton(
                           const SpotLogo(size: 28, mono: true),
-                          'Paramètres',
+                          'Menu',
                           () {
                             if (!persistent) Navigator.pop(ctx);
                             _openSettings();
