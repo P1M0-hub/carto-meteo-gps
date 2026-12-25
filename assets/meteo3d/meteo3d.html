@@ -168,8 +168,8 @@ let center = (() => {
 })();
 // Modèles du météogramme de Spot (du plus précis au moins précis) : pour
 // chaque heure et chaque variable, la valeur du premier modèle qui la donne.
-// un modèle seul est complété par Open-Meteo auto ; une chaîne (Pimotatique,
-// Automatique) finit déjà par un modèle qui couvre tout (ECMWF)
+// un modèle seul est complété par Open-Meteo auto ; une chaîne (Pimotatique)
+// finit déjà par un modèle qui couvre tout (ECMWF)
 const chain = ms => !ms?.length ? null : ms.length > 1 ? ms : [...new Set([...ms, 'best_match'])];
 let MODELS = chain(START?.models);
 // Profil vertical (nuages, température par altitude) : certains modèles ne
@@ -219,6 +219,8 @@ function status(kind, msg, opt = {}) {
 function explain(e) {
   const m = String(e?.message || e || '');
   if (e?.name === 'TimeoutError' || /timeout|délai/i.test(m)) return 'Le service de prévisions (Open-Meteo) met trop de temps à répondre. Le réseau est peut-être lent : réessayez dans un moment.';
+  if (/minutely|one minute/i.test(m)) return 'Quota de prévisions autorisé à la minute dépassé. Veuillez patienter une minute, puis touchez Réessayer.';
+  if (/hourly/i.test(m)) return 'Quota de prévisions autorisé à l\'heure dépassé. Réessayez plus tard, ou depuis un autre réseau (Wi-Fi ou données mobiles).';
   if (/limit|too many|429/i.test(m)) return 'Trop de demandes de prévisions aujourd\'hui depuis ce réseau : la limite gratuite d\'Open-Meteo est atteinte. Réessayez plus tard, ou depuis un autre réseau (Wi-Fi ou données mobiles).';
   if (!navigator.onLine || /failed to fetch|networkerror|load failed|network/i.test(m)) return 'Pas de connexion : les prévisions n\'ont pas pu être chargées. Vérifiez le réseau, puis touchez Réessayer.';
   return `Le service de prévisions (Open-Meteo) a refusé la demande (${m}). Réessayez dans quelques minutes.`;

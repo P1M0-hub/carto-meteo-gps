@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'country_grid.dart';
 import 'meteo3d_bridge.dart';
 import 'meteo3d_frame.dart'
     if (dart.library.js_interop) 'meteo3d_frame_web.dart';
@@ -27,10 +28,45 @@ bool get meteo3dAvailable =>
     defaultTargetPlatform == TargetPlatform.android ||
     defaultTargetPlatform == TargetPlatform.iOS;
 
-/// Sources proposées dans la page 3D (menu au-dessus du météogramme) : celles
-/// du mode choisi dans Spot (Pimotatique, Automatique, Données brutes).
+/// Mode automatique de la vue 3D, hors des pays Pimotatique : un seul modèle,
+/// celui qu'Open-Meteo juge le meilleur sur place. Environ 110 appels par
+/// ouverture ; le mode Automatique de Spot, avec tous ses modèles, en
+/// demanderait plus de 1 000, au-delà du quota de 600 à la minute.
+const autoLight3d = WeatherModel(
+  'auto_light',
+  'Automatique léger',
+  'Le meilleur modèle selon le lieu',
+  chain: ['best_match'],
+);
+
+/// Choix proposés dans la vue 3D.
+List<WeatherModel> get models3d => modelMode.value == ModelMode.raw
+    ? enabledModels
+    : [
+        for (final c in modelCountries)
+          if (enabledCountries.value.contains(c.code) ||
+              modelMode.value == ModelMode.auto ||
+              selectedModel.value.id == 'pimo_${c.code}')
+            c.model,
+        autoLight3d,
+      ];
+
+/// Choix de départ de la vue 3D : en France, Suisse, Italie, Autriche et
+/// Norvège, le Pimotatique choisi dans Spot (celui du pays en mode
+/// Automatique) ; ailleurs, [autoLight3d].
+WeatherModel model3dAt(LatLng p) {
+  if (modelMode.value == ModelMode.raw) return selectedModel.value;
+  final country = pimoCountryAt(p);
+  if (country == null) return autoLight3d;
+  return modelMode.value == ModelMode.auto
+      ? modelById('pimo_$country')
+      : selectedModel.value;
+}
+
+/// Sources proposées dans la page 3D (menu au-dessus du météogramme) : voir
+/// [models3d].
 List<Map<String, Object>> meteo3dSources() => [
-  for (final m in enabledModels)
+  for (final m in models3d)
     {
       'id': m.id,
       'name': m.name,
@@ -44,29 +80,21 @@ List<Map<String, Object>> meteo3dSources() => [
 ];
 
 /// Adresse de la page 3D dans Spot web, relative au site de l'appli.
-String meteo3dWebUrl(
-  LatLng point,
-  String? name, {
-  List<String> models = const [],
-}) => Uri(
+String meteo3dWebUrl(LatLng point, String? name) => Uri(
   path: 'meteo3d/',
   queryParameters: {
     'lat': point.latitude.toStringAsFixed(4),
     'lon': point.longitude.toStringAsFixed(4),
     'nom': ?name,
-    if (models.isNotEmpty) 'modeles': models.join(','),
-    'source': selectedModel.value.id,
+    'modeles': model3dAt(point).requestModels.join(','),
+    'source': model3dAt(point).id,
     'sources': base64Url.encode(utf8.encode(jsonEncode(meteo3dSources()))),
   },
 ).toString();
 
 /// Page web complète : MapLibre inséré dans la page, point de départ donné
 /// par [start].
-Future<String> meteo3dHtml(
-  LatLng point,
-  String? name, {
-  List<String> models = const [],
-}) async {
+Future<String> meteo3dHtml(LatLng point, String? name) async {
   final html = await rootBundle.loadString('assets/meteo3d/meteo3d.html');
   final css = await rootBundle.loadString('assets/meteo3d/maplibre-gl.css');
   final js = await rootBundle.loadString('assets/meteo3d/maplibre-gl.js');
@@ -74,8 +102,8 @@ Future<String> meteo3dHtml(
     'lat': point.latitude,
     'lon': point.longitude,
     'name': ?name,
-    if (models.isNotEmpty) 'models': models,
-    'source': selectedModel.value.id,
+    'models': model3dAt(point).requestModels,
+    'source': model3dAt(point).id,
     'sources': meteo3dSources(),
   });
   return html
@@ -87,22 +115,13 @@ Future<String> meteo3dHtml(
 }
 
 class Meteo3dPage extends StatefulWidget {
-  const Meteo3dPage({
-    super.key,
-    required this.point,
-    this.name,
-    this.models = const [],
-    this.onGram,
-  });
+  const Meteo3dPage({super.key, required this.point, this.name, this.onGram});
   final LatLng point;
   final String? name;
 
   /// Bouton météogramme à côté du retour. Absent : la 3D a été ouverte
   /// depuis le météogramme, le bouton y revient simplement.
   final VoidCallback? onGram;
-
-  /// Modèles du météogramme (Open-Meteo), du plus précis au moins précis.
-  final List<String> models;
 
   @override
   State<Meteo3dPage> createState() => _Meteo3dPageState();
@@ -149,7 +168,6 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
     meteo3dHtml(
       widget.point,
       widget.name,
-      models: widget.models,
     ).then((h) => _web.loadHtmlString(h, baseUrl: _base));
   }
 
@@ -160,13 +178,7 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
       children: [
         SafeArea(
           child: kIsWeb
-              ? meteo3dFrame(
-                  meteo3dWebUrl(
-                    widget.point,
-                    widget.name,
-                    models: widget.models,
-                  ),
-                )
+              ? meteo3dFrame(meteo3dWebUrl(widget.point, widget.name))
               : WebViewWidget(controller: _web),
         ),
         SafeArea(

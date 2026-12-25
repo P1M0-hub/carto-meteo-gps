@@ -54,13 +54,17 @@ final omCallsToday = ValueNotifier<double>(0);
 
 /// Erreur claire quand Open-Meteo refuse (quota atteint).
 class OmQuotaExceeded implements Exception {
-  OmQuotaExceeded(this.reason, this.until);
+  OmQuotaExceeded(this.reason, this.until, {this.minute = false});
+
+  /// Limite à la minute : il suffit d'attendre un peu.
+  final bool minute;
   final String reason;
   final DateTime until;
   @override
-  String toString() =>
-      'Quota gratuit d\'Open-Meteo atteint ($reason). '
-      'Les données déjà chargées restent affichées.';
+  String toString() => minute
+      ? 'Quota autorisé à la minute dépassé. Veuillez patienter.'
+      : 'Quota gratuit d\'Open-Meteo atteint ($reason). '
+            'Les données déjà chargées restent affichées.';
 }
 
 class _Entry {
@@ -84,6 +88,7 @@ bool _loaded = false;
 Timer? _saveTimer;
 DateTime? _blockedUntil;
 String _blockedReason = '';
+bool _blockedMinute = false;
 String _callsDay = '';
 
 /// Taille maximale gardée sur le téléphone (caractères JSON).
@@ -299,7 +304,9 @@ Future<List<Map<String, dynamic>>> omFetch({
     final blocked = _blockedUntil;
     final isBlocked = blocked != null && omNow().isBefore(blocked);
     try {
-      if (isBlocked) throw OmQuotaExceeded(_blockedReason, blocked);
+      if (isBlocked) {
+        throw OmQuotaExceeded(_blockedReason, blocked, minute: _blockedMinute);
+      }
       final vars = [
         for (final k in ['hourly', 'daily', 'current'])
           if (params[k] case final v? when v.isNotEmpty) ...v.split(','),
@@ -391,12 +398,13 @@ Future<dynamic> _get(Uri uri, http.Client? client) async {
           ? now.add(const Duration(minutes: 30))
           : now.add(const Duration(minutes: 1));
       _blockedUntil = until;
+      _blockedMinute = !r.contains('daily') && !r.contains('hourly');
       _blockedReason = r.contains('daily')
           ? 'limite du jour, jusqu\'à minuit'
           : r.contains('hourly')
           ? 'limite de l\'heure'
           : 'trop de demandes en une minute';
-      throw OmQuotaExceeded(_blockedReason, until);
+      throw OmQuotaExceeded(_blockedReason, until, minute: _blockedMinute);
     }
     throw Exception('Open-Meteo a répondu ${res.statusCode} $reason'.trim());
   } finally {

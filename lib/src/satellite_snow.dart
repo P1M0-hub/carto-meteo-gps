@@ -26,6 +26,9 @@ import 'satellite_store.dart';
 ///    pas, indice de neige NDSI = (vert - infrarouge) / (vert + infrarouge) ;
 /// 3. sous les nuages, passage précédent du satellite, jusqu'à 30 jours.
 ///
+/// De loin (zooms 7 à 9), seul le classement officiel est lu, en version
+/// réduite ; les ombres sont alors estimées d'après leurs voisines.
+///
 /// Une zone nouvelle se charge en 10 à 25 s et pèse 5 à 15 Mo. La carte
 /// calculée (quelques Ko) est donc gardée sur l'appareil : ensuite, seuls les
 /// nouveaux passages du satellite sont lus, selon l'âge des données (voir
@@ -34,9 +37,11 @@ import 'satellite_store.dart';
 const satelliteSnowAttribution =
     'Contient des données Copernicus Sentinel modifiées';
 
-/// Zooms des tuiles : au-delà de 12, l'image (20 m) est agrandie ; en deçà
-/// de 10, il faudrait lire trop de passages.
-const satelliteMinZoom = 10;
+/// Zooms des tuiles : au-delà de 12, l'image (20 m) est agrandie. En deçà de
+/// [satelliteDetailZoom], carte simplifiée (voir [_composeWide]) ; en deçà de
+/// 7, il faudrait lire trop de passages.
+const satelliteMinZoom = 7;
+const satelliteDetailZoom = 10;
 const satelliteMaxNativeZoom = 12;
 
 const satelliteSnowColor = Color(0xFF1E88E5);
@@ -171,7 +176,7 @@ class _Missing implements Exception {}
 
 Future<Uint8List> _get(String path, {int? from, int? length}) =>
     _gate.run(() async {
-      final res = await _client
+      Future<http.Response> ask() => _client
           .get(
             Uri.parse('$_bucket/$path'),
             headers: from == null
@@ -179,6 +184,14 @@ Future<Uint8List> _get(String path, {int? from, int? length}) =>
                 : {'Range': 'bytes=$from-${from + length! - 1}'},
           )
           .timeout(const Duration(seconds: 30));
+      http.Response res;
+      try {
+        res = await ask();
+      } on http.ClientException {
+        // Une tuile demande des dizaines de lectures : une seule coupure ne
+        // doit pas la faire échouer.
+        res = await ask();
+      }
       if (res.statusCode == 404) throw _Missing();
       if (res.statusCode != 200 && res.statusCode != 206) {
         throw Exception('Images satellite : erreur ${res.statusCode}');
@@ -328,7 +341,7 @@ Uint16List decodeCogTile(Uint8List data, int tile, int bytes, bool predictor) {
 
 /// Début de fichier à lire pour connaître la place des tuiles internes.
 const _headerSize = 16384, _sclHeaderSize = 4096;
-final _headers = _Lru<Cog>(600, (_) => 1);
+final _headers = _Lru<Cog>(1500, (_) => 1);
 final _tiles = _Lru<Uint16List>(64 << 20, (t) => t.lengthInBytes);
 
 Future<Cog> _header(String file) => _headers.get(file, () async {
@@ -793,17 +806,14 @@ class _SceneView {
   }
 }
 
-/// Compose une tuile de carte (Web Mercator). [cancelled] arrête le travail
-/// si la tuile n'est plus à l'écran (renvoie alors null). Avec [base], tuile
-/// déjà calculée, seuls les nouveaux passages sont lus ; s'il n'y en a pas,
-/// renvoie [base].
-Future<SatelliteTile?> composeSatelliteTile(
-  int z,
-  int x,
-  int y, {
-  SatelliteTile? base,
-  bool Function()? cancelled,
-}) async {
+/// Carrés à lire pour une tuile de carte (Web Mercator), coordonnées UTM de
+/// ses pixels dans chaque zone, et taille d'un pixel.
+({
+  Set<MgrsSquare> squares,
+  Map<int, (Float64List, Float64List)> utm,
+  double metersPerPixel,
+})
+_tileGrid(int z, int x, int y) {
   final world = _size * math.pow(2, z);
   double lonAt(double px) => (x * _size + px) / world * 360 - 180;
   double latAt(double py) {
@@ -849,6 +859,242 @@ Future<SatelliteTile?> composeSatelliteTile(
     }
     utm[zone] = (es, ns);
   }
+  return (
+    squares: squares,
+    utm: utm,
+    metersPerPixel:
+        40075016.7 / world * math.cos(latAt(_size / 2) * math.pi / 180),
+  );
+}
+
+/// Là où les nouveaux passages ne montrent rien, l'ancienne carte reste.
+void _keepBase(Uint8List out, Uint16List days, SatelliteTile? base) {
+  if (base == null) return;
+  for (var k = 0; k < out.length; k++) {
+    if (out[k] != 0) continue;
+    out[k] = base.pixels[k];
+    days[k] = base.days[k];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Carte simplifiée, vue de loin.
+
+/// Une tuile couvre jusqu'à une vingtaine de carrés : peu à la fois, pour la
+/// mémoire du téléphone.
+final _wideGate = _Gate(3);
+
+/// Un carré de 100 km vu depuis une tuile de carte.
+class _WideSquare {
+  _WideSquare(this.zone, this.scenes);
+  final int zone;
+
+  /// Passages, du plus récent au plus ancien.
+  final List<SatelliteScene> scenes;
+  var next = 0;
+
+  /// Pixels de la tuile dans ce carré, et leur position dans l'image (la
+  /// même pour tous les passages d'un carré).
+  List<int>? pixels;
+  final at = <int>[];
+}
+
+/// Début d'une image SCL : l'en-tête, puis les versions les plus réduites,
+/// que [_composeWide] lit ainsi le plus souvent en une seule requête.
+Future<Cog> _wideHeader(String file, double metersPerPixel) =>
+    _headers.get(file, () async {
+      final b = await _get(
+        file,
+        from: 0,
+        length: metersPerPixel * 1.5 >= 320 ? 14336 : 40960,
+      );
+      final cog = Cog.parse(b);
+      if (cog == null) throw Exception('Image satellite illisible');
+      for (final l in cog.levels) {
+        for (var i = 0; i < l.offsets.length; i++) {
+          final from = l.offsets[i], to = from + l.counts[i];
+          if (from == to || to > b.length) continue;
+          await _tiles.get(
+            '$file#${l.width}#$i',
+            () async => decodeCogTile(
+              Uint8List.sublistView(b, from, to),
+              l.tile,
+              cog.bytes,
+              cog.predictor,
+            ),
+          );
+        }
+      }
+      return cog;
+    });
+
+/// Compose une tuile vue de loin avec le seul classement SCL réduit (160 à
+/// 320 m), quelques dizaines de Ko par passage. Les images qui tranchent les
+/// ombres seraient vingt fois plus lourdes : on les estime (voir
+/// [fillShade]).
+Future<SatelliteTile?> _composeWide(
+  List<List<(MgrsSquare, SatelliteScene)>> lists,
+  Map<int, (Float64List, Float64List)> utm,
+  double metersPerPixel, {
+  SatelliteTile? base,
+  bool Function()? cancelled,
+}) => _wideGate.run(() async {
+  final out = Uint8List(_size * _size), days = Uint16List(out.length);
+  // Jour où un pixel a été vu à l'ombre, et nombre de fois où il a été
+  // classé en eau ou en ombre.
+  final shadeDay = Uint16List(out.length);
+  final water = Uint8List(out.length), shade = Uint8List(out.length);
+  final seen = {
+    ...?base?.seen,
+    for (final l in lists)
+      for (final p in l) p.$2.path,
+  };
+  final squares = [
+    for (final l in lists)
+      if (l.isNotEmpty)
+        _WideSquare(l.first.$1.zone, [for (final (_, p) in l) p]),
+  ];
+
+  Future<(_WideSquare, SatelliteScene, int Function(int))?> open(
+    _WideSquare s,
+    SatelliteScene scene,
+  ) async {
+    final Cog cog;
+    try {
+      cog = await _wideHeader(_SceneView._file(scene, 'SCL'), metersPerPixel);
+      final level = cog.levels.lastWhere(
+        (l) => cog.span / l.width <= metersPerPixel * 1.5,
+        orElse: () => cog.levels.first,
+      );
+      final w = level.width;
+      if (s.pixels == null) {
+        final (es, ns) = utm[s.zone]!;
+        final res = cog.span / w;
+        final pixels = s.pixels = <int>[];
+        for (var k = 0; k < out.length; k++) {
+          final cx = ((es[k] - cog.left) / res).floor();
+          final cy = ((cog.top - ns[k]) / res).floor();
+          if (cx < 0 || cy < 0 || cx >= w || cy >= level.height) continue;
+          pixels.add(k);
+          s.at.add(cy * w + cx);
+        }
+      }
+      if (s.pixels!.isEmpty) return null;
+      return (s, scene, await _SceneView._read(scene, 'SCL', w, s.at));
+    } on _Missing {
+      // Image en cours de publication : à relire la prochaine fois.
+      if (DateTime.now().difference(scene.day).inDays < 3) {
+        seen.remove(scene.path);
+      }
+      return null;
+    }
+  }
+
+  while (true) {
+    if (cancelled?.call() ?? false) return null;
+    final batch = <Future<(_WideSquare, SatelliteScene, int Function(int))?>>[];
+    for (final s in squares) {
+      // Carré assez rempli : inutile de remonter plus loin dans le temps. Les
+      // pixels à l'ombre le restent d'un passage à l'autre.
+      final pixels = s.pixels;
+      if (pixels != null) {
+        final left = pixels.where((k) => out[k] == 0 && shade[k] < 2).length;
+        if (left <= pixels.length * 0.08) continue;
+      }
+      for (var n = 0; n < _batchPerSquare && s.next < s.scenes.length; n++) {
+        batch.add(open(s, s.scenes[s.next++]));
+      }
+    }
+    if (batch.isEmpty) break;
+    final views = (await Future.wait(batch)).nonNulls.toList()
+      ..sort((a, b) => b.$2.day.compareTo(a.$2.day));
+    for (final (s, scene, scl) in views) {
+      final pixels = s.pixels!, day = _dayNumber(scene.day);
+      for (var i = 0; i < pixels.length; i++) {
+        final k = pixels[i];
+        if (out[k] != 0) continue;
+        final c = scl(s.at[i]);
+        final state = sclPixel(c);
+        if (state != SnowPixel.unknown) {
+          out[k] = state.index;
+          days[k] = day;
+        } else if (sclNeedsNdsi(c)) {
+          if (shade[k] < 255) shade[k]++;
+          if (c == 6 && water[k] < 255) water[k]++;
+          if (shadeDay[k] == 0) shadeDay[k] = day;
+        }
+      }
+    }
+  }
+
+  _keepBase(out, days, base);
+  for (var k = 0; k < out.length; k++) {
+    // Un lac est classé en eau presque à chaque passage ; une pente à
+    // l'ombre, tantôt en eau, tantôt en ombre.
+    if (out[k] == 0 && water[k] >= 2 && water[k] >= shade[k] * 0.8) {
+      out[k] = SnowPixel.water.index;
+      days[k] = shadeDay[k];
+    }
+  }
+  fillShade(out, days, shadeDay);
+  return SatelliteTile(out, days, seen, checked: DateTime.now());
+});
+
+/// Donne aux pixels encore inconnus de [out], vus à l'ombre le jour
+/// [shadeDay] (0 : jamais), l'état le plus fréquent autour d'eux. Les nuages
+/// restent sans couleur, et une grande zone d'ombre aussi en son milieu.
+void fillShade(Uint8List out, Uint16List days, Uint16List shadeDay) {
+  var todo = [
+    for (var k = 0; k < out.length; k++)
+      if (out[k] == 0 && shadeDay[k] != 0) k,
+  ];
+  for (var pass = 0; pass < 12 && todo.isNotEmpty; pass++) {
+    final found = <(int, int)>[], rest = <int>[];
+    for (final k in todo) {
+      final x = k % _size, y = k ~/ _size;
+      var snow = 0, bare = 0;
+      for (
+        var ny = math.max(0, y - 1);
+        ny <= math.min(_size - 1, y + 1);
+        ny++
+      ) {
+        for (
+          var nx = math.max(0, x - 1);
+          nx <= math.min(_size - 1, x + 1);
+          nx++
+        ) {
+          final v = out[ny * _size + nx];
+          if (v == SnowPixel.snow.index) snow++;
+          if (v == SnowPixel.bare.index) bare++;
+        }
+      }
+      if (snow + bare == 0) {
+        rest.add(k);
+      } else {
+        found.add((k, (snow >= bare ? SnowPixel.snow : SnowPixel.bare).index));
+      }
+    }
+    if (found.isEmpty) break;
+    for (final (k, v) in found) {
+      out[k] = v;
+      days[k] = shadeDay[k];
+    }
+    todo = rest;
+  }
+}
+
+/// Compose une tuile de carte (Web Mercator). [cancelled] arrête le travail
+/// si la tuile n'est plus à l'écran (renvoie alors null). Avec [base], tuile
+/// déjà calculée, seuls les nouveaux passages sont lus ; s'il n'y en a pas,
+/// renvoie [base].
+Future<SatelliteTile?> composeSatelliteTile(
+  int z,
+  int x,
+  int y, {
+  SatelliteTile? base,
+  bool Function()? cancelled,
+}) async {
+  final (:squares, :utm, :metersPerPixel) = _tileGrid(z, x, y);
 
   final lists = await Future.wait([
     for (final s in squares)
@@ -859,12 +1105,19 @@ Future<SatelliteTile?> composeSatelliteTile(
       ),
   ]);
   if (base != null && lists.every((l) => l.isEmpty)) return base;
+  if (z < satelliteDetailZoom) {
+    return _composeWide(
+      [for (final l in lists) l.toList()],
+      utm,
+      metersPerPixel,
+      base: base,
+      cancelled: cancelled,
+    );
+  }
   final scenes = [for (final l in lists) ...l]
     ..sort((a, b) => b.$2.day.compareTo(a.$2.day));
 
   final out = Uint8List(_size * _size);
-  final metersPerPixel =
-      40075016.7 / world * math.cos(latAt(_size / 2) * math.pi / 180);
   var left = out.length;
   final days = Uint16List(out.length);
   final seen = {
@@ -961,14 +1214,7 @@ Future<SatelliteTile?> composeSatelliteTile(
       }
     }
   }
-  // Là où les nouveaux passages ne montrent rien, l'ancienne carte reste.
-  if (base != null) {
-    for (var k = 0; k < out.length; k++) {
-      if (out[k] != 0) continue;
-      out[k] = base.pixels[k];
-      days[k] = base.days[k];
-    }
-  }
+  _keepBase(out, days, base);
   return SatelliteTile(out, days, seen, checked: DateTime.now());
 }
 

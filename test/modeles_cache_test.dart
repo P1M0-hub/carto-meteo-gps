@@ -256,6 +256,38 @@ void main() {
       expect(calls, 2);
     });
 
+    test('quota à la minute : message d\'attente', () async {
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'error': true,
+            'reason':
+                'Minutely API request limit exceeded. '
+                'Please try again in one minute.',
+          }),
+          429,
+        ),
+      );
+      // La deuxième demande est refusée par Spot, avec le même message.
+      for (var i = 0; i < 2; i++) {
+        await expectLater(
+          omFetch(
+            points: [const LatLng(46, 7)],
+            params: const {'hourly': 'snow_depth'},
+            models: ['best_match'],
+            client: client,
+          ),
+          throwsA(
+            predicate(
+              (e) =>
+                  '$e' ==
+                  'Quota autorisé à la minute dépassé. Veuillez patienter.',
+            ),
+          ),
+        );
+      }
+    });
+
     test('quota atteint : plus de demandes, données gardées', () async {
       final now = DateTime(2026, 12, 17, 10);
       omNow = () => now;

@@ -11,6 +11,7 @@ import 'meteo3d.dart';
 import 'place_actions.dart';
 import 'radar_point.dart';
 import 'meteogram.dart';
+import 'om_cache.dart';
 import 'settings.dart';
 import 'snow.dart';
 import 'spot_brand.dart';
@@ -331,7 +332,6 @@ class _WeatherPageState extends State<WeatherPage> {
                                 builder: (_) => Meteo3dPage(
                                   point: widget.point,
                                   name: name,
-                                  models: selectedModel.value.requestModels,
                                 ),
                               ),
                             );
@@ -356,7 +356,9 @@ class _WeatherPageState extends State<WeatherPage> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  'Météo indisponible : ${snap.error}',
+                                  snap.error is OmQuotaExceeded
+                                      ? '${snap.error}'
+                                      : 'Météo indisponible : ${snap.error}',
                                   textAlign: TextAlign.center,
                                 ),
                                 TextButton(

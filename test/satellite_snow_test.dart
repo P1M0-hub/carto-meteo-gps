@@ -92,6 +92,46 @@ void main() {
     expect(newScenes([c, b], {'z'}), [c, b]);
   });
 
+  test('carte simplifiée : ombres estimées, nuages laissés vides', () {
+    const w = 256;
+    final out = Uint8List(w * w), days = Uint16List(w * w);
+    final shadeDay = Uint16List(w * w);
+    int at(int x, int y) => y * w + x;
+    // À gauche neige, à droite sol nu, 4 colonnes d'ombre entre les deux.
+    for (var y = 0; y < 20; y++) {
+      for (var x = 0; x < 20; x++) {
+        out[at(x, y)] = (x < 10 ? SnowPixel.snow : SnowPixel.bare).index;
+      }
+      for (var x = 8; x < 12; x++) {
+        out[at(x, y)] = 0;
+        shadeDay[at(x, y)] = 4000;
+      }
+    }
+    // Trou de nuage, puis ombre loin de tout pixel connu.
+    out[at(3, 3)] = 0;
+    shadeDay[at(200, 200)] = 4000;
+    fillShade(out, days, shadeDay);
+    expect(out[at(8, 10)], SnowPixel.snow.index);
+    expect(out[at(11, 10)], SnowPixel.bare.index);
+    expect(days[at(8, 10)], 4000);
+    expect(out[at(3, 3)], SnowPixel.unknown.index);
+    expect(out[at(200, 200)], SnowPixel.unknown.index);
+  });
+
+  test('Sentinel-2 en direct, carte simplifiée (réseau)', () async {
+    final t = (await composeSatelliteTile(9, 265, 182))!;
+    final n = List.filled(SnowPixel.values.length, 0);
+    for (final p in t.pixels) {
+      n[p]++;
+    }
+    // ignore: avoid_print
+    print('${t.oldest} → ${t.newest} ; $n');
+    expect(n[SnowPixel.snow.index], greaterThan(0));
+    expect(n[SnowPixel.unknown.index], lessThan(256 * 256 ~/ 4));
+    final kept = SatelliteTile.decode(t.encode())!;
+    expect(await composeSatelliteTile(9, 265, 182, base: kept), same(kept));
+  }, skip: Platform.environment.containsKey('CI') ? 'réseau' : null);
+
   test('Sentinel-2 en direct (réseau)', () async {
     // Massif du Mont-Blanc, zoom 11.
     final t = (await composeSatelliteTile(11, 1063, 729))!;

@@ -666,7 +666,6 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => Meteo3dPage(
         point: pl.point,
         name: pl.name == 'Point choisi' ? null : pl.name,
-        models: selectedModel.value.requestModels,
         onGram: () {
           Navigator.of(context).pop();
           _showWeather(pl.point, title: pl.name);
@@ -2599,9 +2598,7 @@ class _MapScreenState extends State<MapScreen> {
                   ListTile(
                     leading: const Icon(Icons.mail_outline),
                     title: const Text('Envoyer un message à Spot'),
-                    subtitle: const Text(
-                      'Une idée, un problème, une remarque',
-                    ),
+                    subtitle: const Text('Une idée, un problème, une remarque'),
                     onTap: () => showContactDialog(ctx),
                   ),
                 ]),
@@ -3805,6 +3802,12 @@ class _MapScreenState extends State<MapScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(text, style: const TextStyle(fontSize: 12)),
+          if (!tooFar && zoom.round() < satelliteDetailZoom)
+            const Text(
+              'Carte simplifiée : pentes à l\'ombre estimées. Zoomez pour le '
+              'détail.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
           if (satelliteStatus.failed)
             Text(
               'Images satellite injoignables, réessayez plus tard.',
