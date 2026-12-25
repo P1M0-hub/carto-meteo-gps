@@ -66,10 +66,11 @@ class SourcesPage extends StatelessWidget {
       'Enneigement (source « Copernicus »)',
       'Images des satellites Sentinel-2 : neige ou sol nu, d\'après le '
           'classement officiel des images et, à l\'ombre, l\'indice de neige '
-          'NDSI ; sous les nuages, l\'image précédente. Pas de hauteur de '
+          'NDSI ; sous les nuages, l\'image précédente. Carte dézoomée : '
+          'version simplifiée, ombres estimées. Pas de hauteur de '
           'neige ; la neige cachée sous les arbres peut manquer',
       'Copernicus (UE, ESA), images hébergées par Element 84 et AWS',
-      '20 m',
+      '20 m (160 à 320 m carte dézoomée)',
     ],
     [
       'Risque d\'avalanche',
@@ -241,6 +242,11 @@ class SourcesPage extends StatelessWidget {
               [
                 'Reste de l\'Europe',
                 'Localités de 500 habitants ou plus : GeoNames (CC BY 4.0)',
+              ],
+              [
+                'Sommets',
+                'Environ 21 000 sommets, surtout dans les Alpes et les '
+                    'Pyrénées : contributeurs de camptocamp.org (CC BY-SA 3.0)',
               ],
             ],
             const [0.8, 2.2],

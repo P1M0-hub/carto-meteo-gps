@@ -126,7 +126,8 @@ setRadius(10);
 // La carte 3D n'est chargée et montrée que dans un disque de 1,5 fois le rayon des données.
 const SHOW = 1.5;
 // vue de départ reprise de la capture de François (22/12) : vue rasante, plus près
-const ZOOM = {10: 12.3, 20: 11.3}, PITCH = 78;
+// MAX_PITCH : au-delà, la vue rasante brouille le dessin (relief et nuages) : on s'arrête juste avant.
+const ZOOM = {10: 12.3, 20: 11.3}, PITCH = 78, MAX_PITCH = 80;
 const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300];
 // Nuanciers de Spot (lib/src/weather_layers.dart, notes/nuanciers-valides.md)
 const PAL = {
@@ -167,8 +168,8 @@ let center = (() => {
 })();
 // Modèles du météogramme de Spot (du plus précis au moins précis) : pour
 // chaque heure et chaque variable, la valeur du premier modèle qui la donne.
-// un modèle seul est complété par Open-Meteo auto ; une chaîne (Pimotatique,
-// Automatique) finit déjà par un modèle qui couvre tout (ECMWF)
+// un modèle seul est complété par Open-Meteo auto ; une chaîne (Pimotatique)
+// finit déjà par un modèle qui couvre tout (ECMWF)
 const chain = ms => !ms?.length ? null : ms.length > 1 ? ms : [...new Set([...ms, 'best_match'])];
 let MODELS = chain(START?.models);
 // Profil vertical (nuages, température par altitude) : certains modèles ne
@@ -218,6 +219,8 @@ function status(kind, msg, opt = {}) {
 function explain(e) {
   const m = String(e?.message || e || '');
   if (e?.name === 'TimeoutError' || /timeout|délai/i.test(m)) return 'Le service de prévisions (Open-Meteo) met trop de temps à répondre. Le réseau est peut-être lent : réessayez dans un moment.';
+  if (/minutely|one minute/i.test(m)) return 'Quota de prévisions autorisé à la minute dépassé. Veuillez patienter une minute, puis touchez Réessayer.';
+  if (/hourly/i.test(m)) return 'Quota de prévisions autorisé à l\'heure dépassé. Réessayez plus tard, ou depuis un autre réseau (Wi-Fi ou données mobiles).';
   if (/limit|too many|429/i.test(m)) return 'Trop de demandes de prévisions aujourd\'hui depuis ce réseau : la limite gratuite d\'Open-Meteo est atteinte. Réessayez plus tard, ou depuis un autre réseau (Wi-Fi ou données mobiles).';
   if (!navigator.onLine || /failed to fetch|networkerror|load failed|network/i.test(m)) return 'Pas de connexion : les prévisions n\'ont pas pu être chargées. Vérifiez le réseau, puis touchez Réessayer.';
   return `Le service de prévisions (Open-Meteo) a refusé la demande (${m}). Réessayez dans quelques minutes.`;
@@ -444,7 +447,7 @@ const sky3d = {
 // ---------- carte ----------
 const blank = document.createElement('canvas'); blank.width = blank.height = 4;
 const map = window.map = new maplibregl.Map({
-  container: 'map', center: [center.lon, center.lat], zoom: ZOOM[10] - (innerWidth > 640 ? 0 : 0.6), minZoom: 8, pitch: PITCH, bearing: 170, maxPitch: 85,
+  container: 'map', center: [center.lon, center.lat], zoom: ZOOM[10] - (innerWidth > 640 ? 0 : 0.6), minZoom: 8, pitch: PITCH, bearing: 170, maxPitch: MAX_PITCH,
   attributionControl: false,
   style: {
     version: 8,
@@ -456,7 +459,7 @@ const map = window.map = new maplibregl.Map({
 // angle de vue : curseur vertical, en haut vu de dessus, en bas vu de côté
 {
   const w = document.createElement('div'), r = document.createElement('input');
-  w.id = 'tilt'; r.type = 'range'; r.min = 0; r.max = 85; r.step = 1; r.value = Math.round(map.getPitch());
+  w.id = 'tilt'; r.type = 'range'; r.min = 0; r.max = MAX_PITCH; r.step = 1; r.value = Math.round(map.getPitch());
   r.setAttribute('aria-label', 'Angle de vue');
   w.innerHTML = '<span>Dessus</span>'; w.append(r); w.insertAdjacentHTML('beforeend', '<span>Côté</span>');
   r.addEventListener('input', () => map.jumpTo({center:[center.lon, center.lat], pitch:+r.value}));
@@ -489,7 +492,7 @@ map.doubleClickZoom.disable();
     if (pts.size !== 1 || !last) { last = null; moved = 99; return; } // deux doigts : pincer et tourner
     const dx = e.clientX - last.clientX, dy = e.clientY - last.clientY; last = e;
     moved += Math.abs(dx) + Math.abs(dy);
-    map.jumpTo({center:[center.lon, center.lat], bearing: map.getBearing() - dx*0.35, pitch: Math.max(0, Math.min(85, map.getPitch() - dy*0.25))});
+    map.jumpTo({center:[center.lon, center.lat], bearing: map.getBearing() - dx*0.35, pitch: Math.max(0, Math.min(MAX_PITCH, map.getPitch() - dy*0.25))});
   });
   const up = e => { pts.delete(e.pointerId); if (!pts.size) last = null; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);

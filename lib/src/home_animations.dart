@@ -10,8 +10,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Animations de l'accueil : de courtes vidéos rangées sur le site de Spot
 /// (branche `serveur` de spot-versions, dossier api/animations). L'appli les
-/// télécharge à l'avance et en joue une au hasard à chaque lancement ; sans
-/// animation sur le téléphone, l'accueil montre simplement le logo.
+/// télécharge à l'avance et en joue une à chaque lancement, dans l'ordre fixé
+/// par le site (au hasard s'il n'en donne pas) ; sans animation sur le
+/// téléphone, l'accueil montre simplement le logo.
 ///
 /// Ajouter, remplacer ou retirer une animation se fait sur le site, sans
 /// nouvelle version de l'appli. Une vidéo modifiée doit changer de nom.
@@ -32,6 +33,7 @@ final homeAnimationsSupported =
 final homeAnimationsEnabled = ValueNotifier<bool>(true);
 const _kEnabled = 'homeAnimations';
 const _kLast = 'homeAnimationLast';
+const _kStep = 'homeAnimationStep';
 
 Future<void> loadHomeAnimationSettings() async {
   final p = await SharedPreferences.getInstance();
@@ -51,9 +53,7 @@ const _listName = 'liste.json';
 
 /// Titre de secours : « couches-meteo-1.mp4 » donne « Couches meteo ».
 String _titleFrom(String file) {
-  final t = file
-      .replaceFirst(RegExp(r'(-\d+)?\.mp4$'), '')
-      .replaceAll('-', ' ');
+  final t = _stem(file).replaceAll('-', ' ');
   return t.isEmpty ? file : t[0].toUpperCase() + t.substring(1);
 }
 
@@ -85,11 +85,40 @@ List<HomeAnimation> parseHomeAnimations(String body) {
   ].take(maxAnimations).toList();
 }
 
+/// Ordre de passage à l'ouverture, clé `ouverture` de la liste du site :
+/// `{"animations":[…],"ouverture":["a-1.mp4","b-1.mp4","a-1.mp4"]}`.
+/// Une vidéo peut y revenir plusieurs fois. Vide : pas d'ordre donné.
+/// Le numéro final ne compte pas : « a-2.mp4 » garde la place de « a-1.mp4 ».
+List<String> parseOpeningOrder(String body) {
+  final json = jsonDecode(body);
+  final list = json is Map ? json['ouverture'] : null;
+  if (list is! List) return const [];
+  return [
+    for (final f in list)
+      if (f is String && _safeName.hasMatch(f)) f,
+  ];
+}
+
+/// « couches-meteo-1.mp4 » donne « couches-meteo ».
+String _stem(String file) => file.replaceFirst(RegExp(r'(-\d+)?\.mp4$'), '');
+
+Future<List<String>> _openingOrder(Directory d) async {
+  try {
+    return parseOpeningOrder(
+      await File('${d.path}/$_listName').readAsString(),
+    );
+  } catch (_) {
+    return const [];
+  }
+}
+
 Future<Directory> _defaultDir() async =>
     Directory('${(await getApplicationSupportDirectory()).path}/animations');
 
-/// Choisit au hasard une animation déjà téléchargée, différente de la
-/// précédente s'il y en a plusieurs. Null : aucune, ou réglage désactivé.
+/// Choisit l'animation de ce lancement parmi celles déjà téléchargées : la
+/// suivante dans l'ordre du site, qui reprend au début une fois fini. Sans cet
+/// ordre, une au hasard, différente de la précédente s'il y en a plusieurs.
+/// Null : aucune, ou réglage désactivé.
 Future<File?> pickHomeAnimation({Directory? dir, Random? random}) async {
   if (!homeAnimationsSupported || !homeAnimationsEnabled.value) return null;
   try {
@@ -101,6 +130,18 @@ Future<File?> pickHomeAnimation({Directory? dir, Random? random}) async {
     ];
     if (files.isEmpty) return null;
     final p = await SharedPreferences.getInstance();
+    final order = await _openingOrder(d);
+    final step = p.getInt(_kStep) ?? 0;
+    for (var i = 0; i < order.length; i++) {
+      final at = (step + i) % order.length;
+      for (final f in files) {
+        final name = f.uri.pathSegments.last;
+        if (_stem(name) != _stem(order[at])) continue;
+        await p.setInt(_kStep, (at + 1) % order.length);
+        await p.setString(_kLast, name);
+        return f;
+      }
+    }
     final last = p.getString(_kLast);
     if (files.length > 1) {
       files.removeWhere((f) => f.uri.pathSegments.last == last);

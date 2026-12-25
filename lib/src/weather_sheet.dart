@@ -11,6 +11,7 @@ import 'meteo3d.dart';
 import 'place_actions.dart';
 import 'radar_point.dart';
 import 'meteogram.dart';
+import 'om_cache.dart';
 import 'settings.dart';
 import 'snow.dart';
 import 'spot_brand.dart';
@@ -331,7 +332,6 @@ class _WeatherPageState extends State<WeatherPage> {
                                 builder: (_) => Meteo3dPage(
                                   point: widget.point,
                                   name: name,
-                                  models: selectedModel.value.requestModels,
                                 ),
                               ),
                             );
@@ -356,7 +356,9 @@ class _WeatherPageState extends State<WeatherPage> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  'Météo indisponible : ${snap.error}',
+                                  snap.error is OmQuotaExceeded
+                                      ? '${snap.error}'
+                                      : 'Météo indisponible : ${snap.error}',
                                   textAlign: TextAlign.center,
                                 ),
                                 TextButton(
@@ -652,9 +654,7 @@ class _WeatherPageState extends State<WeatherPage> {
                 const Icon(Icons.wb_sunny, size: 16, color: Color(0xFFF2B800)),
                 const SizedBox(width: 3),
                 Text(
-                  d.sunMin.isNaN
-                      ? '—'
-                      : '${d.sunMin ~/ 60} h ${(d.sunMin % 60).round().toString().padLeft(2, '0')}',
+                  d.sunMin.isNaN ? '—' : formatSunDuration(d.sunMin),
                   style: t.bodySmall,
                 ),
               ],
@@ -839,4 +839,11 @@ List<_Day> _days(PointWeather w) {
     out.add(d);
   }
   return out;
+}
+
+/// Durée d'ensoleillement : « 9 h 00 » pour 539,7 min (arrondie à la minute
+/// avant de séparer heures et minutes, jamais « 8 h 60 »).
+String formatSunDuration(double minutes) {
+  final m = minutes.round();
+  return '${m ~/ 60} h ${(m % 60).toString().padLeft(2, '0')}';
 }

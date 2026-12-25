@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import 'annonces.dart';
+import 'contact.dart';
 import 'home_animations.dart';
 import 'map_screen.dart';
 import 'settings.dart';
@@ -17,6 +20,10 @@ import 'updates.dart';
 /// ou au premier toucher. En mode tuto (tant que le tuto se lance seul),
 /// l'accueil reste : toucher l'écran ouvre la carte, et après 4 secondes le
 /// tuto démarre (une fois par lancement de l'app).
+///
+/// Une ouverture programmée sur le site (image ou animation, entre deux
+/// dates) passe à la place de l'animation tuto. Les messages du site
+/// s'affichent après la vérification des mises à jour.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -34,13 +41,22 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Animation en cours, posée sur l'accueil.
   VideoPlayerController? _video;
 
+  /// Image d'ouverture programmée, posée sur l'accueil.
+  File? _image;
+
   @override
   void initState() {
     super.initState();
     // Nouvelle version publiée ? On le propose une fois par lancement.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => checkForUpdateOnLaunch(context),
-    );
+    // Puis les messages du site : on attend la liste quelques secondes, sinon
+    // on montre ceux gardés du dernier lancement.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      unawaited(syncAnnonces());
+      unawaited(flushPendingContacts());
+      await checkForUpdateOnLaunch(context);
+      await annoncesListed();
+      if (mounted) await showAnnonceMessages(context);
+    });
     if (!_tutorialDone && tutorialAutoEnabled) {
       Future<void>.delayed(const Duration(seconds: 4), _autoTutorial);
     } else if (!_autoOpened) {
@@ -57,9 +73,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _playOrOpen() async {
     final logo = Future<void>.delayed(const Duration(seconds: 2));
-    final file = await pickHomeAnimation();
-    // Après le choix, pour ne pas effacer la vidéo qu'on va ouvrir.
+    final special = await pickOuverture();
+    final file = special != null
+        ? (special.video ? special.file : null)
+        : await pickHomeAnimation();
+    // Après le choix, pour ne pas effacer le fichier qu'on va ouvrir.
     unawaited(syncHomeAnimations());
+    if (special != null && !special.video) {
+      await logo;
+      if (!mounted ||
+          _autoOpened ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        _autoOpen();
+        return;
+      }
+      setState(() => _image = special.file);
+      await Future<void>.delayed(special.duration);
+      _autoOpen();
+      return;
+    }
     VideoPlayerController? video;
     if (file != null) {
       video = VideoPlayerController.file(
@@ -100,6 +132,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Rend l'accueil au logo : l'animation ne tourne pas sous la carte.
   void _stopVideo() {
+    if (_image != null) {
+      Future<void>.delayed(const Duration(milliseconds: 600), () {
+        if (mounted) setState(() => _image = null);
+      });
+    }
     final v = _video;
     if (v == null) return;
     v.removeListener(_onVideo);
@@ -165,6 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onTap: () => _open(context),
               ),
               if (_video case final v?) _AnimationView(v),
+              if (_image case final f?) _ImageView(f),
             ],
           ),
         ),
@@ -195,6 +233,33 @@ class _AnimationView extends StatelessWidget {
               aspectRatio: video.value.aspectRatio,
               child: VideoPlayer(video),
             ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// L'image d'ouverture programmée, en entier sur fond noir, en fondu.
+class _ImageView extends StatelessWidget {
+  const _ImageView(this.file);
+  final File file;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: const Duration(milliseconds: 400),
+    builder: (_, o, child) => Opacity(opacity: o, child: child),
+    child: IgnorePointer(
+      child: Semantics(
+        label: 'Image de Spot. Touchez l\'écran pour ouvrir la carte.',
+        child: ColoredBox(
+          color: Colors.black,
+          child: Image.file(
+            file,
+            fit: BoxFit.contain,
+            alignment: Alignment.bottomCenter,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
           ),
         ),
       ),

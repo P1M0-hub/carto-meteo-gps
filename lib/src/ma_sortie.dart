@@ -217,8 +217,8 @@ class Sortie {
   /// Prévision mémorisée au départ (texte court).
   String meteoPrevue = '';
 
-  /// Case « Spot avait raison ».
-  bool meteoJuste = false;
+  /// Case « Spot avait raison » : cochée par défaut pour une nouvelle sortie.
+  bool meteoJuste = true;
   String meteoCommentaire = '';
   List<SnowBand> neige = [];
   String avalanches = '';

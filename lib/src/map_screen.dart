@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_only.dart';
 import 'avalanche_sheet.dart';
+import 'contact.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
@@ -665,7 +666,6 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => Meteo3dPage(
         point: pl.point,
         name: pl.name == 'Point choisi' ? null : pl.name,
-        models: selectedModel.value.requestModels,
         onGram: () {
           Navigator.of(context).pop();
           _showWeather(pl.point, title: pl.name);
@@ -1887,7 +1887,7 @@ class _MapScreenState extends State<MapScreen> {
                         // réglages des cartes.
                         _drawerButton(
                           const SpotLogo(size: 28, mono: true),
-                          'Paramètres',
+                          'Menu',
                           () {
                             if (!persistent) Navigator.pop(ctx);
                             _openSettings();
@@ -2324,9 +2324,21 @@ class _MapScreenState extends State<MapScreen> {
             child: ListView(
               padding: EdgeInsets.only(bottom: size.height - spot.dot.top + 24),
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: SpotSmall(),
+                // Le mot « Spot » ramène à la carte.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      label: 'Revenir à la carte',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(ctx).maybePop(),
+                        child: const SpotSmall(),
+                      ),
+                    ),
+                  ),
                 ),
                 // Tout en haut : partager le lien de téléchargement.
                 const Padding(
@@ -2582,6 +2594,14 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
+                ...fold('Contact', [
+                  ListTile(
+                    leading: const Icon(Icons.mail_outline),
+                    title: const Text('Envoyer un message à Spot'),
+                    subtitle: const Text('Une idée, un problème, une remarque'),
+                    onTap: () => showContactDialog(ctx),
+                  ),
+                ]),
                 if (updatesSupported)
                   ...fold('Mises à jour', [
                     FutureBuilder<String>(
@@ -2621,8 +2641,8 @@ class _MapScreenState extends State<MapScreen> {
                         secondary: const Icon(Icons.movie_outlined),
                         title: const Text('Tuto à l\'ouverture'),
                         subtitle: const Text(
-                          'Une vidéo au hasard à chaque lancement. Toucher '
-                          'l\'écran ouvre la carte.',
+                          'Une vidéo à chaque lancement, à tour de rôle. '
+                          'Toucher l\'écran ouvre la carte.',
                         ),
                         value: on,
                         onChanged: setHomeAnimationsEnabled,
@@ -2644,14 +2664,6 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
-                ListTile(
-                  leading: const Icon(Icons.home_outlined),
-                  title: const Text('Revenir à l\'accueil'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.of(context).maybePop();
-                  },
-                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   child: Text(
@@ -3790,6 +3802,12 @@ class _MapScreenState extends State<MapScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(text, style: const TextStyle(fontSize: 12)),
+          if (!tooFar && zoom.round() < satelliteDetailZoom)
+            const Text(
+              'Carte simplifiée : pentes à l\'ombre estimées. Zoomez pour le '
+              'détail.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
           if (satelliteStatus.failed)
             Text(
               'Images satellite injoignables, réessayez plus tard.',
