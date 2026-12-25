@@ -86,7 +86,7 @@ void main() {
     );
     expect(File('${dir.path}/noel-1.jpg').existsSync(), isTrue);
     expect(
-      (await pickOuverture(dir: dir, now: DateTime(2026, 12, 25)))?.video,
+      (await pickOuverture(dir: dir, now: DateTime(2026, 12, 24)))?.video,
       isFalse,
     );
     await dir.delete(recursive: true);
