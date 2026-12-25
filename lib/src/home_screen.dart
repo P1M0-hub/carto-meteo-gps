@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import 'annonces.dart';
+import 'contact.dart';
 import 'home_animations.dart';
 import 'map_screen.dart';
 import 'settings.dart';
@@ -51,6 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // on montre ceux gardés du dernier lancement.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       unawaited(syncAnnonces());
+      unawaited(flushPendingContacts());
       await checkForUpdateOnLaunch(context);
       await annoncesListed();
       if (mounted) await showAnnonceMessages(context);

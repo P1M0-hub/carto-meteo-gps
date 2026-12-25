@@ -652,9 +652,7 @@ class _WeatherPageState extends State<WeatherPage> {
                 const Icon(Icons.wb_sunny, size: 16, color: Color(0xFFF2B800)),
                 const SizedBox(width: 3),
                 Text(
-                  d.sunMin.isNaN
-                      ? '—'
-                      : '${d.sunMin ~/ 60} h ${(d.sunMin % 60).round().toString().padLeft(2, '0')}',
+                  d.sunMin.isNaN ? '—' : formatSunDuration(d.sunMin),
                   style: t.bodySmall,
                 ),
               ],
@@ -839,4 +837,11 @@ List<_Day> _days(PointWeather w) {
     out.add(d);
   }
   return out;
+}
+
+/// Durée d'ensoleillement : « 9 h 00 » pour 539,7 min (arrondie à la minute
+/// avant de séparer heures et minutes, jamais « 8 h 60 »).
+String formatSunDuration(double minutes) {
+  final m = minutes.round();
+  return '${m ~/ 60} h ${(m % 60).toString().padLeft(2, '0')}';
 }
