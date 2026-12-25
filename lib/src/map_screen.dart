@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_only.dart';
 import 'avalanche_sheet.dart';
+import 'contact.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
@@ -2582,6 +2583,16 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
+                ...fold('Contact', [
+                  ListTile(
+                    leading: const Icon(Icons.mail_outline),
+                    title: const Text('Écrire à l\'équipe Spot'),
+                    subtitle: const Text(
+                      'Une idée, un problème, une remarque',
+                    ),
+                    onTap: () => showContactDialog(ctx),
+                  ),
+                ]),
                 if (updatesSupported)
                   ...fold('Mises à jour', [
                     FutureBuilder<String>(
@@ -2621,8 +2632,8 @@ class _MapScreenState extends State<MapScreen> {
                         secondary: const Icon(Icons.movie_outlined),
                         title: const Text('Tuto à l\'ouverture'),
                         subtitle: const Text(
-                          'Une vidéo au hasard à chaque lancement. Toucher '
-                          'l\'écran ouvre la carte.',
+                          'Une vidéo à chaque lancement, à tour de rôle. '
+                          'Toucher l\'écran ouvre la carte.',
                         ),
                         value: on,
                         onChanged: setHomeAnimationsEnabled,
