@@ -1339,7 +1339,10 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     ),
   );
 
+  // Clé par tranche : quand une ligne au-dessus apparaît ou disparaît (carte
+  // de la météo de Spot), chaque champ garde sa propre tranche.
   Widget _snowRow(SnowBand b) => Padding(
+    key: ObjectKey(b),
     padding: const EdgeInsets.only(bottom: 10),
     child: Row(
       children: [
