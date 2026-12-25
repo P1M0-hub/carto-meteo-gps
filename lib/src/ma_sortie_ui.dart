@@ -958,6 +958,16 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
 
   Future<void> _save() async {
     _collect();
+    if (!s.meteoJuste && s.meteoCommentaire.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '« Spot avait raison » est décochée : décrivez la météo rencontrée.',
+          ),
+        ),
+      );
+      return;
+    }
     if (s.publish && s.sommet == null && !s.hasTrack) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1236,7 +1246,13 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
                 MeteoDuJour(s.meteoPrevue, juste: true)
               else if (s.meteoJuste && _meteoMsg != null)
                 Text(_meteoMsg!, style: const TextStyle(color: Colors.white60)),
-              field(_meteoCom, 'Commentaire sur la météo', lines: 2),
+              field(
+                _meteoCom,
+                s.meteoJuste
+                    ? 'Ce qui a été différent (facultatif)'
+                    : 'Météo rencontrée (obligatoire)',
+                lines: 2,
+              ),
               title('Conditions de neige'),
               for (final b in s.neige) _snowRow(b),
               Align(
@@ -2146,8 +2162,9 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
                       '${s.s('altitude_depart') != null ? ' · départ ${s.s('altitude_depart')} m' : ''}'
                       '${s.s('altitude_chaussage') != null ? ' · chaussage ${s.s('altitude_chaussage')} m' : ''}',
           ),
-          // Météo du jour : pictogramme, températures, vent, neige.
-          if (s.s('meteo_prevue') case final m?)
+          // Météo du jour : pictogramme, températures, vent, neige, seulement
+          // si Spot avait raison (sinon, le commentaire décrit la météo).
+          if (s.s('meteo_prevue') case final m? when s.data['meteo_juste'] == true)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: MeteoDuJour(m, juste: s.data['meteo_juste'] == true),
