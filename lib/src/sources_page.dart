@@ -242,6 +242,11 @@ class SourcesPage extends StatelessWidget {
                 'Reste de l\'Europe',
                 'Localités de 500 habitants ou plus : GeoNames (CC BY 4.0)',
               ],
+              [
+                'Sommets',
+                'Environ 21 000 sommets, surtout dans les Alpes et les '
+                    'Pyrénées : contributeurs de camptocamp.org (CC BY-SA 3.0)',
+              ],
             ],
             const [0.8, 2.2],
           ),

@@ -89,6 +89,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 | Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. La hauteur de neige fine coûte un appel par point (300 points au plus par affichage, gardés en cache 1 h). |
 | EAWS (static.avalanche.report, regions.avalanches.org) | Bulletins d'avalanche officiels, libres, sans clé. |
 | Camptocamp (api.camptocamp.org) | BRA de Météo-France par massif, texte et PDF, sans clé. En secours : le texte EAWS. |
+| Camptocamp, sommets | Liste embarquée (`assets/places/sommets.tsv.gz`), CC BY-SA 3.0, mention affichée sous les résultats. Mise à jour : `python3 tool/build_summits.py`. |
 | SLF (aws.slf.ch) | Bulletin suisse en français, CC BY 4.0, sans clé. |
 | Windy Webcams API | Clé gratuite (compte sur api.windy.com). En formule gratuite, les liens d'images expirent après quelques minutes : l'app les recharge à chaque déplacement. |
 

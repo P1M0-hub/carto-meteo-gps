@@ -25,6 +25,7 @@ class Place {
     this.region,
     this.country,
     this.elevation,
+    this.summit = false,
   });
   final String name;
   final LatLng point;
@@ -32,8 +33,17 @@ class Place {
   final String? country;
   final double? elevation;
 
-  factory Place.offline(OfflinePlace p) =>
-      Place(name: p.name, point: p.point, region: p.region, country: p.country);
+  /// Sommet de la liste de Camptocamp.
+  final bool summit;
+
+  factory Place.offline(OfflinePlace p) => Place(
+    name: p.name,
+    point: p.point,
+    region: p.region,
+    country: p.country,
+    elevation: p.elevation,
+    summit: p.summit,
+  );
 
   /// « Région, pays » pour distinguer les homonymes.
   String get detail =>
@@ -378,12 +388,28 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                   for (final p in _results)
                     ListTile(
                       dense: true,
-                      title: Text(
-                        p.name,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      title: Row(
+                        children: [
+                          if (p.summit)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 6),
+                              child: Icon(
+                                Icons.landscape_rounded,
+                                size: 18,
+                                color: searchSky,
+                                semanticLabel: 'Sommet',
+                              ),
+                            ),
+                          Flexible(
+                            child: Text(
+                              p.name,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       subtitle: Text(
                         [
@@ -394,6 +420,14 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                       ),
                       trailing: FavoriteStar(place: p),
                       onTap: () => _pick(p),
+                    ),
+                  if (_results.any((p) => p.summit))
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 2, 16, 6),
+                      child: Text(
+                        summitsAttribution,
+                        style: TextStyle(color: Colors.white54, fontSize: 10),
+                      ),
                     ),
                 ],
               ),

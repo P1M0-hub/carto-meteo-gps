@@ -85,6 +85,56 @@ void main() {
     print('lecture $parse ms, 8 recherches ${sw.elapsedMilliseconds} ms');
   });
 
+  test('sommets de Camptocamp : nom, altitude, autres noms', () {
+    final all = [
+      ...parseOfflinePlaces(_tsv),
+      ...parseSummits(
+        'Cervin\t45.9765\t7.6586\tItalie\tVallée d\'Aoste\t4478\tMatterhorn\n'
+        'Tête sans altitude\t45.9\t7.1\tSuisse\t\t\t\n'
+        'ligne invalide\n',
+      ),
+    ];
+    expect(all, hasLength(8));
+    final p = Place.offline(searchOffline(all, 'matterh').single);
+    expect(p.name, 'Cervin');
+    expect(p.summit, isTrue);
+    expect(p.elevation, 4478);
+    expect(p.detail, 'Vallée d\'Aoste, Italie');
+    expect(searchOffline(all, 'tete').single.elevation, isNull);
+    expect(Place.offline(all.first).summit, isFalse);
+  });
+
+  test('base embarquée : sommets et villes ensemble', () {
+    String read(String f) =>
+        utf8.decode(const GZipDecoder().decodeBytes(File(f).readAsBytesSync()));
+    final summits = parseSummits(read(summitsAsset));
+    expect(summits.length, greaterThan(20000));
+    final all = [...parseOfflinePlaces(read(placesAsset)), ...summits];
+    List<OfflinePlace> find(String q) =>
+        searchOffline(all, q, near: const LatLng(45.92, 6.87));
+    for (final q in [
+      'mont blanc',
+      'dent blanche',
+      'cervin',
+      'matterhorn',
+      'aiguille verte',
+      'barre des ecrins',
+      'grand paradis',
+      'pic du midi d ossau',
+      'k2',
+    ]) {
+      expect(find(q).first.summit, isTrue, reason: q);
+    }
+    // Les sommets ne passent pas devant les villes.
+    for (final q in ['chamonix', 'sion', 'zerm', 'turin', 'gren', 'annecy']) {
+      expect(find(q).first.summit, isFalse, reason: q);
+    }
+    for (final q in ['mont', 'gran', 'aig', 'cham', 'cervi', 'verte']) {
+      // ignore: avoid_print
+      print('$q : ${find(q).map((p) => '${p.name}${p.summit ? '^' : ''}')}');
+    }
+  });
+
   testWidgets('fenêtre des lieux : toucher un lieu le choisit', (t) async {
     // Base lue d'avance, hors de l'horloge simulée du test.
     await t.runAsync(() => loadOfflinePlaces());

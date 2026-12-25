@@ -13,6 +13,11 @@ import 'package:latlong2/latlong.dart';
 /// l'Italie, pour les localités de 500 habitants ou plus (GeoNames).
 const placesAsset = 'assets/places/places.tsv.gz';
 
+/// Sommets de Camptocamp, construits par `tool/build_summits.py`. Fichier à
+/// part, car sa licence (CC BY-SA 3.0) diffère de celle des autres lieux.
+const summitsAsset = 'assets/places/sommets.tsv.gz';
+const summitsAttribution = 'Sommets : camptocamp.org (CC BY-SA 3.0)';
+
 /// Pays de la base, en français.
 const countryNames = {
   'AD': 'Andorre',
@@ -78,6 +83,9 @@ class OfflinePlace {
     required this.region,
     required this.population,
     required this.keys,
+    this.summit = false,
+    this.elevation,
+    this._country,
   });
   final String name;
   final LatLng point;
@@ -88,7 +96,12 @@ class OfflinePlace {
   /// Nom puis autres noms, simplifiés par [foldName].
   final List<String> keys;
 
-  String get country => countryNames[countryCode] ?? countryCode;
+  /// Sommet de Camptocamp ; son pays est écrit en toutes lettres.
+  final bool summit;
+  final double? elevation;
+  final String? _country;
+
+  String get country => _country ?? countryNames[countryCode] ?? countryCode;
 }
 
 /// Lettres accentuées, par lettre simple.
@@ -173,16 +186,57 @@ List<OfflinePlace> parseOfflinePlaces(String tsv) {
   return out;
 }
 
-List<OfflinePlace> _decode(Uint8List gz) =>
-    parseOfflinePlaces(utf8.decode(const GZipDecoder().decodeBytes(gz)));
+/// Sommets du fichier de Camptocamp (TSV décompressé).
+List<OfflinePlace> parseSummits(String tsv) {
+  final out = <OfflinePlace>[];
+  for (final line in const LineSplitter().convert(tsv)) {
+    final f = line.split('\t');
+    if (f.length < 7) continue;
+    final lat = double.tryParse(f[1]);
+    final lon = double.tryParse(f[2]);
+    if (lat == null || lon == null) continue;
+    out.add(
+      OfflinePlace(
+        name: f[0],
+        point: LatLng(lat, lon),
+        countryCode: '',
+        country: f[3],
+        region: f[4],
+        population: 0,
+        summit: true,
+        elevation: double.tryParse(f[5]),
+        keys: [
+          foldName(f[0]),
+          if (f[6].isNotEmpty)
+            for (final a in f[6].split('|')) foldName(a),
+        ],
+      ),
+    );
+  }
+  return out;
+}
+
+String _gunzip(Uint8List gz) =>
+    utf8.decode(const GZipDecoder().decodeBytes(gz));
+
+List<OfflinePlace> _decode((Uint8List, Uint8List) gz) => [
+  ...parseOfflinePlaces(_gunzip(gz.$1)),
+  ...parseSummits(_gunzip(gz.$2)),
+];
+
+Future<Uint8List> _asset(String name) async {
+  final data = await rootBundle.load(name);
+  return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+}
 
 Future<List<OfflinePlace>>? _loading;
 
 /// Charge la base une seule fois (en tâche de fond sur téléphone).
 Future<List<OfflinePlace>> loadOfflinePlaces() => _loading ??= () async {
-  final data = await rootBundle.load(placesAsset);
-  final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-  return compute(_decode, bytes);
+  return compute(_decode, (
+    await _asset(placesAsset),
+    await _asset(summitsAsset),
+  ));
 }();
 
 /// Qualité de la correspondance (0 : nom exact … 3 : début d'un mot),
@@ -209,7 +263,8 @@ int? _tier(OfflinePlace p, String q) {
 
 /// Lieux de [places] dont le nom commence par [query] (ou l'un de ses
 /// mots), du plus pertinent au moins pertinent : nom exact d'abord, puis
-/// les lieux les plus peuplés et les plus proches de [near].
+/// les lieux les plus peuplés et les plus proches de [near]. Un sommet compte
+/// d'autant plus qu'il est haut : 4 000 m valent un bourg de 1 000 habitants.
 List<OfflinePlace> searchOffline(
   List<OfflinePlace> places,
   String query, {
@@ -222,7 +277,9 @@ List<OfflinePlace> searchOffline(
   for (final p in places) {
     final t = _tier(p, q);
     if (t == null) continue;
-    var score = math.log(p.population + 10) / math.ln10;
+    var score = p.summit
+        ? 1 + (p.elevation ?? 0) / 2000
+        : math.log(p.population + 10) / math.ln10;
     if (near != null) {
       score -= _km(near, p.point) / 150;
     }
