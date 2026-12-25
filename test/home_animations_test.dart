@@ -257,6 +257,28 @@ void main() {
     expect(await pickHomeAnimation(dir: dir), isNull);
   });
 
+  test('ordre du site : à la suite, répétition, vidéo absente, reprise', () async {
+    for (final n in ['a-1.mp4', 'b-1.mp4', 'c-1.mp4']) {
+      File('${dir.path}/$n').writeAsBytesSync([1]);
+    }
+    void order(List<Object> l) => File('${dir.path}/liste.json')
+        .writeAsStringSync(jsonEncode({'animations': [], 'ouverture': l}));
+    Future<String> next() async =>
+        (await pickHomeAnimation(dir: dir))!.uri.pathSegments.last[0];
+    // d n'est pas encore téléchargée : elle est sautée.
+    order(['b-1.mp4', 'a-1.mp4', 'd-1.mp4', 'c-1.mp4', 'a-1.mp4', 3]);
+    expect([for (var i = 0; i < 6; i++) await next()].join(), 'bacaba');
+    // Vidéo renommée sur le site, ordre pas encore corrigé : même place.
+    order(['c-7.mp4']);
+    expect(await next(), 'c');
+    // Ordre raccourci sur le site : on repart sans erreur.
+    order(['c-1.mp4']);
+    expect(await next(), 'c');
+    // Aucune vidéo de l'ordre sur le téléphone : une autre, au hasard.
+    order(['d-1.mp4']);
+    expect(await next(), isNotEmpty);
+  });
+
   testWidgets('accueil : logo, animation, puis la carte à la fin', (
     tester,
   ) async {
