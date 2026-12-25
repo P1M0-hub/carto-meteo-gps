@@ -2325,9 +2325,21 @@ class _MapScreenState extends State<MapScreen> {
             child: ListView(
               padding: EdgeInsets.only(bottom: size.height - spot.dot.top + 24),
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: SpotSmall(),
+                // Le mot « Spot » ramène à la carte.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      label: 'Revenir à la carte',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(ctx).maybePop(),
+                        child: const SpotSmall(),
+                      ),
+                    ),
+                  ),
                 ),
                 // Tout en haut : partager le lien de téléchargement.
                 const Padding(
@@ -2586,7 +2598,7 @@ class _MapScreenState extends State<MapScreen> {
                 ...fold('Contact', [
                   ListTile(
                     leading: const Icon(Icons.mail_outline),
-                    title: const Text('Écrire à l\'équipe Spot'),
+                    title: const Text('Envoyer un message à Spot'),
                     subtitle: const Text(
                       'Une idée, un problème, une remarque',
                     ),
@@ -2655,14 +2667,6 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                 ]),
-                ListTile(
-                  leading: const Icon(Icons.home_outlined),
-                  title: const Text('Revenir à l\'accueil'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.of(context).maybePop();
-                  },
-                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   child: Text(

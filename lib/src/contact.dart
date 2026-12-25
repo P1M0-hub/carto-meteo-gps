@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// « Écrire à l'équipe Spot » (Paramètres) : le message arrive dans la page
+/// « Envoyer un message à Spot » (Paramètres) : le message arrive dans la page
 /// d'administration du site (onglet Messages reçus).
 ///
 /// Sont envoyés : le texte, le contact s'il est donné, la version de Spot et
@@ -114,7 +114,7 @@ Future<void> flushPendingContacts({http.Client? client}) async {
   }
 }
 
-/// Fenêtre « Écrire à l'équipe Spot ».
+/// Fenêtre « Envoyer un message à Spot ».
 Future<void> showContactDialog(BuildContext context) async {
   final text = TextEditingController();
   final address = TextEditingController();
@@ -122,7 +122,7 @@ Future<void> showContactDialog(BuildContext context) async {
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setState) => AlertDialog(
-        title: const Text('Écrire à l\'équipe Spot'),
+        title: const Text('Envoyer un message à Spot'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -1219,16 +1219,23 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
                 field(_hArrivee, 'Heure d\'arrivée'),
               ),
               title('Météo'),
-              if (s.meteoPrevue.isNotEmpty)
-                MeteoDuJour(s.meteoPrevue, juste: s.meteoJuste)
-              else if (_meteoMsg != null)
-                Text(_meteoMsg!, style: const TextStyle(color: Colors.white60)),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: s.meteoJuste,
                 title: const Text('Spot avait raison'),
+                subtitle: Text(
+                  s.meteoJuste
+                      ? 'La météo prévue par Spot est gardée. Notez dessous '
+                            'ce qui a été différent.'
+                      : 'Décrivez la météo rencontrée.',
+                ),
                 onChanged: (v) => setState(() => s.meteoJuste = v ?? false),
               ),
+              // La prévision de Spot ne s'affiche que si elle était juste.
+              if (s.meteoJuste && s.meteoPrevue.isNotEmpty)
+                MeteoDuJour(s.meteoPrevue, juste: true)
+              else if (s.meteoJuste && _meteoMsg != null)
+                Text(_meteoMsg!, style: const TextStyle(color: Colors.white60)),
               field(_meteoCom, 'Commentaire sur la météo', lines: 2),
               title('Conditions de neige'),
               for (final b in s.neige) _snowRow(b),
