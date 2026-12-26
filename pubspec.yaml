@@ -80,6 +80,9 @@ flutter:
     - family: SpotInk
       fonts:
         - asset: assets/fonts/Caveat.ttf
+    - family: SpotFin
+      fonts:
+        - asset: assets/fonts/Inter-ExtraLight.ttf
 
   assets:
     - assets/images/pimo.png

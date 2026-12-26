@@ -226,7 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 pulses: null,
                 onTap: () => _open(context),
               ),
-              if (_modes) ModesIntro(layout: layout, onDone: _autoOpen),
+              if (_modes) ModesIntro(from: layout, onDone: _autoOpen),
               if (_video case final v?) _AnimationView(v),
               if (_image case final f?) _ImageView(f),
             ],

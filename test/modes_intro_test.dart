@@ -16,17 +16,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Première ouverture : mode selon la date, puis tuto des trois modes.
 void main() {
-  // Vraie écriture : celle des tests, bien plus large, déborderait.
+  // Vraie police : celle des tests, bien plus large, déborderait.
   setUpAll(() async {
-    final ink = FontLoader('SpotInk')
+    final fin = FontLoader('SpotFin')
       ..addFont(
         Future.value(
           ByteData.sublistView(
-            File('assets/fonts/Caveat.ttf').readAsBytesSync(),
+            File('assets/fonts/Inter-ExtraLight.ttf').readAsBytesSync(),
           ),
         ),
       );
-    await ink.load();
+    await fin.load();
   });
   setUp(() => homeAnimationsEnabled.value = true);
 
@@ -150,7 +150,7 @@ void main() {
           ),
         ),
       );
-      for (final s in [3, 8]) {
+      for (final s in [1, 4, 7]) {
         await tester.pump(Duration(seconds: s));
         expect(tester.takeException(), isNull);
         if (out != null) {
@@ -158,7 +158,7 @@ void main() {
             final b =
                 key.currentContext!.findRenderObject()!
                     as RenderRepaintBoundary;
-            final img = await b.toImage(pixelRatio: 1);
+            final img = await b.toImage(pixelRatio: 2);
             final png = await img.toByteData(format: ui.ImageByteFormat.png);
             File('$out-${size.width.round()}-$s.png')
                 .writeAsBytesSync(png!.buffer.asUint8List());
@@ -166,7 +166,6 @@ void main() {
         }
       }
       for (final m in SpotMode.values) {
-        expect(find.text(m.title), findsOneWidget);
         expect(find.text(m.slogan), findsOneWidget);
       }
       await tester.pumpWidget(const SizedBox());

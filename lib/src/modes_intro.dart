@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'home_animations.dart';
+import 'modes_wordmark.dart';
 import 'settings.dart';
 import 'spot_brand.dart';
 
@@ -31,14 +34,18 @@ IconData modeIcon(SpotMode m) => switch (m) {
   SpotMode.simple => Icons.wb_sunny_outlined,
 };
 
-/// Les textes s'écrivent à côté du mot « Spot » de l'accueil, puis
+/// Sur fond noir, le logo monte de sa place à l'accueil ([from]) jusqu'en
+/// haut, puis les noms des modes apparaissent l'un après l'autre. À la fin,
 /// [onDone] est appelé.
 class ModesIntro extends StatefulWidget {
-  const ModesIntro({super.key, required this.layout, required this.onDone});
-  final SpotLayout layout;
+  const ModesIntro({super.key, required this.from, required this.onDone});
+  final SpotLayout from;
   final VoidCallback onDone;
 
   static const duration = Duration(seconds: 13);
+
+  /// Ordre des noms à l'écran.
+  static const order = [SpotMode.simple, SpotMode.neige, SpotMode.vent];
 
   @override
   State<ModesIntro> createState() => _ModesIntroState();
@@ -64,112 +71,154 @@ class _ModesIntroState extends State<ModesIntro>
     super.dispose();
   }
 
-  /// Avancement (0 à 1) d'un texte écrit de [from] à [to] secondes.
-  double _at(double from, double to) =>
-      ((_c.value * ModesIntro.duration.inSeconds - from) / (to - from)).clamp(
-        0,
-        1,
-      );
+  double get _seconds => _c.value * ModesIntro.duration.inSeconds;
 
-  Widget _ink(
-    String text,
-    double size,
-    double progress, {
-    Color color = Colors.white,
-  }) => ClipRect(
-    child: Align(
-      alignment: Alignment.centerLeft,
-      widthFactor: progress,
-      // Marge : les dernières lettres penchent hors de leur boîte.
-      child: Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: Text(
-          text,
-          softWrap: false,
-          // Place comptée au plus juste ; ces textes sont déjà grands.
-          textScaler: TextScaler.noScaling,
-          style: TextStyle(
-            fontFamily: 'SpotInk',
-            fontSize: size,
-            height: 1.2,
-            fontVariations: const [FontVariation('wght', 600)],
-            color: color,
-          ),
-        ),
-      ),
-    ),
-  );
+  /// Avancement (0 à 1), adouci, entre [from] et [from] + [length] secondes.
+  double _at(double from, [double length = 0.7]) =>
+      Curves.easeOut.transform(((_seconds - from) / length).clamp(0, 1));
+
+  // Maquette agrandie ou réduite en entier selon l'écran. Téléphone couché,
+  // les modes passent à droite du logo.
+  static const _w = 412.0, _logo = 250.0, _side = 18.0;
+  static const _tall = Size(_w, 640), _wide = Size(2 * _w, 420);
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    // Couché, le mot « Spot » est à droite : les textes passent à sa gauche.
-    final wide = size.width > size.height;
-    return Positioned(
-      left: 0,
-      right: wide ? size.width - widget.layout.origin.dx : 0,
-      top: 0,
-      bottom: wide ? 0 : size.height - widget.layout.wordTop,
-      child: Semantics(
-        label:
-            '$modesIntroTitle. '
-            '${[for (final m in SpotMode.values) '${m.title} : ${m.slogan}.'].join(' ')} '
-            'Pour changer de mode : le soleil, puis Menu.',
-        excludeSemantics: true,
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            // Réduit en entier sur un petit écran ou couché.
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: SizedBox(
-                width: 340,
-                child: AnimatedBuilder(
-                  animation: _c,
-                  builder: (_, _) => Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    final pad = MediaQuery.paddingOf(context);
+    return Semantics(
+      label:
+          '3 modes au choix. '
+          '${[for (final m in ModesIntro.order) '${m.title} : ${m.slogan}.'].join(' ')} '
+          'Pour changer de mode : le soleil, puis Menu.',
+      excludeSemantics: true,
+      child: ColoredBox(
+        color: Colors.black,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final room = Size(
+              box.maxWidth - pad.horizontal,
+              box.maxHeight - pad.vertical - 24,
+            );
+            final wide = room.width > room.height;
+            final page = wide ? _wide : _tall;
+            final k = math.min(
+              1.6,
+              math.min(room.width / page.width, room.height / page.height),
+            );
+            final at = Offset(
+              pad.left + (room.width - page.width * k) / 2,
+              pad.top + 12 + (room.height - page.height * k) * 0.4,
+            );
+            final to = SpotLayout.at(
+              at + Offset((_w - _logo) / 2, wide ? 100 : 0) * k,
+              _logo * k,
+            );
+            return AnimatedBuilder(
+              animation: _c,
+              builder: (_, _) {
+                final logo = SpotLayout.lerp(
+                  widget.from,
+                  to,
+                  Curves.easeInOutCubic.transform((_seconds / 1).clamp(0, 1)),
+                );
+                return ClipRect(
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      _ink('Un Spot, trois modes', 38, _at(0.2, 1.2)),
-                      const SizedBox(height: 26),
-                      for (final (i, m) in SpotMode.values.indexed)
-                        _mode(m, 1.6 + i * 2.4),
-                      const SizedBox(height: 4),
-                      _ink(
-                        'Pour changer : le soleil, puis « Menu ».',
-                        23,
-                        _at(9, 10.4),
-                        color: Colors.white70,
+                      SpotWord(layout: logo),
+                      Positioned.fromRect(
+                        rect: logo.dot,
+                        child: SpotLogo(size: logo.dot.width),
+                      ),
+                      Positioned(
+                        left: at.dx,
+                        top: at.dy,
+                        child: Transform.scale(
+                          scale: k,
+                          alignment: Alignment.topLeft,
+                          child: SizedBox.fromSize(
+                            size: page,
+                            child: _texts(wide),
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ),
-            ),
-          ),
+                );
+              },
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _mode(SpotMode m, double from) => Padding(
-    padding: const EdgeInsets.only(bottom: 22),
-    child: Row(
-      children: [
-        Opacity(
-          opacity: _at(from, from + 0.4),
-          child: Icon(modeIcon(m), color: spotYellow, size: 40),
+  Widget _texts(bool wide) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      _line('3 modes au choix', wide ? 222 : 116, 27, _at(1.1)),
+      for (final (i, m) in ModesIntro.order.indexed)
+        ..._mode(
+          m,
+          Offset(wide ? _w : 0, (wide ? 8 : 186) + i * 142),
+          2 + i * 2.3,
         ),
-        const SizedBox(width: 16),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _ink(m.title, 34, _at(from + 0.1, from + 0.7), color: spotYellow),
-            _ink(m.slogan, 23, _at(from + 0.8, from + 1.9)),
-          ],
+      _line(
+        'Pour changer : le soleil, puis « Menu ».',
+        wide ? 290 : 612,
+        15,
+        _at(9),
+        color: Colors.white70,
+      ),
+    ],
+  );
+
+  List<Widget> _mode(SpotMode m, Offset at, double from) {
+    const width = _w - 2 * _side;
+    final p = _at(from);
+    return [
+      Positioned(
+        left: at.dx + _side,
+        top: at.dy + 14 * (1 - p),
+        child: Opacity(
+          opacity: p,
+          child: CustomPaint(
+            size: const Size(width, width * wordmarkAspect),
+            painter: WordmarkPainter(m, _seconds),
+          ),
         ),
-      ],
+      ),
+      _line(m.slogan, at.dy + 88, 17, _at(from + 0.6), left: at.dx),
+    ];
+  }
+
+  /// Une ligne centrée, dans la police fine des tutos.
+  Widget _line(
+    String text,
+    double top,
+    double size,
+    double opacity, {
+    Color color = Colors.white,
+    double left = 0,
+  }) => Positioned(
+    left: left,
+    width: _w,
+    top: top,
+    child: Opacity(
+      opacity: opacity,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        softWrap: false,
+        // La maquette est déjà mise à l'échelle de l'écran.
+        textScaler: TextScaler.noScaling,
+        style: TextStyle(
+          fontFamily: 'SpotFin',
+          fontWeight: FontWeight.w200,
+          fontSize: size,
+          color: color,
+        ),
+      ),
     ),
   );
 }
@@ -195,14 +244,7 @@ class ModesIntroPage extends StatelessWidget {
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: close,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              SpotWord(layout: layout),
-              SpotDot(layout: layout, onTap: close),
-              ModesIntro(layout: layout, onDone: close),
-            ],
-          ),
+          child: ModesIntro(from: layout, onDone: close),
         ),
       ),
     );

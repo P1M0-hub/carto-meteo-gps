@@ -161,7 +161,12 @@ const _descent = 408.0; // bas du p
 
 /// Les quatre lettres, avec les creux des ronds (remplissage pair-impair).
 /// La hampe du p recouvre son rond : elle est tracée à part.
-final List<Path> _letters = () {
+final List<Path> _letters = _spotLetters(notch: true);
+
+/// Les mêmes lettres sans le soleil : le pied du t reste entier.
+final List<Path> spotLetters = _spotLetters(notch: false);
+
+List<Path> _spotLetters({required bool notch}) {
   Path oval(double x) => Path()
     ..fillType = PathFillType.evenOdd
     ..addOval(Rect.fromLTRB(x + 45, -20, x + 1139, 1112))
@@ -183,7 +188,7 @@ final List<Path> _letters = () {
     ..arcToPoint(const Offset(486, 1434), radius: outer, clockwise: false)
     ..close();
   // Le pied du t se creuse autour du soleil, à égale distance.
-  const notch = 829.3756;
+  const notchX = 829.3756;
   final t = Path()
     ..moveTo(620, 0)
     ..arcToPoint(
@@ -203,9 +208,13 @@ final List<Path> _letters = () {
     ..lineTo(455, 776)
     ..lineTo(455, 479)
     ..arcToPoint(const Offset(620, 314), radius: const Radius.circular(165))
-    ..lineTo(notch, 314)
-    ..arcToPoint(const Offset(notch, 0), radius: const Radius.circular(357))
-    ..close();
+    ..lineTo(notch ? notchX : 848, 314);
+  if (notch) {
+    t.arcToPoint(const Offset(notchX, 0), radius: const Radius.circular(357));
+  } else {
+    t.lineTo(848, 0);
+  }
+  t.close();
   return [
     s,
     oval(1312),
@@ -213,7 +222,7 @@ final List<Path> _letters = () {
     oval(2498),
     t.shift(const Offset(3684, 0)),
   ];
-}();
+}
 
 /// Trace les lettres : [origin] est le bord gauche du S, sur la ligne de base.
 void _paintLetters(Canvas canvas, Offset origin, double scale) {
@@ -245,8 +254,23 @@ class SpotLayout {
   final double scale;
   final Rect dot;
 
-  /// Haut du mot « Spot » (haut du t).
-  double get wordTop => origin.dy - _top * scale;
+  /// Le logo dans une largeur de [width], son coin haut gauche en [at].
+  factory SpotLayout.at(Offset at, double width) {
+    final scale = width / _markWidth;
+    final origin = at + Offset(0, _top * scale);
+    return SpotLayout(
+      origin: origin,
+      scale: scale,
+      dot: _sunRect(origin, scale),
+    );
+  }
+
+  /// Entre deux places du logo, pour le faire glisser de l'une à l'autre.
+  static SpotLayout lerp(SpotLayout a, SpotLayout b, double t) => SpotLayout(
+    origin: Offset.lerp(a.origin, b.origin, t)!,
+    scale: a.scale + (b.scale - a.scale) * t,
+    dot: Rect.lerp(a.dot, b.dot, t)!,
+  );
 
   /// Même logo, de l'autre côté d'un écran de largeur [width] (gauchers).
   SpotLayout mirrored(double width) => SpotLayout(
