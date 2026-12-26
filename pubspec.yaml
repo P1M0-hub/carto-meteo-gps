@@ -88,6 +88,7 @@ flutter:
     - assets/places/places.tsv.gz
     - assets/places/sommets.tsv.gz
     - assets/places/LICENCE-sommets.txt
+    - assets/stations/
     - assets/meteo3d/
 
   # To add assets to your application, add an assets section, like this:

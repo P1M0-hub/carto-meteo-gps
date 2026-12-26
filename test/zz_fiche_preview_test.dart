@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:carto_meteo_gps/src/ski_areas.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
 import 'package:carto_meteo_gps/src/snow_day.dart';
 import 'package:carto_meteo_gps/src/snow_type.dart';
@@ -122,6 +123,7 @@ void main() {
             debugWeather: w,
             debugSnowDensity: 280,
             debugSnowType: _snow,
+            debugSkiArea: SkiArea('Les Grands Montets', const []),
           ),
         ),
       ),
