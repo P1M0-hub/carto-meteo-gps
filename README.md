@@ -10,7 +10,7 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 
 **Cartes hors ligne** : l'icône de téléchargement à côté du menu « Fond de carte » télécharge la carte affichée, au niveau de détail choisi (10 000 tuiles au plus). Réglages complets et zones déjà téléchargées : Paramètres > Cartes > Réglages des cartes (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
 
-**Trois modes**, choisis dans le Menu : Spot Neige, Spot Vent et Spotidien. À la première ouverture, Spot Neige du 15 octobre au 31 mars et Spot Vent du 1er avril au 14 octobre ; ensuite, toujours le dernier mode choisi. Un court tuto (`lib/src/modes_intro.dart`), dessiné par l'appli pour marcher sans réseau, les présente une fois, avant les vidéos.
+**Trois modes**, choisis dans le Menu : Spot Neige, Spot Vent et Spotidien. À la première ouverture, Spot Neige du 15 octobre au 31 mars et Spot Vent du 1er avril au 14 octobre ; ensuite, toujours le dernier mode choisi. « Ma sortie » et l'enregistrement de la trace ne sont proposés qu'en Spot Neige ; un enregistrement en cours garde son bouton d'arrêt dans les autres modes. Chaque sortie porte son mode : une partie commune (date, lieu, trace, météo, photos) et des informations propres au mode (`SortieInfos` dans `lib/src/ma_sortie.dart`, où s'ajoutera un autre genre de sortie). Un court tuto (`lib/src/modes_intro.dart`), dessiné par l'appli pour marcher sans réseau, les présente une fois, avant les vidéos.
 
 **Mode Neige** (volet du point jaune) :
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.

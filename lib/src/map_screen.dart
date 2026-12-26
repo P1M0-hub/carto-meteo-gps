@@ -290,6 +290,10 @@ class _MapScreenState extends State<MapScreen> {
   SpotMode _mode = SpotMode.neige;
   bool get _neige => _mode == SpotMode.neige;
   bool get _vent => _mode == SpotMode.vent;
+
+  /// Bouton « Ma sortie » ou « Trace » : en Spot Neige seulement. Commencé là,
+  /// un enregistrement garde son bouton d'arrêt dans les autres modes.
+  bool get _showRecord => _neige || _recorder.recording;
   String get _m => _mode.name;
 
   @override
@@ -389,7 +393,7 @@ class _MapScreenState extends State<MapScreen> {
       final p = await SharedPreferences.getInstance();
       final ids = (p.getStringList(_kShown) ?? const []).toSet();
       final add = <String, List<TrackPoint>>{};
-      for (final s in SortieStore.instance.items) {
+      for (final s in SortieStore.instance.of(Sortie.modeNeige)) {
         if (!ids.contains(s.id)) continue;
         final pts = await sortieTrack(s);
         final shown = pts.isNotEmpty
@@ -408,7 +412,9 @@ class _MapScreenState extends State<MapScreen> {
   /// informations. L'utilisateur peut aussi abandonner (« Ne plus me rappeler »).
   Future<void> _remindSortie() async {
     await _checkInterrupted();
-    final s = SortieStore.instance.waitingForInfo;
+    // Les sorties sont en Spot Neige : pas de rappel dans les autres modes.
+    if (await loadSpotMode() != SpotMode.neige) return;
+    final s = SortieStore.instance.waitingForInfo(Sortie.modeNeige);
     if (s == null || _reminded || !mounted) return;
     _reminded = true;
     final choice = await showDialog<String>(
@@ -2018,21 +2024,22 @@ class _MapScreenState extends State<MapScreen> {
                       children: [
                         // Version web : enregistrement et position grisés,
                         // un appui renvoie vers l'appli Android.
-                        if (kIsWeb) ...const [
-                          AppOnlyButton(
-                            icon: Icons.fiber_manual_record,
-                            label: 'Enregistrer',
-                          ),
-                          AppOnlyButton(
+                        if (kIsWeb) ...[
+                          if (_neige)
+                            const AppOnlyButton(
+                              icon: Icons.fiber_manual_record,
+                              label: 'Enregistrer',
+                            ),
+                          const AppOnlyButton(
                             icon: Icons.location_searching,
                             label: 'Ma position',
                           ),
-                        ] else if (SortieSettings.enabled.value)
+                        ] else if (_showRecord && SortieSettings.enabled.value)
                           _sortieButton(() async {
                             if (!persistent) Navigator.pop(ctx);
                             await _onSortieButton();
                           })
-                        else
+                        else if (_showRecord)
                           _drawerButton(
                             Icon(
                               _recorder.recording
@@ -2553,8 +2560,8 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                 ),
                 // « Mes sorties » : titre jaune comme les autres parties,
-                // un appui ouvre le tableau.
-                if (!kIsWeb) ...[
+                // un appui ouvre le tableau. En Spot Neige seulement.
+                if (!kIsWeb && _neige) ...[
                   const SizedBox(height: 4),
                   const Divider(color: Colors.white12, height: 1, indent: 16),
                   InkWell(
@@ -2574,7 +2581,7 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                   const Divider(color: Colors.white12, height: 1, indent: 16),
                 ],
-                if (!kIsWeb)
+                if (!kIsWeb && _neige)
                   ...fold('Enregistrer ma sortie', [
                     _settingSwitch(
                       setPage,
@@ -2993,7 +3000,9 @@ class _MapScreenState extends State<MapScreen> {
                 ? 'Aucun point enregistré.'
                 : kIsWeb
                 ? 'Trace enregistrée : ${f.name}'
-                : 'Trace gardée dans Mes sorties.',
+                : _neige
+                ? 'Trace gardée dans Mes sorties.'
+                : 'Trace gardée dans Mes sorties, en Spot Neige.',
           ),
         ),
       );
@@ -3233,10 +3242,10 @@ class _MapScreenState extends State<MapScreen> {
       await _openSortieForm(s);
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
             'Sortie gardée. Spot vous rappellera de la compléter pendant 24 h '
-            '(Paramètres > Mes sorties).',
+            '(${_neige ? '' : 'en Spot Neige, '}Paramètres > Mes sorties).',
           ),
         ),
       );
@@ -3281,10 +3290,14 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   /// Traces affichées : celle d'une sortie de rando ou d'un fichier, et les
-  /// sorties choisies dans « Mes sorties ».
+  /// sorties choisies dans « Mes sorties ». Cachées hors de Spot Neige, elles
+  /// reviennent avec lui.
   List<List<LatLng>> get _allShown => [
-    if (_shownTrack case final t?) [for (final p in t) p.position],
-    for (final t in shownSorties.value.values) [for (final p in t) p.position],
+    if (_neige) ...[
+      if (_shownTrack case final t?) [for (final p in t) p.position],
+      for (final t in shownSorties.value.values)
+        [for (final p in t) p.position],
+    ],
   ];
 
   void _hideAllTraces() {

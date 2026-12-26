@@ -90,12 +90,12 @@ void main() {
           ..nom = 'Dent de Crolles'
           ..participants = 'Paul'
           ..anonymous = true
-          ..neige = [SnowBand(altitudes: '1800-2000 m', epaisseur: 20)]
+          ..neige.neige = [SnowBand(altitudes: '1800-2000 m', epaisseur: 20)]
           ..meteoCommentaire = 'Plus de vent que prévu'
           ..publishedToken = 'secret';
     final back = Sortie.fromJson(jsonDecode(jsonEncode(s.toJson())));
     expect(back.nom, 'Dent de Crolles');
-    expect(back.neige.single.epaisseur, 20);
+    expect(back.neige.neige.single.epaisseur, 20);
     final pub = s.toPublicJson();
     expect(pub.containsKey('participants'), isFalse); // anonyme
     expect(pub['meteo_commentaire'], 'Plus de vent que prévu');

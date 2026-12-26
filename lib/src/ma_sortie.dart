@@ -181,6 +181,77 @@ class SnowBand {
   ].join(' · ');
 }
 
+/// Informations propres au mode d'une sortie, à part de ce que toutes les
+/// sorties ont en commun (date, lieu, trace, météo, photos).
+///
+/// Pour un nouveau genre de sortie (nautique, marche, vélo) : une nouvelle
+/// classe à côté de [NeigeInfos], son nom dans [lire], et son formulaire. Les
+/// sorties déjà enregistrées ne changent pas.
+abstract class SortieInfos {
+  const SortieInfos();
+  Map<String, dynamic> toJson();
+
+  static SortieInfos lire(String mode, Map<String, dynamic> j) =>
+      switch (mode) {
+        Sortie.modeNeige => NeigeInfos.fromJson(j),
+        _ => AutresInfos(j),
+      };
+}
+
+/// Sortie d'un mode que cette version de Spot ne connaît pas (sauvegarde
+/// d'une version plus récente) : ses informations sont gardées telles quelles.
+class AutresInfos extends SortieInfos {
+  const AutresInfos(this.json);
+  final Map<String, dynamic> json;
+  @override
+  Map<String, dynamic> toJson() => json;
+}
+
+/// Sortie à ski ou en raquettes.
+class NeigeInfos extends SortieInfos {
+  NeigeInfos();
+
+  int? altitudeSommet;
+  int? denivele;
+  String? orientation;
+  String? diffMontee;
+  String? diffDescente;
+  int? altitudeDepart;
+  int? altitudeChaussage;
+  List<SnowBand> neige = [];
+  String avalanches = '';
+
+  factory NeigeInfos.fromJson(Map<String, dynamic> j) {
+    int? i(String k) => (j[k] as num?)?.toInt();
+    return NeigeInfos()
+      ..altitudeSommet = i('altitudeSommet')
+      ..denivele = i('denivele')
+      ..orientation = j['orientation'] as String?
+      ..diffMontee = j['diffMontee'] as String?
+      ..diffDescente = j['diffDescente'] as String?
+      ..altitudeDepart = i('altitudeDepart')
+      ..altitudeChaussage = i('altitudeChaussage')
+      ..neige = [
+        for (final n in (j['neige'] as List? ?? const []))
+          SnowBand.fromJson((n as Map).cast<String, dynamic>()),
+      ]
+      ..avalanches = j['avalanches'] as String? ?? '';
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'altitudeSommet': ?altitudeSommet,
+    'denivele': ?denivele,
+    'orientation': ?orientation,
+    'diffMontee': ?diffMontee,
+    'diffDescente': ?diffDescente,
+    'altitudeDepart': ?altitudeDepart,
+    'altitudeChaussage': ?altitudeChaussage,
+    'neige': [for (final n in neige) n.toJson()],
+    'avalanches': avalanches,
+  };
+}
+
 /// Une sortie de l'utilisateur.
 class Sortie {
   Sortie({
@@ -188,7 +259,18 @@ class Sortie {
     required this.date,
     this.trackFile,
     this.createdAt,
-  });
+    this.mode = modeNeige,
+    SortieInfos? infos,
+  }) : infos = infos ?? SortieInfos.lire(mode, {});
+
+  static const modeNeige = 'neige';
+
+  /// Genre de sortie, qui dit comment lire [infos].
+  final String mode;
+  final SortieInfos infos;
+
+  /// Informations d'une sortie du mode Neige.
+  NeigeInfos get neige => infos as NeigeInfos;
 
   final String id;
   DateTime date;
@@ -212,19 +294,12 @@ class Sortie {
   String participants = '';
   bool anonymous = false;
   String nom = '';
-  int? altitudeSommet;
   String massif = '';
   LatLng? sommet;
 
   /// Point de départ pointé sur la carte (sortie sans trace). Reste sur le
   /// téléphone : il n'est pas publié.
   LatLng? depart;
-  int? denivele;
-  String? orientation;
-  String? diffMontee;
-  String? diffDescente;
-  int? altitudeDepart;
-  int? altitudeChaussage;
   String? heureDepart;
   String? heureArrivee;
 
@@ -234,8 +309,6 @@ class Sortie {
   /// Case « Spot avait raison » : cochée par défaut pour une nouvelle sortie.
   bool meteoJuste = true;
   String meteoCommentaire = '';
-  List<SnowBand> neige = [];
-  String avalanches = '';
   String commentaire = '';
 
   /// Chemins des photos (copiées dans le dossier de l'appli).
@@ -263,6 +336,8 @@ class Sortie {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    'mode': mode,
+    'infos': infos.toJson(),
     'date': date.toIso8601String(),
     if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
     'trackFile': ?trackFile,
@@ -273,23 +348,14 @@ class Sortie {
     'participants': participants,
     'anonymous': anonymous,
     'nom': nom,
-    'altitudeSommet': ?altitudeSommet,
     'massif': massif,
     if (sommet != null) 'sommet': [sommet!.latitude, sommet!.longitude],
     if (depart != null) 'depart': [depart!.latitude, depart!.longitude],
-    'denivele': ?denivele,
-    'orientation': ?orientation,
-    'diffMontee': ?diffMontee,
-    'diffDescente': ?diffDescente,
-    'altitudeDepart': ?altitudeDepart,
-    'altitudeChaussage': ?altitudeChaussage,
     'heureDepart': ?heureDepart,
     'heureArrivee': ?heureArrivee,
     'meteoPrevue': meteoPrevue,
     'meteoJuste': meteoJuste,
     'meteoCommentaire': meteoCommentaire,
-    'neige': [for (final n in neige) n.toJson()],
-    'avalanches': avalanches,
     'commentaire': commentaire,
     'photos': photos,
     'publishedId': ?publishedId,
@@ -297,14 +363,23 @@ class Sortie {
     if (publishedAt != null) 'publishedAt': publishedAt!.toIso8601String(),
   };
 
+  /// Enregistrée avant les modes (Spot 2.25.1 et avant) : une sortie de neige,
+  /// dont les informations sont mêlées au reste.
+  static bool isOld(Map<String, dynamic> j) => j['mode'] is! String;
+
   factory Sortie.fromJson(Map<String, dynamic> j) {
+    final mode = isOld(j) ? modeNeige : j['mode'] as String;
     final s = Sortie(
+      mode: mode,
+      infos: SortieInfos.lire(
+        mode,
+        isOld(j) ? j : (j['infos'] as Map? ?? {}).cast<String, dynamic>(),
+      ),
       id: j['id'] as String,
       date: DateTime.tryParse(j['date'] as String? ?? '') ?? DateTime.now(),
       trackFile: j['trackFile'] as String?,
       createdAt: DateTime.tryParse(j['createdAt'] as String? ?? ''),
     );
-    int? i(String k) => (j[k] as num?)?.toInt();
     String str(String k) => j[k] as String? ?? '';
     final som = j['sommet'];
     final dep = j['depart'];
@@ -319,27 +394,15 @@ class Sortie {
       ..participants = str('participants')
       ..anonymous = j['anonymous'] as bool? ?? false
       ..nom = str('nom')
-      ..altitudeSommet = i('altitudeSommet')
       ..massif = str('massif')
       ..sommet = som is List && som.length == 2
           ? LatLng((som[0] as num).toDouble(), (som[1] as num).toDouble())
           : null
-      ..denivele = i('denivele')
-      ..orientation = j['orientation'] as String?
-      ..diffMontee = j['diffMontee'] as String?
-      ..diffDescente = j['diffDescente'] as String?
-      ..altitudeDepart = i('altitudeDepart')
-      ..altitudeChaussage = i('altitudeChaussage')
       ..heureDepart = j['heureDepart'] as String?
       ..heureArrivee = j['heureArrivee'] as String?
       ..meteoPrevue = str('meteoPrevue')
       ..meteoJuste = j['meteoJuste'] as bool? ?? false
       ..meteoCommentaire = str('meteoCommentaire')
-      ..neige = [
-        for (final n in (j['neige'] as List? ?? const []))
-          SnowBand.fromJson((n as Map).cast<String, dynamic>()),
-      ]
-      ..avalanches = str('avalanches')
       ..commentaire = str('commentaire')
       ..photos = [for (final p in (j['photos'] as List? ?? const [])) '$p']
       ..publishedId = j['publishedId'] as String?
@@ -349,29 +412,32 @@ class Sortie {
   }
 
   /// Fiche envoyée au serveur (sans les chemins locaux ni le code secret).
+  /// Le serveur ne connaît que les sorties de neige.
   Map<String, dynamic> toPublicJson() => {
     'date': _day(date),
     if (!anonymous && participants.trim().isNotEmpty)
       'participants': participants.trim(),
     'nom': title,
-    'altitude_sommet': ?altitudeSommet,
+    'altitude_sommet': ?neige.altitudeSommet,
     if (massif.trim().isNotEmpty) 'massif': massif.trim(),
     if (sommet != null)
       'sommet': [_r5(sommet!.latitude), _r5(sommet!.longitude)],
-    'denivele': ?denivele,
-    'orientation': ?orientation,
-    'diff_montee': ?diffMontee,
-    'diff_descente': ?diffDescente,
-    'altitude_depart': ?altitudeDepart,
-    'altitude_chaussage': ?altitudeChaussage,
+    'denivele': ?neige.denivele,
+    'orientation': ?neige.orientation,
+    'diff_montee': ?neige.diffMontee,
+    'diff_descente': ?neige.diffDescente,
+    'altitude_depart': ?neige.altitudeDepart,
+    'altitude_chaussage': ?neige.altitudeChaussage,
     'heure_depart': ?heureDepart,
     'heure_arrivee': ?heureArrivee,
     if (meteoPrevue.isNotEmpty) 'meteo_prevue': meteoPrevue,
     'meteo_juste': meteoJuste,
     if (meteoCommentaire.trim().isNotEmpty)
       'meteo_commentaire': meteoCommentaire.trim(),
-    if (neige.isNotEmpty) 'neige': [for (final n in neige) n.toJson()],
-    if (avalanches.trim().isNotEmpty) 'avalanches': avalanches.trim(),
+    if (neige.neige.isNotEmpty)
+      'neige': [for (final n in neige.neige) n.toJson()],
+    if (neige.avalanches.trim().isNotEmpty)
+      'avalanches': neige.avalanches.trim(),
     if (commentaire.trim().isNotEmpty) 'commentaire': commentaire.trim(),
   };
 }
@@ -397,7 +463,15 @@ class SortieStore extends ChangeNotifier {
   SortieStore._();
   static final instance = SortieStore._();
 
+  /// Toutes les sorties, tous modes confondus.
   final List<Sortie> items = [];
+
+  /// Les sorties d'un mode, la plus récente en premier.
+  List<Sortie> of(String mode) => [
+    for (final s in items)
+      if (s.mode == mode) s,
+  ];
+
   bool _loaded = false;
 
   Future<void> load() async {
@@ -406,19 +480,24 @@ class SortieStore extends ChangeNotifier {
     try {
       final raw = await readSortiesFile();
       if (raw != null && raw.isNotEmpty) {
-        final list = jsonDecode(raw) as List;
+        final list = [
+          for (final j in jsonDecode(raw) as List)
+            (j as Map).cast<String, dynamic>(),
+        ];
         items
           ..clear()
-          ..addAll([
-            for (final j in list)
-              Sortie.fromJson((j as Map).cast<String, dynamic>()),
-          ]);
+          ..addAll([for (final j in list) Sortie.fromJson(j)]);
         _sort();
+        if (list.any(Sortie.isOld)) {
+          // Passage aux sorties liées à leur mode : l'ancien fichier est gardé.
+          await backupSortiesFile('avant-modes');
+          await _write();
+        }
       }
     } catch (e) {
       debugPrint('Mes sorties illisibles : $e');
       // Ne jamais écraser un fichier illisible : on en garde une copie.
-      await backupSortiesFile();
+      await backupSortiesFile('illisible');
     }
     if (!kIsWeb) await _recoverTracks();
     notifyListeners();
@@ -539,7 +618,8 @@ class SortieStore extends ChangeNotifier {
   ]);
 
   /// Sortie la plus récente qui attend encore ses informations (24 h).
-  Sortie? get waitingForInfo => items.where((s) => s.needsInfo).firstOrNull;
+  Sortie? waitingForInfo(String mode) =>
+      of(mode).where((s) => s.needsInfo).firstOrNull;
 }
 
 // ---------------------------------------------------------- Pré-remplissage
