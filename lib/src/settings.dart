@@ -3,20 +3,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'spot_server.dart';
 
-/// Les modes de Spot, choisis dans le Menu. [name] est enregistré sur
-/// le téléphone : pour renommer un mode, ne changer que [label].
+/// Les modes de Spot, choisis dans le Menu. [name] est enregistré sur le
+/// téléphone : pour renommer un mode, ne changer que [title].
 enum SpotMode {
-  neige('Neige'),
-  vent('Vent'),
+  neige('Spot Neige', 'L\'appli pour les sports de neige'),
+  vent('Spot Vent', 'L\'appli pour naviguer'),
 
   /// La météo simplement : ni neige, ni balises de vent.
-  simple('Balade');
+  simple('Spotidien', 'La météo au quotidien');
 
-  const SpotMode(this.label);
-  final String label;
-
-  /// Nom complet : « Spot Neige », « Spot Vent »…
-  String get title => 'Spot $label';
+  const SpotMode(this.title, this.slogan);
+  final String title;
+  final String slogan;
 
   /// Données de neige (hauteur, cumuls, avalanches) : mode Neige seulement.
   /// La neige qui tombe reste montrée partout.

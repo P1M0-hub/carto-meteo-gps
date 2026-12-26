@@ -146,16 +146,15 @@ void main() {
       await settle();
       await tester.tap(find.text('Menu'));
       await settle();
-      await tester.tap(
-        find.descendant(
-          of: find.byType(SegmentedButton<SpotMode>),
-          matching: find.text(mode.label),
-        ),
+      final choice = find.widgetWithText(RadioListTile<SpotMode>, mode.title);
+      expect(
+        find.descendant(of: choice, matching: find.text(mode.slogan)),
+        findsOneWidget,
       );
+      await tester.tap(choice);
       await settle();
       expect(p.getString('mode'), mode.name);
-      Navigator.of(tester.element(find.byType(SegmentedButton<SpotMode>)))
-          .pop();
+      Navigator.of(tester.element(choice)).pop();
       await settle();
       if (!scaffold.isEndDrawerOpen) scaffold.openEndDrawer();
       await settle();

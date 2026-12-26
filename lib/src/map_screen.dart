@@ -1834,7 +1834,7 @@ class _MapScreenState extends State<MapScreen> {
       : [
           'temperature',
           'wind',
-          // Mode simple : comme le mode Vent, sans les balises.
+          // Spotidien : comme le mode Vent, sans les balises.
           if (_vent) 'balises',
           'pressure',
           'thunder',
@@ -2527,28 +2527,31 @@ class _MapScreenState extends State<MapScreen> {
                   child: ShareSpotButton(),
                 ),
                 section('Mode'),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SegmentedButton<SpotMode>(
-                    // Les trois noms doivent tenir sur un petit écran.
-                    showSelectedIcon: false,
-                    segments: [
+                RadioGroup<SpotMode>(
+                  groupValue: _mode,
+                  onChanged: (m) async {
+                    if (m == null) return;
+                    await _setMode(m);
+                    setPage(() {});
+                  },
+                  child: Column(
+                    children: [
                       for (final m in SpotMode.values)
-                        ButtonSegment(
+                        RadioListTile<SpotMode>(
                           value: m,
-                          icon: Icon(switch (m) {
+                          dense: true,
+                          secondary: Icon(switch (m) {
                             SpotMode.neige => Icons.ac_unit,
                             SpotMode.vent => Icons.air,
                             SpotMode.simple => Icons.wb_sunny_outlined,
                           }),
-                          label: Text(m.label),
+                          title: Text(
+                            m.title,
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                          subtitle: Text(m.slogan),
                         ),
                     ],
-                    selected: {_mode},
-                    onSelectionChanged: (v) async {
-                      await _setMode(v.first);
-                      setPage(() {});
-                    },
                   ),
                 ),
                 // « Mes sorties » : titre jaune comme les autres parties,
