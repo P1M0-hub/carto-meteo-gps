@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import 'settings.dart';
@@ -14,17 +12,18 @@ const _wide = 1094.0; // largeur d'un rond
 const _mid = 546.0; // milieu des ronds
 const _left = 49.0, _top = 1497.0, _bottom = -408.0;
 
-/// Haut du mot et bas du p : le milieu est aussi celui des ronds, là où
-/// « Spotidien » passe du blanc au noir.
+/// Milieu entre le haut du mot et le bas du p, qui est aussi celui des ronds :
+/// là où les couleurs de « Spot neige » et « Spot vent » s'inversent.
 const _half = (_top + _bottom) / 2;
 
 /// Hauteur de l'image rapportée à sa largeur, la même pour les trois noms.
 const wordmarkAspect = (_top - _bottom) / _span;
 const _span = 10200.0;
 
-const wordmarkYellow = spotYellow;
-const wordmarkBlue = Color(0xFF1E7BFF);
-const wordmarkSea = Color(0xFF19C3D6);
+const _blue = Color(0xFF1E7BFF);
+
+/// Soleil à la place du point des i de « Spotidien ».
+const _sunRadius = 245.0, _sunY = 1290.0;
 
 Path _rect(double l, double b, double r, double t) =>
     Path()..addRect(Rect.fromLTRB(l, b, r, t));
@@ -50,6 +49,9 @@ _Glyph _i(double x) => (
   )..addOval(Rect.fromCircle(center: Offset(x + _stem / 2, 1310), radius: 187)),
   _stem,
 );
+
+/// Un i dont le point sera un soleil.
+_Glyph _iSun(double x) => (_rect(x, 0, x + _stem, 980), _stem);
 
 _Glyph _d(double x) =>
     (_join(_ring(x), _rect(x + 780, _mid, x + _wide, _top)), _wide);
@@ -108,125 +110,101 @@ _Glyph _v(double x) => (
 /// Le t du logo, dont le bord gauche est à 3704.
 _Glyph _t(double x) => (spotLetters.last.shift(Offset(x - 3704, 0)), 828);
 
+/// Un nom de mode, et les centres de ses soleils.
+typedef _Word = (Path, List<Offset>);
+
 /// « Spot » puis les lettres données, chacune avec l'espace qui la précède.
-Path _word(List<(double, _Glyph Function(double))> rest) {
+_Word _word(List<(double, _Glyph Function(double))> rest) {
   var all = spotLetters.reduce(_join);
+  final suns = <Offset>[];
   var x = 4532.0; // bord droit du t
   for (final (gap, glyph) in rest) {
     final (path, width) = glyph(x + gap);
     all = _join(all, path);
+    if (glyph == _iSun) suns.add(Offset(x + gap + _stem / 2, _sunY));
     x += gap + width;
   }
   // Centré dans la largeur commune.
-  return all.shift(Offset((_span - (x - _left)) / 2 - _left, 0));
+  final shift = Offset((_span - (x - _left)) / 2 - _left, 0);
+  return (all.shift(shift), [for (final s in suns) s + shift]);
 }
 
-final _words = <SpotMode, Path>{};
+final _words = <SpotMode, _Word>{};
 
-Path _wordOf(SpotMode m) => _words.putIfAbsent(
+_Word _wordOf(SpotMode m) => _words.putIfAbsent(
   m,
   () => _word(switch (m) {
-    SpotMode.simple => [(140, _i), (130, _d), (170, _i), (130, _e), (120, _n)],
+    SpotMode.simple => [
+      (190, _iSun),
+      (150, _d),
+      (220, _iSun),
+      (150, _e),
+      (120, _n),
+    ],
     SpotMode.neige => [(430, _n), (130, _e), (130, _i), (130, _g), (120, _e)],
     SpotMode.vent => [(430, _v), (60, _e), (120, _n), (90, _t)],
   }),
 );
 
-/// Dessine le nom de [mode] dans toute la largeur donnée. [time], en
-/// secondes, fait tourner les rayons et avancer les vagues.
+/// Dessine le nom de [mode] dans toute la largeur donnée.
 class WordmarkPainter extends CustomPainter {
-  const WordmarkPainter(this.mode, this.time);
+  const WordmarkPainter(this.mode, {this.fullWidth = true});
   final SpotMode mode;
-  final double time;
+
+  /// Les bandes partent du bord gauche de l'écran, et non du début du nom.
+  final bool fullWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
     final scale = size.width / _span;
-    final word = _wordOf(mode);
+    final (word, suns) = _wordOf(mode);
     canvas
       ..save()
       ..scale(scale, -scale)
       ..translate(0, -_top);
     switch (mode) {
       case SpotMode.simple:
-        // Coupé à mi-hauteur : blanc sur noir, puis noir sur une bande blanche
-        // qui va d'un bord à l'autre de l'écran.
-        const far = 99999.0;
-        const top = Rect.fromLTRB(-far, _half, far, far);
-        const low = Rect.fromLTRB(-far, _bottom - 150, far, _half);
-        final white = Paint()..color = Colors.white;
-        canvas
-          ..drawRect(low, white)
-          ..save()
-          ..clipRect(top)
-          ..drawPath(word, white)
-          ..restore()
-          ..save()
-          ..clipRect(low)
-          ..drawPath(word, Paint()..color = Colors.black)
-          ..restore();
+        // Comme le logo : lettres blanches, soleils jaunes.
+        canvas.drawPath(word, Paint()..color = Colors.white);
       case SpotMode.neige:
-        canvas.clipPath(word);
-        _rays(canvas);
+        _halves(canvas, word, letters: _blue, band: Colors.white);
       case SpotMode.vent:
-        canvas.clipPath(word);
-        _waves(canvas);
+        _halves(canvas, word, letters: Colors.white, band: _blue);
     }
     canvas.restore();
+    for (final s in suns) {
+      paintSpotSun(
+        canvas,
+        Rect.fromCircle(
+          center: Offset(s.dx, _top - s.dy) * scale,
+          radius: _sunRadius * scale,
+        ),
+      );
+    }
   }
 
-  /// Rayons du soleil du logo, jaunes et bleus en alternance.
-  void _rays(Canvas canvas) {
-    const n = 44, far = 12000.0;
-    // Soleil sous le mot : les rayons restent larges dans les lettres.
-    const c = Offset(_span * 0.5, -2600);
-    canvas.drawRect(
-      const Rect.fromLTRB(0, _bottom, _span, _top),
-      Paint()..color = wordmarkBlue,
-    );
-    final rays = Path();
-    for (var i = 0; i < n; i++) {
-      final a = time * 0.05 + i * 2 * math.pi / n;
-      const half = math.pi / (2 * n);
-      rays
-        ..moveTo(c.dx, c.dy)
-        ..lineTo(
-          c.dx + far * math.cos(a - half),
-          c.dy + far * math.sin(a - half),
-        )
-        ..lineTo(
-          c.dx + far * math.cos(a + half),
-          c.dy + far * math.sin(a + half),
-        )
-        ..close();
-    }
-    canvas.drawPath(rays, Paint()..color = wordmarkYellow);
-  }
-
-  /// Vagues poussées par le vent, blanches et turquoise en alternance.
-  void _waves(Canvas canvas) {
-    const pitch = 420.0, length = 2300.0, height = 95.0;
-    canvas.drawRect(
-      const Rect.fromLTRB(0, _bottom, _span, _top),
-      Paint()..color = Colors.white,
-    );
-    double y(double x) =>
-        height * math.sin((x / length - time * 0.22) * 2 * math.pi);
-    final sea = Path();
-    for (var b = _bottom - pitch; b < _top + pitch; b += pitch) {
-      sea.moveTo(0, b + y(0));
-      for (var x = 100.0; x <= _span; x += 100) {
-        sea.lineTo(x, b + y(x));
-      }
-      for (var x = _span; x >= 0; x -= 100) {
-        sea.lineTo(x, b + pitch / 2 + y(x));
-      }
-      sea.close();
-    }
-    canvas.drawPath(sea, Paint()..color = wordmarkSea);
+  /// Nom coupé à mi-hauteur : [letters] sur [band] en haut, l'inverse en bas.
+  void _halves(
+    Canvas canvas,
+    Path word, {
+    required Color letters,
+    required Color band,
+  }) {
+    const far = 99999.0, margin = 150.0;
+    final left = fullWidth ? -far : -500.0;
+    final low = Rect.fromLTRB(left, _bottom - margin, far, _half);
+    canvas
+      ..drawRect(
+        Rect.fromLTRB(left, _bottom - margin, far, _top + margin),
+        Paint()..color = band,
+      )
+      ..drawPath(word, Paint()..color = letters)
+      ..clipRect(low)
+      ..drawRect(low, Paint()..color = letters)
+      ..drawPath(word, Paint()..color = band);
   }
 
   @override
   bool shouldRepaint(WordmarkPainter old) =>
-      old.mode != mode || (old.time != time && mode != SpotMode.simple);
+      old.mode != mode || old.fullWidth != fullWidth;
 }

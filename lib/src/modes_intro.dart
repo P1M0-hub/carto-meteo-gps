@@ -184,11 +184,11 @@ class _ModesIntroState extends State<ModesIntro>
           opacity: p,
           child: CustomPaint(
             size: const Size(width, width * wordmarkAspect),
-            painter: WordmarkPainter(m, _seconds),
+            painter: WordmarkPainter(m, fullWidth: at.dx == 0),
           ),
         ),
       ),
-      _line(m.slogan, at.dy + 88, 17, _at(from + 0.6), left: at.dx),
+      _line(m.slogan, at.dy + 87, 24, _at(from + 0.6), left: at.dx),
     ];
   }
 

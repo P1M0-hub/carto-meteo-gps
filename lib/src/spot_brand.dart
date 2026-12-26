@@ -42,6 +42,15 @@ class SpotLogo extends StatelessWidget {
   );
 }
 
+/// Le soleil du logo dans [rect], pour l'inclure dans un autre dessin.
+void paintSpotSun(Canvas canvas, Rect rect) {
+  canvas
+    ..save()
+    ..translate(rect.left, rect.top);
+  _SpotLogoPainter(spotYellow, false).paint(canvas, rect.size);
+  canvas.restore();
+}
+
 class _SpotLogoPainter extends CustomPainter {
   _SpotLogoPainter(this.tint, this.mono);
   final Color tint;
