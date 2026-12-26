@@ -11,14 +11,14 @@ import 'snow.dart';
 /// - Tyrol, Haut-Adige, Trentin, Carinthie : avalanche.report, en français ;
 /// - ailleurs, et en secours : fichiers communs EAWS du jour demandé.
 
-const _camptocamp = 'https://api.camptocamp.org/avalanche-bulletins/regions';
+const _camptocamp = 'https://api.camptocamp.org/avalanche/bulletins';
 
 bool _in(String regionId, String c) =>
     regionId == c || regionId.startsWith('$c-');
 
 /// PDF officiel du dernier BRA du massif (France), sinon null.
 String? avalanchePdfUrl(String regionId) =>
-    _in(regionId, 'FR') ? '$_camptocamp/$regionId/latest/pdf' : null;
+    _in(regionId, 'FR') ? '$_camptocamp/$regionId/pdf' : null;
 
 /// Niveau de danger d'une tranche d'altitude ou d'une partie de la journée.
 class BulletinDanger {
@@ -319,7 +319,8 @@ List<Uri> avalancheBulletinSources(String regionId, DateTime day) {
       '${day.day.toString().padLeft(2, '0')}';
   final file = avalancheRegionFile(regionId);
   return [
-    if (_in(regionId, 'FR')) Uri.parse('$_camptocamp/$regionId/latest'),
+    if (_in(regionId, 'FR'))
+      Uri.parse('$_camptocamp?region=$regionId&date=$d&lang=fr'),
     if (_in(regionId, 'CH'))
       Uri.https('aws.slf.ch', '/api/bulletin/caaml/fr/json'),
     if (avalancheEuregio(regionId))

@@ -99,7 +99,7 @@ void main() {
   test('liens directs par massif', () {
     expect(
       avalanchePdfUrl('FR-03'),
-      'https://api.camptocamp.org/avalanche-bulletins/regions/FR-03/latest/pdf',
+      'https://api.camptocamp.org/avalanche/bulletins/FR-03/pdf',
     );
     expect(avalanchePdfUrl('CH-4211'), isNull);
     expect(avalancheBulletinUrl('CH-4211'), endsWith('?regionId=CH-4211'));
