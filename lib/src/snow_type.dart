@@ -15,12 +15,14 @@ import 'om_cache.dart';
 /// - Béton : neige transformée, regelée en profondeur.
 /// - Moquette : béton qui commence à dégeler.
 /// - Soupe : neige molle et humide.
+/// - Tassée : neige froide sans dégel récent, ou soufflée par le vent.
 enum SnowType {
   poudreuse('Poudreuse'),
   soupe('Soupe'),
   croute('Croûte'),
   beton('Béton'),
-  moquette('Moquette');
+  moquette('Moquette'),
+  tassee('Tassée');
 
   const SnowType(this.label);
   final String label;
@@ -61,7 +63,7 @@ const snowTypeDays = 7;
 const snowTransformedHours = 12;
 const snowTransformedRain = 5.0;
 
-/// Type de neige à l'heure [now], ou null si aucun signal n'est net.
+/// Type de neige à l'heure [now], ou null s'il manque des données.
 /// [hours] : heures successives, de la plus ancienne à la plus récente.
 SnowType? snowTypeAt(List<SnowHour> hours, {DateTime? now}) {
   final t0 = now ?? DateTime.now();
@@ -74,50 +76,49 @@ SnowType? snowTypeAt(List<SnowHour> hours, {DateTime? now}) {
   if (past.length < 72 || t0.difference(past.last.time).inHours >= 2) {
     return null;
   }
-  final cur = past.last;
+  // Dégel en cours : depuis combien d'heures ?
+  final beforeThaw = past.lastIndexWhere((x) => !x.thaw);
+  final run = past.length - 1 - beforeThaw;
+  if (run == 0) return _coldSnow(past);
+  final rain6h = past.skip(past.length - 6).fold(0.0, (a, x) => a + x.rain);
+  if (run >= 3 || rain6h >= 1) return SnowType.soupe;
+  // Début de dégel : le béton devient moquette, le reste n'a pas encore
+  // changé.
+  final before = past.sublist(0, beforeThaw + 1);
+  final frozen = beforeThaw - before.lastIndexWhere((x) => x.thaw);
+  final type = _coldSnow(before);
+  return type == SnowType.beton && frozen >= 6 ? SnowType.moquette : type;
+}
+
+/// Type de neige quand la dernière heure de [past] n'est pas en dégel.
+SnowType _coldSnow(List<SnowHour> past) {
   final lastThaw = past.lastIndexWhere((x) => x.thaw);
+  // Neige tombée depuis le dernier dégel, sur 3 jours au plus.
+  final dry = past.sublist(math.max(lastThaw + 1, past.length - 72));
+  if (dry.fold(0.0, (a, x) => a + x.snowfall) >= 10) {
+    final first = dry.indexWhere((x) => x.snowfall >= 0.2);
+    final windy = first >= 0 && dry.skip(first).any((x) => x.wind >= 30);
+    return windy ? SnowType.tassee : SnowType.poudreuse;
+  }
+  if (lastThaw < 0) return SnowType.tassee;
+
+  final frozen = past.length - 1 - lastThaw;
   final thawHours = past.where((x) => x.thaw).length;
   final rain = past.fold(0.0, (a, x) => a + x.rain);
   final transformed =
       thawHours >= snowTransformedHours || rain >= snowTransformedRain;
-
-  if (!cur.thaw) {
-    // Neige tombée depuis le dernier dégel, sur 3 jours au plus.
-    final dry = past.sublist(math.max(lastThaw + 1, past.length - 72));
-    final fresh = dry.fold(0.0, (a, x) => a + x.snowfall);
-    if (fresh >= 10) {
-      final first = dry.indexWhere((x) => x.snowfall >= 0.2);
-      final windy = first >= 0 && dry.skip(first).any((x) => x.wind >= 30);
-      return cur.surface < -1 && !windy ? SnowType.poudreuse : null;
+  if (transformed && frozen >= 4) return SnowType.beton;
+  // Fin de dégel : tant que la surface n'a pas vraiment regelé, une neige
+  // bien humide reste molle.
+  if (frozen <= 2 && past.last.surface > -2) {
+    var run = 0;
+    for (var i = lastThaw; i >= 0 && past[i].thaw; i--) {
+      run++;
     }
-    // Trop de neige fraîche pour sentir la couche regelée, pas assez pour
-    // parler de poudreuse.
-    if (fresh >= 5) return null;
-    if (lastThaw < 0 || cur.surface > -2) return null;
-    // Regel récent : seule la surface a durci.
-    final frozen = past.length - 1 - lastThaw;
-    return transformed && frozen >= 4 ? SnowType.beton : SnowType.croute;
+    if (run >= 3) return SnowType.soupe;
   }
-
-  // Dégel en cours : depuis combien d'heures, et après quel regel ?
-  var i = past.length - 1;
-  var run = 0;
-  while (i >= 0 && past[i].thaw) {
-    run++;
-    i--;
-  }
-  final rain6h = past.skip(past.length - 6).fold(0.0, (a, x) => a + x.rain);
-  if (run >= 3 || rain6h >= 1) return SnowType.soupe;
-  // Remontée de la surface vers 0 °C, puis heures de vrai regel.
-  while (i >= 0 && !past[i].thaw && past[i].surface > -2) {
-    i--;
-  }
-  var frozen = 0;
-  while (i >= 0 && !past[i].thaw && past[i].surface <= -2) {
-    frozen++;
-    i--;
-  }
-  return transformed && frozen >= 6 ? SnowType.moquette : null;
+  // Regel récent ou dégel court : seule la surface a durci.
+  return SnowType.croute;
 }
 
 /// Heures utiles d'une réponse d'Open-Meteo.
@@ -139,7 +140,7 @@ List<SnowHour> parseSnowHours(Map<String, dynamic> j) {
   ];
 }
 
-/// Type de neige probable en [p], null si aucun signal n'est net. Demande à
+/// Type de neige probable en [p], null s'il manque des données. Demande à
 /// part de celle du météogramme (un appel), au modèle ECMWF à 9 km : ceux de
 /// Météo-France ne donnent pas la température de la surface. Erreur si le
 /// modèle ne la donne pas en [p].

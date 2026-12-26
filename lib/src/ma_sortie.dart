@@ -131,6 +131,7 @@ const sortieNeiges = [
   'Soupe',
   'Croûte',
   'Béton',
+  'Tassée',
   'Damé',
   'Trafolée',
   'Moquette',

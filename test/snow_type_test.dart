@@ -24,7 +24,8 @@ void main() {
       wind: wind,
     );
     expect(_type((t, a) => h(t, a, 10)), SnowType.poudreuse);
-    expect(_type((t, a) => h(t, a, 40)), isNull);
+    // Soufflée par le vent : tassée.
+    expect(_type((t, a) => h(t, a, 40)), SnowType.tassee);
   });
 
   test('printemps : béton le matin, puis moquette, puis soupe', () {
@@ -70,9 +71,16 @@ void main() {
     );
   });
 
-  test('pas de signal net : rien', () {
-    expect(_type((t, a) => SnowHour(time: t, surface: -8)), isNull);
-    // Béton recouvert de 6 cm.
+  test('tassée : froid sans dégel, moins de 10 cm de fraîche', () {
+    SnowType? cold(double cm) => _type(
+      (t, a) => SnowHour(time: t, surface: -8, snowfall: a < 9 ? cm / 9 : 0),
+    );
+    expect(cold(0), SnowType.tassee);
+    expect(cold(7), SnowType.tassee);
+    expect(cold(12), SnowType.poudreuse);
+  });
+
+  test('moins de 10 cm sur du béton : toujours du béton', () {
     expect(
       _type(
         (t, a) => SnowHour(
@@ -81,9 +89,31 @@ void main() {
           snowfall: a < 6 ? 1 : 0,
         ),
       ),
-      isNull,
+      SnowType.beton,
     );
+  });
+
+  test('début et fin de dégel : le type d\'avant est gardé', () {
+    SnowType? at(double Function(int ago) surface) =>
+        _type((t, a) => SnowHour(time: t, surface: surface(a)));
+    // Une heure à 0 °C sur une neige froide.
+    expect(at((a) => a < 1 ? 0 : -8), SnowType.tassee);
+    // Juste après 10 h de dégel, surface encore à -1 °C, puis regelée.
+    expect(at((a) => a >= 1 && a < 11 ? 0 : (a < 1 ? -1 : -8)), SnowType.soupe);
+    expect(
+      at((a) => a >= 1 && a < 11 ? 0 : (a < 1 ? -4 : -8)),
+      SnowType.croute,
+    );
+  });
+
+  test('données manquantes : null', () {
     expect(snowTypeAt(const [], now: _now), isNull);
     expect(snowTypeAt(parseSnowHours(const {}), now: _now), isNull);
+    // Surface inconnue, ou 2 jours d'historique seulement.
+    expect(_type((t, a) => SnowHour(time: t, surface: double.nan)), isNull);
+    expect(
+      _type((t, a) => SnowHour(time: t, surface: a < 48 ? -5 : double.nan)),
+      isNull,
+    );
   });
 }
