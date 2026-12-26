@@ -184,7 +184,7 @@ class WeatherPage extends StatefulWidget {
     this.avalanche,
     this.debugWeather,
     this.debugSnowDensity = double.nan,
-    this.debugSnowType = (ok: false, type: null),
+    this.debugSnowType,
   });
   final LatLng point;
 
@@ -195,7 +195,7 @@ class WeatherPage extends StatefulWidget {
   final double debugSnowDensity;
 
   /// Pour les aperçus : type de neige, avec [debugWeather].
-  final ({bool ok, SnowType? type}) debugSnowType;
+  final SnowType? debugSnowType;
 
   /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
   final String? title;
@@ -241,7 +241,9 @@ const pointInfo = <(String, String)>[
         '• Soupe : dégel depuis 3 h ou plus, ou pluie récente.\n'
         '• Croûte : fine couche regelée après un dégel court, ou regel de '
         'moins de 4 h.\n'
-        '• Indéterminé : aucun signal net.\n'
+        '• Tassée : neige froide sans dégel depuis 7 jours et moins de 10 cm '
+        'de fraîche, ou neige fraîche soufflée par un vent de 30 km/h ou '
+        'plus.\n'
         'Neige damée ou trafolée : la météo ne permet pas de la reconnaître.',
   ),
   (
@@ -282,16 +284,16 @@ class _WeatherPageState extends State<WeatherPage> {
       ? Future.value(widget.debugSnowDensity)
       : fetchSnowDensity(widget.point).catchError((Object _) => double.nan);
 
-  /// Type de neige probable : [ok] est faux si la demande a échoué (réseau,
-  /// quota), [type] est null sans signal net.
-  late Future<({bool ok, SnowType? type})> _snowType = _loadSnowType();
+  /// Type de neige probable, null s'il manque des données ou si la demande a
+  /// échoué (réseau, quota).
+  late Future<SnowType?> _snowType = _loadSnowType();
 
-  Future<({bool ok, SnowType? type})> _loadSnowType() async {
+  Future<SnowType?> _loadSnowType() async {
     if (widget.debugWeather != null) return widget.debugSnowType;
     try {
-      return (ok: true, type: await fetchSnowType(widget.point));
+      return await fetchSnowType(widget.point);
     } catch (_) {
-      return (ok: false, type: null);
+      return null;
     }
   }
 
@@ -710,7 +712,7 @@ class _WeatherPageState extends State<WeatherPage> {
           _tile(
             context,
             'Type de neige',
-            FutureBuilder<({bool ok, SnowType? type})>(
+            FutureBuilder<SnowType?>(
               future: _snowType,
               builder: (_, snap) {
                 if (n.snowDepth < 0.05) {
@@ -719,12 +721,8 @@ class _WeatherPageState extends State<WeatherPage> {
                 if (snap.connectionState != ConnectionState.done) {
                   return Text('…', style: t.bodyMedium);
                 }
-                final res = snap.data;
-                if (res == null || !res.ok) return Text('—', style: big);
-                final type = res.type;
-                if (type == null) {
-                  return Text('indéterminé', style: t.bodyMedium);
-                }
+                final type = snap.data;
+                if (type == null) return Text('—', style: big);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
