@@ -1368,7 +1368,10 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
             ),
             items: [
               for (final t in sortieNeiges)
-                DropdownMenuItem(value: t, child: Text(t)),
+                DropdownMenuItem(
+                  value: t,
+                  child: Text(t, overflow: TextOverflow.ellipsis),
+                ),
             ],
             onChanged: (v) => setState(() => b.type = v ?? b.type),
           ),

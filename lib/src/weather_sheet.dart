@@ -233,17 +233,20 @@ const pointInfo = <(String, String)>[
     'Type de neige',
     'Estimation pour l\'heure actuelle, d\'après 7 jours de météo ECMWF '
         '(9 km) :\n'
-        '• Poudreuse : au moins 10 cm tombés en 3 jours, sans dégel depuis, '
-        'vent moyen sous 30 km/h.\n'
+        '• Poudreuse : au moins 10 cm tombés en 3 jours, sans dégel ni vent '
+        'fort depuis.\n'
+        '• Travaillée par le vent : neige froide, avec au moins 3 heures de '
+        'rafales à 60 km/h ou plus en 3 jours.\n'
+        '• Vieille neige froide : aucun dégel en 7 jours, air resté sous '
+        '-2 °C.\n'
+        '• Tassée : aucun dégel en 7 jours, mais air remonté à -2 °C ou '
+        'plus.\n'
         '• Béton : neige transformée (12 h de dégel ou 5 mm de pluie), '
         'regelée depuis 4 h ou plus.\n'
         '• Moquette : béton qui dégèle depuis 2 h au plus.\n'
         '• Soupe : dégel depuis 3 h ou plus, ou pluie récente.\n'
         '• Croûte : fine couche regelée après un dégel court, ou regel de '
         'moins de 4 h.\n'
-        '• Tassée : neige froide sans dégel depuis 7 jours et moins de 10 cm '
-        'de fraîche, ou neige fraîche soufflée par un vent de 30 km/h ou '
-        'plus.\n'
         'Neige damée ou trafolée : la météo ne permet pas de la reconnaître.',
   ),
   (
@@ -726,12 +729,20 @@ class _WeatherPageState extends State<WeatherPage> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // « Poudreuse » tient en entier sur un petit écran.
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(type.label, style: big),
-                    ),
+                    if (type.label.length <= 10)
+                      // « Poudreuse » tient en entier sur un petit écran.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(type.label, style: big),
+                      )
+                    else
+                      Text(
+                        type.label,
+                        style: t.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     Text('estimation', style: t.bodySmall),
                   ],
                 );

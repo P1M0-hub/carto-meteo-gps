@@ -16,16 +16,22 @@ void main() {
     }
   });
 
-  test('poudreuse : 10 cm restés froids, sans vent', () {
-    SnowHour h(DateTime t, int a, double wind) => SnowHour(
-      time: t,
-      surface: -8,
-      snowfall: a >= 24 && a < 36 ? 1 : 0,
-      wind: wind,
+  test('10 cm restés froids : poudreuse, ou travaillée par le vent', () {
+    SnowType? at(double Function(int ago) gust) => _type(
+      (t, a) => SnowHour(
+        time: t,
+        surface: -8,
+        temperature: -6,
+        snowfall: a >= 24 && a < 36 ? 1 : 0,
+        gust: gust(a),
+      ),
     );
-    expect(_type((t, a) => h(t, a, 10)), SnowType.poudreuse);
-    // Soufflée par le vent : tassée.
-    expect(_type((t, a) => h(t, a, 40)), SnowType.tassee);
+    expect(at((a) => 30), SnowType.poudreuse);
+    // Deux heures de rafales ne suffisent pas, trois oui.
+    expect(at((a) => a < 2 ? 70 : 20), SnowType.poudreuse);
+    expect(at((a) => a < 3 ? 70 : 20), SnowType.ventee);
+    // Vent d'avant la chute : sans effet sur la neige fraîche.
+    expect(at((a) => a >= 40 ? 70 : 20), SnowType.poudreuse);
   });
 
   test('printemps : béton le matin, puis moquette, puis soupe', () {
@@ -71,13 +77,22 @@ void main() {
     );
   });
 
-  test('tassée : froid sans dégel, moins de 10 cm de fraîche', () {
-    SnowType? cold(double cm) => _type(
-      (t, a) => SnowHour(time: t, surface: -8, snowfall: a < 9 ? cm / 9 : 0),
-    );
-    expect(cold(0), SnowType.tassee);
-    expect(cold(7), SnowType.tassee);
-    expect(cold(12), SnowType.poudreuse);
+  test('sans dégel ni 10 cm de fraîche : vieille froide, tassée ou vent', () {
+    SnowType? at({double warmest = -6, double gust = 20, double cm = 0}) =>
+        _type(
+          (t, a) => SnowHour(
+            time: t,
+            surface: -8,
+            temperature: a == 50 ? warmest : -6,
+            snowfall: a < 9 ? cm / 9 : 0,
+            gust: gust,
+          ),
+        );
+    expect(at(), SnowType.vieilleFroide);
+    expect(at(cm: 7), SnowType.vieilleFroide);
+    expect(at(warmest: -1), SnowType.tassee);
+    expect(at(gust: 65), SnowType.ventee);
+    expect(at(cm: 12), SnowType.poudreuse);
   });
 
   test('moins de 10 cm sur du béton : toujours du béton', () {
@@ -97,7 +112,7 @@ void main() {
     SnowType? at(double Function(int ago) surface) =>
         _type((t, a) => SnowHour(time: t, surface: surface(a)));
     // Une heure à 0 °C sur une neige froide.
-    expect(at((a) => a < 1 ? 0 : -8), SnowType.tassee);
+    expect(at((a) => a < 1 ? 0 : -8), SnowType.vieilleFroide);
     // Juste après 10 h de dégel, surface encore à -1 °C, puis regelée.
     expect(at((a) => a >= 1 && a < 11 ? 0 : (a < 1 ? -1 : -8)), SnowType.soupe);
     expect(

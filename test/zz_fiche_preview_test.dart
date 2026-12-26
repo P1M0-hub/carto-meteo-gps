@@ -107,7 +107,7 @@ void main() {
             avalanche: ava,
             debugWeather: w,
             debugSnowDensity: 280,
-            debugSnowType: SnowType.tassee,
+            debugSnowType: SnowType.ventee,
           ),
         ),
       ),
@@ -120,7 +120,7 @@ void main() {
     expect(find.text('18 cm'), findsOneWidget);
     expect(find.text('238 mm'), findsOneWidget);
     expect(find.text('modérée'), findsOneWidget);
-    expect(find.text('Tassée'), findsOneWidget);
+    expect(find.text('Travaillée par le vent'), findsOneWidget);
     if (out != null) {
       await tester.runAsync(() async {
         final b =

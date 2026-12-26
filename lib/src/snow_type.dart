@@ -15,14 +15,18 @@ import 'om_cache.dart';
 /// - Béton : neige transformée, regelée en profondeur.
 /// - Moquette : béton qui commence à dégeler.
 /// - Soupe : neige molle et humide.
-/// - Tassée : neige froide sans dégel récent, ou soufflée par le vent.
+/// - Vieille neige froide : pas de dégel, et l'air est resté froid.
+/// - Tassée : pas de dégel, mais la température a varié.
+/// - Travaillée par le vent : neige froide soufflée.
 enum SnowType {
   poudreuse('Poudreuse'),
   soupe('Soupe'),
   croute('Croûte'),
   beton('Béton'),
   moquette('Moquette'),
-  tassee('Tassée');
+  vieilleFroide('Vieille neige froide'),
+  tassee('Tassée'),
+  ventee('Travaillée par le vent');
 
   const SnowType(this.label);
   final String label;
@@ -36,7 +40,7 @@ class SnowHour {
     this.temperature = double.nan,
     this.snowfall = 0,
     this.rain = 0,
-    this.wind = double.nan,
+    this.gust = double.nan,
   });
   final DateTime time;
 
@@ -48,8 +52,9 @@ class SnowHour {
   final double snowfall;
   final double rain;
 
-  /// Vent moyen (km/h).
-  final double wind;
+  /// Rafales (km/h). Le vent moyen d'ECMWF est bien trop faible en montagne
+  /// (jamais 30 km/h dans les Alpes sur 6 semaines d'hiver) pour servir ici.
+  final double gust;
 
   /// Surface en dégel : à 0 °C, ou mouillée par la pluie.
   bool get thaw => surface >= -0.5 || (rain >= 0.2 && temperature > 0);
@@ -62,6 +67,15 @@ const snowTypeDays = 7;
 /// considérée comme transformée en profondeur.
 const snowTransformedHours = 12;
 const snowTransformedRain = 5.0;
+
+/// Rafales (km/h) et nombre d'heures à partir desquels la neige froide est
+/// travaillée par le vent.
+const snowWindGust = 60.0;
+const snowWindHours = 3;
+
+/// Air à 2 m (°C) : la neige est restée froide si toutes les heures sont sous
+/// cette température.
+const snowColdAir = -2.0;
 
 /// Type de neige à l'heure [now], ou null s'il manque des données.
 /// [hours] : heures successives, de la plus ancienne à la plus récente.
@@ -90,17 +104,27 @@ SnowType? snowTypeAt(List<SnowHour> hours, {DateTime? now}) {
   return type == SnowType.beton && frozen >= 6 ? SnowType.moquette : type;
 }
 
+bool _windy(Iterable<SnowHour> hours) =>
+    hours.where((x) => x.gust >= snowWindGust).length >= snowWindHours;
+
 /// Type de neige quand la dernière heure de [past] n'est pas en dégel.
 SnowType _coldSnow(List<SnowHour> past) {
   final lastThaw = past.lastIndexWhere((x) => x.thaw);
   // Neige tombée depuis le dernier dégel, sur 3 jours au plus.
   final dry = past.sublist(math.max(lastThaw + 1, past.length - 72));
   if (dry.fold(0.0, (a, x) => a + x.snowfall) >= 10) {
+    // Seul compte le vent qui a soufflé depuis le début de la chute.
     final first = dry.indexWhere((x) => x.snowfall >= 0.2);
-    final windy = first >= 0 && dry.skip(first).any((x) => x.wind >= 30);
-    return windy ? SnowType.tassee : SnowType.poudreuse;
+    return _windy(dry.skip(math.max(0, first)))
+        ? SnowType.ventee
+        : SnowType.poudreuse;
   }
-  if (lastThaw < 0) return SnowType.tassee;
+  if (lastThaw < 0) {
+    if (_windy(dry)) return SnowType.ventee;
+    return past.any((x) => x.temperature >= snowColdAir)
+        ? SnowType.tassee
+        : SnowType.vieilleFroide;
+  }
 
   final frozen = past.length - 1 - lastThaw;
   final thawHours = past.where((x) => x.thaw).length;
@@ -135,7 +159,7 @@ List<SnowHour> parseSnowHours(Map<String, dynamic> j) {
         temperature: at('temperature_2m', i),
         snowfall: at('snowfall', i, 0),
         rain: at('rain', i, 0),
-        wind: at('wind_speed_10m', i),
+        gust: at('wind_gusts_10m', i),
       ),
   ];
 }
@@ -149,7 +173,7 @@ Future<SnowType?> fetchSnowType(LatLng p, {http.Client? client}) async {
     points: [p],
     params: const {
       'hourly':
-          'surface_temperature,temperature_2m,snowfall,rain,wind_speed_10m',
+          'surface_temperature,temperature_2m,snowfall,rain,wind_gusts_10m',
       'timezone': 'auto',
       'past_days': '$snowTypeDays',
       'forecast_days': '2',
