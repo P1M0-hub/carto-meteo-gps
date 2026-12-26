@@ -50,18 +50,58 @@ class SourcesPage extends StatelessWidget {
       '1 à 9 km',
     ],
     [
-      'Ensoleillement, neige fraîche',
+      'Eau dans la neige (fiche d\'un point)',
+      'Hauteur de neige de la fiche × densité de la neige du modèle ECMWF IFS',
+      'Open-Meteo, ECMWF',
+      '25 km (densité)',
+    ],
+    [
+      'Type de neige (fiche d\'un point)',
+      'Estimation d\'après 7 jours de météo : dégel et regel de la surface, '
+          'neige, pluie et rafales. Sans l\'orientation des pentes ni les '
+          'passages (damé, trafolée). Sans rapport avec le danger d\'avalanche',
+      'Open-Meteo, ECMWF IFS',
+      '9 km',
+    ],
+    [
+      'Ensoleillement',
       'Modèle choisi dans le bandeau (Automatique par défaut)',
       'voir « Modèles météo »',
       'variable',
     ],
     [
+      'Neige fraîche',
+      'Modèles ICON-CH1 (aujourd\'hui) et ICON-CH2 (4 jours suivants), Alpes '
+          'seulement. 1 cm de neige par mm d\'eau : la neige froide et légère '
+          'peut donner davantage. Jours passés : prévision gardée, pas une '
+          'mesure',
+      'MétéoSuisse',
+      '1 à 2 km',
+    ],
+    [
       'Hauteur de neige',
-      'Modèle ICON-CH1 : estimation, souvent trop haute sous 2000 m. En '
-          'Suisse, cartes du SLF (hauteur, et hauteur relative à la moyenne '
-          '1991-2020) quand elles sont disponibles',
-      'MétéoSuisse ; SLF',
+      'Modèle ICON-CH1 : estimation, souvent trop haute sous 2000 m, '
+          'affinée avec le relief pour la lisibilité. En France, recalée sur '
+          'les épaisseurs des bulletins d\'avalanche. En Suisse, cartes du '
+          'SLF (hauteur, et hauteur relative à la moyenne 1991-2020) quand elles sont disponibles',
+      'MétéoSuisse ; Météo-France (via Camptocamp) ; SLF',
       '1 km ; cartes du SLF : 250 m et 1 km',
+    ],
+    [
+      'Skiabilité',
+      'Note de 0 à 5 par zone de bulletin d\'avalanche, selon la hauteur '
+          'moyenne de neige d\'ICON-CH1, corrigée près des stations et des '
+          'relevés du SLF, et d\'après les bulletins en France. Ailleurs, sans '
+          'mesure',
+      'MétéoSuisse ; SLF ; Météo-France ; contours EAWS',
+      'par zone',
+    ],
+    [
+      'Relief sous la hauteur de neige',
+      'Modèle numérique de terrain Copernicus GLO-90',
+      '© DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, '
+          'fourni par l\'UE et l\'ESA (Copernicus) ; tous droits réservés',
+      '250 m',
     ],
     [
       'Vue satellite Copernicus',
@@ -152,7 +192,7 @@ class SourcesPage extends StatelessWidget {
     [
       'Neige fraîche',
       '24 h (cumul du jour)',
-      '2 jours passés, 5 jours à venir',
+      '2 jours passés, aujourd\'hui, 4 jours à venir',
     ],
     ['Stations SLF', '24 h (mesure du jour)', '7 derniers jours'],
     [

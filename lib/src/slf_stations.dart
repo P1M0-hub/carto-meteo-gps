@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'spot_server.dart';
 
@@ -111,4 +112,25 @@ Future<List<SlfStation>> fetchSlfStations({http.Client? client}) async {
   _cache = parseSlf(r[0], r[1]);
   _cacheAt = DateTime.now();
   return _cache!;
+}
+
+/// Petit drapeau suisse, aux proportions officielles de la croix.
+class SwissFlag extends StatelessWidget {
+  const SwissFlag({super.key, this.size = 14});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    color: const Color(0xFFDA291C),
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        for (final (w, h) in const [(20 / 32, 6 / 32), (6 / 32, 20 / 32)])
+          Container(width: size * w, height: size * h, color: Colors.white),
+      ],
+    ),
+  );
 }

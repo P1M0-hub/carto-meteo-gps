@@ -127,14 +127,28 @@ const sortieDifficultes = [
 
 /// Types de neige proposés.
 const sortieNeiges = [
+  'Petite poudre',
   'Poudreuse',
+  'Super powder',
+  'Super canadian powder',
   'Soupe',
   'Croûte',
   'Béton',
+  'Vieille neige froide',
+  'Tassée',
+  'Travaillée par le vent',
   'Damé',
   'Trafolée',
   'Moquette',
 ];
+
+/// Types dont on peut saisir l'épaisseur.
+const sortiePoudres = {
+  'Petite poudre',
+  'Poudreuse',
+  'Super powder',
+  'Super canadian powder',
+};
 
 /// Conditions de neige sur une tranche d'altitude.
 class SnowBand {
@@ -144,7 +158,7 @@ class SnowBand {
   String altitudes;
   String type;
 
-  /// Épaisseur de poudreuse en cm.
+  /// Épaisseur de poudre en cm.
   int? epaisseur;
 
   Map<String, dynamic> toJson() => {
@@ -163,7 +177,7 @@ class SnowBand {
   String toString() => [
     if (altitudes.trim().isNotEmpty) altitudes.trim(),
     type,
-    if (type == 'Poudreuse' && epaisseur != null) '$epaisseur cm',
+    if (sortiePoudres.contains(type) && epaisseur != null) '$epaisseur cm',
   ].join(' · ');
 }
 

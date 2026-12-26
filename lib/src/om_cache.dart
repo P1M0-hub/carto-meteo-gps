@@ -34,6 +34,7 @@ const omMetaIds = {
   'italia_meteo_arpae_icon_2i': 'italia_meteo_arpae_icon_2i',
   'geosphere_seamless': 'geosphere_claef_austria',
   'ecmwf_ifs': 'ecmwf_ifs',
+  'ecmwf_ifs025': 'ecmwf_ifs025',
   'ecmwf_aifs025_single': 'ecmwf_aifs025_single',
   'metno_nordic': 'metno_nordic_pp',
 };

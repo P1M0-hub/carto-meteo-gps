@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'avalanche_sheet.dart';
 import 'favorites.dart';
 import 'geocoding.dart';
+import 'info_button.dart';
 import 'meteo3d.dart';
 import 'place_actions.dart';
 import 'radar_point.dart';
@@ -14,6 +15,9 @@ import 'meteogram.dart';
 import 'om_cache.dart';
 import 'settings.dart';
 import 'snow.dart';
+import 'snow_day.dart';
+import 'snow_logo.dart';
+import 'snow_type_sheet.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
 import 'webcam_view.dart';
@@ -181,11 +185,19 @@ class WeatherPage extends StatefulWidget {
     this.title,
     this.avalanche,
     this.debugWeather,
+    this.debugSnowDensity = double.nan,
+    this.debugSnowType,
   });
   final LatLng point;
 
   /// Pour les aperçus : prévision donnée au lieu d'être chargée.
   final PointWeather? debugWeather;
+
+  /// Pour les aperçus : densité de la neige (kg/m³), avec [debugWeather].
+  final double debugSnowDensity;
+
+  /// Pour les aperçus : type de neige, avec [debugWeather].
+  final SnowTypeForecast? debugSnowType;
 
   /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
   final String? title;
@@ -197,6 +209,75 @@ class WeatherPage extends StatefulWidget {
   State<WeatherPage> createState() => _WeatherPageState();
 }
 
+/// Explications du bouton « i » de la fiche d'un point.
+const pointInfo = <(String, String)>[
+  (
+    'Hauteur de neige',
+    'Neige au sol prévue maintenant par le premier modèle choisi qui la donne '
+        '(1 à 9 km de maille). C\'est un calcul, pas une mesure : l\'écart avec '
+        'le terrain peut être important.',
+  ),
+  (
+    'Neige fraîche',
+    'Total des chutes prévues par les modèles sur les 72 heures passées et '
+        'sur les 72 heures à venir, sans tenir compte du tassement ni de la '
+        'fonte.',
+  ),
+  (
+    'Eau dans la neige',
+    'Eau obtenue si toute la neige au sol fondait : 1 mm = 1 litre par m². '
+        'Calcul : hauteur de neige × densité donnée par le modèle ECMWF '
+        '(25 km).\n'
+        'Échelle de Spot : faible sous 100 mm, modérée jusqu\'à 250, '
+        'importante jusqu\'à 500, très importante au-delà.',
+  ),
+  (
+    'Type de neige',
+    'Estimation d\'après 7 jours de météo ECMWF (9 km), et évolution '
+        'd\'ici 17 h. Toucher la case donne les heures et le lendemain :\n'
+        '• Poudre, selon la neige tombée en 3 jours, sans dégel ni vent fort '
+        'depuis : petite poudre de 5 à 10 cm, poudreuse de 10 à 20 cm, super '
+        'powder de 20 à 40 cm, super canadian powder à partir de 40 cm. Sous '
+        '5 cm, le type de la neige en dessous est affiché.\n'
+        '• Travaillée par le vent : neige froide, avec au moins 3 heures de '
+        'rafales à 60 km/h ou plus en 3 jours.\n'
+        '• Vieille neige froide : aucun dégel en 7 jours, air resté sous '
+        '-2 °C.\n'
+        '• Tassée : il y a eu un réchauffement (-2 °C ou plus), mais pas '
+        'de dégel.\n'
+        '• Béton : neige transformée (12 h de dégel ou 5 mm de pluie), '
+        'regelée depuis 4 h ou plus.\n'
+        '• Moquette : béton qui dégèle depuis 2 h au plus.\n'
+        '• Soupe : dégel depuis 3 h ou plus, ou pluie récente.\n'
+        '• Croûte : fine couche regelée après un dégel court, ou regel de '
+        'moins de 4 h.\n'
+        'La neige fraîche comptée ici vient d\'ECMWF : elle peut différer '
+        'de la case « Neige fraîche ».\n'
+        'Neige damée ou trafolée : la météo ne permet pas de la reconnaître.',
+  ),
+  (
+    'Limites',
+    'L\'orientation et l\'ombre des pentes sont ignorées : une face sud dégèle '
+        'bien avant une face nord. Les crêtes soufflées et les combes ne sont '
+        'pas vues non plus.\n'
+        'Ces cases ne disent rien du danger d\'avalanche : consultez le '
+        'bulletin officiel.\n'
+        '« — » : donnée absente, réseau coupé ou limite d\'appels atteinte.',
+  ),
+  (
+    'Vent et avalanche',
+    'Vent moyen et rafales à 10 m, prévus par le modèle choisi. Danger '
+        'd\'avalanche : bulletins officiels ; toucher la case ouvre le '
+        'bulletin du massif.',
+  ),
+  (
+    'Sources',
+    'Open-Meteo.com (CC BY 4.0) : Météo-France, MétéoSuisse, ECMWF et les '
+        'autres modèles affichés sous le météogramme. Bulletins : '
+        'Météo-France, SLF et services membres de l\'EAWS.',
+  ),
+];
+
 /// Bulletins d'avalanche gardés pour les fiches suivantes.
 Future<AvalancheData>? _avalancheFuture;
 
@@ -204,6 +285,27 @@ class _WeatherPageState extends State<WeatherPage> {
   late Future<PointWeather> _future = widget.debugWeather != null
       ? Future.value(widget.debugWeather!)
       : fetchWeather(widget.point);
+
+  /// Densité de la neige (kg/m³), NaN si elle est inconnue ou refusée.
+  late Future<double> _density = _loadDensity();
+
+  Future<double> _loadDensity() => widget.debugWeather != null
+      ? Future.value(widget.debugSnowDensity)
+      : fetchSnowDensity(widget.point).catchError((Object _) => double.nan);
+
+  /// Type de neige probable, null s'il manque des données ou si la demande a
+  /// échoué (réseau, quota).
+  late Future<SnowTypeForecast?> _snowType = _loadSnowType();
+
+  Future<SnowTypeForecast?> _loadSnowType() async {
+    if (widget.debugWeather != null) return widget.debugSnowType;
+    try {
+      return await fetchSnowForecast(widget.point);
+    } catch (_) {
+      return null;
+    }
+  }
+
   late final Future<String?> _name = widget.title != null
       ? Future.value(widget.title)
       : reverseGeocode(widget.point);
@@ -221,7 +323,11 @@ class _WeatherPageState extends State<WeatherPage> {
       ? Future.value(const <RadarSample>[])
       : radarTimeline([widget.point]).catchError((Object _) => <RadarSample>[]);
 
-  void _reload() => setState(() => _future = fetchWeather(widget.point));
+  void _reload() => setState(() {
+    _future = fetchWeather(widget.point);
+    _density = _loadDensity();
+    _snowType = _loadSnowType();
+  });
 
   /// Webcams à moins de 20 km, les plus proches d'abord.
   Future<List<(Webcam, double)>> _nearbyWebcams() async {
@@ -438,6 +544,82 @@ class _WeatherPageState extends State<WeatherPage> {
     );
   }
 
+  /// Rangée de cases de même hauteur.
+  Widget _tileRow(List<Widget> tiles) => IntrinsicHeight(
+    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: tiles),
+  );
+
+  /// Type de neige : évolution du jour. Touchée, la case donne les heures et
+  /// le lendemain.
+  Widget _snowTypeTile(BuildContext context, double depth) {
+    final t = Theme.of(context).textTheme;
+    final big = t.titleLarge?.copyWith(fontWeight: FontWeight.bold);
+    return Expanded(
+      child: FutureBuilder<SnowTypeForecast?>(
+        future: _snowType,
+        builder: (context, snap) {
+          const label = 'Type de neige';
+          if (depth < 0.05) {
+            return _tileBox(
+              context,
+              label,
+              Text('peu de neige', style: t.bodyMedium),
+            );
+          }
+          final f = snap.data;
+          if (f == null) {
+            final done = snap.connectionState == ConnectionState.done;
+            return _tileBox(
+              context,
+              label,
+              Text(done ? '—' : '…', style: done ? big : t.bodyMedium),
+            );
+          }
+          return _tileBox(
+            context,
+            label,
+            onTap: () => showSnowTypeSheet(context, f),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SnowLogoRow(f.summaryTypes),
+                const SizedBox(height: 4),
+                if (f.summary.length <= 10)
+                  // « Poudreuse » tient en entier sur un petit écran.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(f.summary, style: big),
+                  )
+                else
+                  Text(
+                    f.summary,
+                    style: t.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                Text('estimation', style: t.bodySmall),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Cumul de neige fraîche avec sa période.
+  Widget _freshSnow(BuildContext context, String period, double cm) {
+    final t = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(period, style: t.labelSmall?.copyWith(color: Colors.white60)),
+        Text(
+          cm.isNaN ? '—' : '${cm.round()} cm',
+          style: t.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+        ),
+      ],
+    );
+  }
+
   Widget _avalancheTile(BuildContext context) {
     final t = Theme.of(context).textTheme;
     const label = 'Danger d\'avalanche';
@@ -516,66 +698,90 @@ class _WeatherPageState extends State<WeatherPage> {
     final n = w.now!;
     final big = t.titleLarge?.copyWith(fontWeight: FontWeight.bold);
     final snowCm = n.snowDepth.isNaN ? null : (n.snowDepth * 100).round();
-    final fresh3d = w.freshSnow3d.isNaN ? null : w.freshSnow3d.round();
     final segs = w.segments;
     final hm = DateFormat('EEE d à HH', 'fr_FR');
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (w.elevation != null)
-          Text(
-            'Altitude du modèle : ${w.elevation!.round()} m',
-            style: t.bodySmall,
-          ),
-        const SizedBox(height: 10),
         Row(
           children: [
-            _tile(
-              context,
-              'Neige au sol',
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(snowCm == null ? '—' : '$snowCm cm', style: big),
-                  // Même présentation que la neige au sol.
-                  if (fresh3d != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Neige fraîche sur 3 j',
-                      style: t.labelSmall?.copyWith(color: Colors.white60),
-                    ),
-                    Text('$fresh3d cm', style: big),
-                  ],
-                ],
+            Expanded(
+              child: Text(
+                w.elevation == null
+                    ? ''
+                    : 'Altitude du modèle : ${w.elevation!.round()} m',
+                style: t.bodySmall,
               ),
             ),
-            const SizedBox(width: 8),
-            _tile(
-              context,
-              'Vent',
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    n.windSpeed.isNaN
-                        ? '—'
-                        : '${(n.windSpeed / 1.852).round()} nds '
-                              '${windDirectionName(n.windDirection)}',
-                    style: big,
-                  ),
-                  if (!n.windGusts.isNaN)
-                    Text(
-                      'rafales ${(n.windGusts / 1.852).round()} nds',
-                      style: t.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _avalancheTile(context),
+            const InfoButton(title: 'Neige et vent', sections: pointInfo),
           ],
         ),
+        _tileRow([
+          _tile(
+            context,
+            'Hauteur de neige',
+            Text(snowCm == null ? '—' : '$snowCm cm', style: big),
+          ),
+          const SizedBox(width: 8),
+          _tile(
+            context,
+            'Neige fraîche',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _freshSnow(context, '3 jours passés', w.freshSnow3d),
+                const SizedBox(height: 6),
+                _freshSnow(context, '3 jours à venir', w.freshSnowNext3d()),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _tile(
+            context,
+            'Eau dans la neige',
+            FutureBuilder<double>(
+              future: _density,
+              builder: (_, snap) => snap.connectionState != ConnectionState.done
+                  ? Text('…', style: t.bodyMedium)
+                  : SnowWaterGauge(
+                      mm: snowWaterMm(n.snowDepth, snap.data ?? double.nan),
+                    ),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        _tileRow([
+          _tile(
+            context,
+            'Vent',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  n.windSpeed.isNaN
+                      ? '—'
+                      : '${(n.windSpeed / 1.852).round()} nds '
+                            '${windDirectionName(n.windDirection)}',
+                  style: big,
+                ),
+                if (!n.windGusts.isNaN)
+                  Text(
+                    'rafales ${(n.windGusts / 1.852).round()} nds',
+                    style: t.bodySmall,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _snowTypeTile(context, n.snowDepth),
+          const SizedBox(width: 8),
+          _avalancheTile(context),
+        ]),
+        if (n.snowDepth >= 0.05) ...[
+          const SizedBox(height: 6),
+          Text(snowAspectNote, style: t.bodySmall),
+        ],
         const SizedBox(height: 14),
         Text(
           'Météogramme ${(w.hours.length / 24).round()} jours',
@@ -772,6 +978,59 @@ class _WeatherPageState extends State<WeatherPage> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Quantité d'eau contenue dans la neige au sol : valeur, échelle à quatre
+/// niveaux (faible à très importante) et nom du niveau.
+class SnowWaterGauge extends StatelessWidget {
+  const SnowWaterGauge({super.key, required this.mm});
+
+  /// Eau en mm (ou kg/m²), NaN si inconnue.
+  final double mm;
+
+  static const _colors = [
+    Color(0xFFB4CCF0),
+    Color(0xFF6FA8F5),
+    Color(0xFF2F6FE0),
+    Color(0xFF7E57E8),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final level = mm.isNaN ? -1 : snowWaterLevel(mm);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          mm.isNaN ? '—' : '${mm.round()} mm',
+          style: t.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (var i = 0; i < _colors.length; i++) ...[
+              if (i > 0) const SizedBox(width: 3),
+              Expanded(
+                child: Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: i <= level ? _colors[i] : Colors.white12,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          level < 0 ? 'inconnue' : snowWaterLevels[level].$2,
+          style: t.bodySmall,
+        ),
+      ],
     );
   }
 }

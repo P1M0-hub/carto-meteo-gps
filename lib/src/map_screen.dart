@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'app_only.dart';
 import 'avalanche_sheet.dart';
 import 'contact.dart';
+import 'info_button.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
@@ -46,6 +47,7 @@ import 'share_spot.dart';
 import 'skitour.dart';
 import 'slf_stations.dart';
 import 'snow.dart';
+import 'snow_info.dart';
 import 'snow_maps.dart';
 import 'sources_page.dart';
 import 'spot_brand.dart';
@@ -95,9 +97,15 @@ class _MapScreenState extends State<MapScreen> {
   // Gardés d'une construction à l'autre : sinon la couche repart de zéro et
   // oublie les tuiles à charger.
   late final _snowTiles = {
-    for (final k in SnowMapKind.values) k: SnowMapTileProvider(_snowMaps, k),
+    for (final k in SnowMapKind.values)
+      k: SnowMapTileProvider(
+        _snowMaps,
+        k,
+        day: k == SnowMapKind.fresh ? () => _gridHour : null,
+      ),
   };
   SnowView _snowView = SnowView.satellite;
+
   final _afterMove = TileUpdateTransformers.debounce(
     const Duration(milliseconds: 400),
   );
@@ -176,7 +184,9 @@ class _MapScreenState extends State<MapScreen> {
   bool _radarLive = true;
 
   /// Crans du curseur du temps.
-  List<DateTime> get _times => _steps.isEmpty
+  List<DateTime> get _times => _wField == WeatherField.freshSnow
+      ? _snowMaps.fresh?.days ?? const []
+      : _steps.isEmpty
       ? _grid?.times ?? const []
       : [for (final s in _steps) s.time];
 
@@ -296,7 +306,7 @@ class _MapScreenState extends State<MapScreen> {
       onDetach: _recorder.flush,
       onResume: () {
         _reviewSatellite();
-        if (_wField == WeatherField.snowDepth) _loadSnowMap();
+        if (_dailySnowOn) _loadSnowMap();
       },
     );
     satelliteStatus.addListener(_reviewSatellite);
@@ -646,9 +656,107 @@ class _MapScreenState extends State<MapScreen> {
     final r = _avalanche ? _ava?.regionAt(p) : null;
     if (r != null) {
       _showAvalanche(r, p);
+    } else if (_zoneAt(p) case final zone?) {
+      _showSnowZone(zone, p);
     } else {
       _pickPoint(p);
     }
+  }
+
+  /// Zone colorée sous [p], quand la skiabilité est affichée.
+  SnowZone? _zoneAt(LatLng p) {
+    if (_wField != WeatherField.snowDepth || _snowView != SnowView.zones) {
+      return null;
+    }
+    final ski = _snowMaps.alps?.ski ?? const <String, SkiZone>{};
+    for (final z in _snowMaps.zones ?? const <SnowZone>[]) {
+      if (ski.containsKey(z.id) && z.contains(p)) {
+        return z;
+      }
+    }
+    return null;
+  }
+
+  void _showSnowZone(SnowZone zone, LatLng p) {
+    final map = _snowMaps.alps!;
+    final ski = map.ski[zone.id]!;
+    final note = ski.note;
+    final at = DateFormat('EEE d MMM à HH:mm', 'fr_FR').format(map.validAt);
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(zone.name, style: Theme.of(ctx).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  if (note != null) ...[
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: skiColor(note),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      note == null
+                          ? 'Skiabilité : pas de neige'
+                          : 'Skiabilité : ${skiNote(note)} sur 5'
+                                '${ski.origin == 'modele' ? ' (sans mesure)' : ''}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text('Hauteur moyenne de neige, selon l\'altitude :'),
+              const SizedBox(height: 4),
+              for (var i = map.skiBands.length - 1; i >= 0; i--)
+                Text(
+                  'De ${map.skiBands[i].low} à ${map.skiBands[i].high} m : '
+                  '${ski.depths[i] == null ? 'pas assez de terrain' : '${ski.depths[i]} cm, note ${ski.indices[i]}'}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              const SizedBox(height: 4),
+              Text(
+                map.bulletins.contains(zone.id)
+                    ? 'D\'après les épaisseurs du dernier bulletin de '
+                          'Météo-France (moyenne des versants nord et sud).'
+                    : ski.origin == 'stations'
+                    ? 'Modèle MétéoSuisse, $at, corrigé par les stations du '
+                          'SLF proches.'
+                    : 'Estimation du modèle MétéoSuisse, $at, sans mesure '
+                          'proche.',
+                style: const TextStyle(fontSize: 12),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _showWeather(p);
+                },
+                icon: const Icon(Icons.wb_sunny_outlined, size: 18),
+                label: const Text('Météo à cet endroit'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// Point touché sur la carte : point bleu, son nom et les deux icônes
@@ -722,6 +830,10 @@ class _MapScreenState extends State<MapScreen> {
 
   // ---------------------------------------------------------------- Grilles
 
+  /// Cartes de neige du jour, sans grille ni modèle à choisir.
+  bool get _dailySnowOn =>
+      _wField == WeatherField.snowDepth || _wField == WeatherField.freshSnow;
+
   /// Hauteur de neige affichée avec les images satellite Copernicus.
   bool get _satelliteOn =>
       _wField == WeatherField.snowDepth && _snowView == SnowView.satellite;
@@ -767,18 +879,31 @@ class _MapScreenState extends State<MapScreen> {
   /// satellite. Celle des Alpes est lue aussi pour la vue satellite : elle dit
   /// si la hauteur relative est disponible.
   Future<void> _loadSnowMap({bool force = false}) async {
-    final kind = _snowView == SnowView.relative
+    final field = _wField, fresh = field == WeatherField.freshSnow;
+    final kind = fresh
+        ? SnowMapKind.fresh
+        : _snowView == SnowView.relative
         ? SnowMapKind.relative
         : SnowMapKind.depth;
+    final before = _snowMaps.fresh;
     if (_satelliteOn && _snowMaps.alps != null && !force) return;
-    final checked = await _snowMaps.load(
+    final zones = !fresh && _snowView == SnowView.zones;
+    if (zones) unawaited(_snowMaps.loadZones());
+    var checked = await _snowMaps.load(
       kind,
       force: force,
-      alpsOnly: _satelliteOn,
+      alpsOnly: _satelliteOn || zones,
     );
+    // Carte gardée d'avant l'arrivée des zones : on la relit une fois.
+    if (zones && !force && _snowMaps.alps?.ski.isEmpty == true) {
+      checked = await _snowMaps.load(kind, force: true, alpsOnly: true);
+    }
+    // Les mentions de source, hors du bandeau, dépendent de la carte lue.
+    if (mounted) setState(() {});
+    if (fresh) _pickFreshDay(before);
     if (checked == null ||
         !mounted ||
-        _wField != WeatherField.snowDepth ||
+        _wField != field ||
         _satelliteOn ||
         ModalRoute.of(context)?.isCurrent == false) {
       return;
@@ -787,16 +912,34 @@ class _MapScreenState extends State<MapScreen> {
     final asked = _snowMapAsked, now = DateTime.now();
     if (asked != null && now.difference(asked).inHours < 4) return;
     _snowMapAsked = now;
-    if (await askUpdate(context, 'Hauteur de neige', checked) && mounted) {
-      await _snowMaps.load(kind, force: true);
+    final title = fresh ? 'Neige fraîche' : 'Hauteur de neige';
+    if (await askUpdate(context, title, checked) && mounted) {
+      final old = _snowMaps.fresh;
+      await _snowMaps.load(kind, force: true, alpsOnly: zones);
+      if (fresh) _pickFreshDay(old);
     }
+  }
+
+  /// Après la lecture d'une nouvelle carte de neige fraîche : garde le jour
+  /// affiché s'il y est encore, sinon aujourd'hui.
+  void _pickFreshDay(FreshSnow? before) {
+    final f = _snowMaps.fresh;
+    if (!mounted ||
+        f == null ||
+        identical(f, before) ||
+        _wField != WeatherField.freshSnow) {
+      return;
+    }
+    final day = before?.days.elementAtOrNull(_gridHour);
+    final kept = day == null ? -1 : f.days.indexOf(day);
+    setState(() => _gridHour = kept < 0 ? f.todayIndex() : kept);
   }
 
   Future<void> _loadGrid() async {
     final f = _wField;
     if (f == null) return;
-    // Hauteur de neige : des cartes du jour, sans grille ni heures.
-    if (f == WeatherField.snowDepth) {
+    // Hauteur de neige, neige fraîche : des cartes du jour, sans grille.
+    if (_dailySnowOn) {
       setState(() {
         _grid = null;
         _gridImg = null;
@@ -816,10 +959,9 @@ class _MapScreenState extends State<MapScreen> {
     });
     try {
       final g = switch (f) {
-        WeatherField.sunshine || WeatherField.freshSnow => await fetchDailyGrid(
+        WeatherField.sunshine => await fetchSunshineGrid(
           southWest: b.southWest,
           northEast: b.northEast,
-          field: f,
           model: _dailyModel,
         ),
         WeatherField.pressure ||
@@ -972,6 +1114,10 @@ class _MapScreenState extends State<MapScreen> {
       _grid = null;
       _steps = const [];
       _radarLive = true;
+      // Neige fraîche déjà en mémoire : on part d'aujourd'hui.
+      _gridHour = f == WeatherField.freshSnow
+          ? _snowMaps.fresh?.todayIndex() ?? 0
+          : 0;
       _gridImg = null;
       _gridError = null;
     });
@@ -3425,6 +3571,7 @@ class _MapScreenState extends State<MapScreen> {
     bool busy = false,
     Widget? extra,
     String? opacityId,
+    (String, InfoSections)? info,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -3479,6 +3626,12 @@ class _MapScreenState extends State<MapScreen> {
               )
             else if (onRefresh != null)
               _bandIcon(Icons.refresh, 'Actualiser', onRefresh),
+            if (info != null)
+              _bandIcon(
+                Icons.info_outline,
+                'Fonctionnement et sources',
+                () => showInfo(context, title: info.$1, sections: info.$2),
+              ),
             if (onClose != null) _bandIcon(Icons.close, 'Masquer', onClose),
           ],
         ),
@@ -3676,10 +3829,16 @@ class _MapScreenState extends State<MapScreen> {
         builder: (_, _) => _snowRow(),
       );
     }
-    final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
+    if (f == WeatherField.freshSnow) {
+      return ListenableBuilder(
+        listenable: _snowMaps,
+        builder: (_, _) => _freshSnowRow(),
+      );
+    }
+    final daily = f == WeatherField.sunshine;
     final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
     final model = switch (f) {
-      WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
+      WeatherField.sunshine => _dailyModel.name,
       // Isobares et orages : le modèle automatique a pu prendre le relais.
       _ when _radarShown => _shownStep!.grid.model.name,
       _ => g?.model.name ?? selectedModel.value.name,
@@ -3690,7 +3849,7 @@ class _MapScreenState extends State<MapScreen> {
       String sourceValue,
       ValueChanged<String> onSource,
     ) = switch (f) {
-      WeatherField.sunshine || WeatherField.freshSnow => (
+      WeatherField.sunshine => (
         modelChoices,
         _dailyModel.id,
         (String id) {
@@ -3748,17 +3907,105 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  /// Bandeau de la neige fraîche : le jour, puis la légende.
+  Widget _freshSnowRow() {
+    final f = _snowMaps.fresh;
+    final fmt = DateFormat('EEE d MMM', 'fr_FR');
+    final day = f?.days[_gridHour.clamp(0, f.days.length - 1)];
+    final now = DateTime.now();
+    final past =
+        day != null && day.isBefore(DateTime(now.year, now.month, now.day));
+    final String text;
+    if (f == null) {
+      text = _snowMaps.loading
+          ? 'Lecture de la carte…'
+          : 'Pas de carte pour l\'instant.';
+    } else if (past) {
+      text = 'Alpes. Jour passé : prévision de ce jour-là, pas une mesure.';
+    } else {
+      final at = DateFormat('EEE d à HH:mm', 'fr_FR').format(f.computedAt);
+      text = 'Alpes, prévision du $at.';
+    }
+    return _bandRow(
+      title: 'Neige fraîche${day == null ? '' : ' · ${fmt.format(day)}'}',
+      source: 'MétéoSuisse',
+      busy: _snowMaps.loading,
+      onRefresh: () => _loadSnowMap(force: true),
+      opacityId: WeatherField.freshSnow.name,
+      info: ('Neige fraîche', freshSnowInfo),
+      onClose: () => _setField(null),
+      extra: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (f != null && f.days.length > 1) _timeBar(f.days, true, fmt),
+          Text(text, style: const TextStyle(fontSize: 12)),
+          if (_snowMaps.failed)
+            Text(
+              'Carte de neige injoignable, réessayez plus tard.',
+              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
+            ),
+        ],
+      ),
+      child: const WeatherLegend(field: WeatherField.freshSnow),
+    );
+  }
+
+  /// Bouton du bandeau de la neige. [colors] : fond en dégradé, aux couleurs de
+  /// la carte ; un contour blanc montre alors le choix.
   Widget _snowChip(
     String label,
     bool selected,
-    ValueChanged<bool> onSelected,
-  ) => FilterChip(
-    visualDensity: VisualDensity.compact,
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    label: Text(label, style: const TextStyle(fontSize: 12)),
-    selected: selected,
-    onSelected: onSelected,
-  );
+    ValueChanged<bool> onSelected, {
+    List<Color>? colors,
+    Widget? leading,
+  }) {
+    final text = Text(
+      label,
+      style: TextStyle(
+        fontSize: 12,
+        color: colors == null ? null : Colors.white,
+        fontWeight: colors == null ? null : FontWeight.bold,
+        shadows: colors == null
+            ? null
+            : const [Shadow(blurRadius: 3), Shadow(blurRadius: 3)],
+      ),
+    );
+    final chip = FilterChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      color: colors == null
+          ? null
+          : const WidgetStatePropertyAll(Colors.transparent),
+      checkmarkColor: colors == null ? null : Colors.white,
+      side: colors == null
+          ? null
+          : BorderSide(
+              color: selected ? Colors.white : Colors.transparent,
+              width: 2,
+            ),
+      label: leading == null
+          ? text
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [leading, const SizedBox(width: 6), text],
+            ),
+      selected: selected,
+      onSelected: onSelected,
+    );
+    return colors == null
+        ? chip
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              gradient: LinearGradient(colors: colors),
+            ),
+            // La puce peint sinon un fond opaque sur le dégradé.
+            child: Theme(
+              data: Theme.of(context).copyWith(canvasColor: Colors.transparent),
+              child: chip,
+            ),
+          );
+  }
 
   void _setSnowView(SnowView v) {
     if (v == _snowView) return;
@@ -3783,6 +4030,7 @@ class _MapScreenState extends State<MapScreen> {
       source: switch (_snowView) {
         SnowView.satellite => 'Neige ou sol nu',
         SnowView.relative => 'SLF',
+        SnowView.zones => _snowMaps.alps?.credits ?? 'MétéoSuisse',
         SnowView.depth =>
           _snowMaps.slfDepth == null ? 'MétéoSuisse' : 'SLF, MétéoSuisse',
       },
@@ -3793,6 +4041,7 @@ class _MapScreenState extends State<MapScreen> {
             )
           : () => _loadSnowMap(force: true),
       opacityId: WeatherField.snowDepth.name,
+      info: (_snowView.label, snowInfo(_snowView)),
       onClose: () => _setField(null),
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3807,13 +4056,25 @@ class _MapScreenState extends State<MapScreen> {
                   if (v != SnowView.relative ||
                       _snowMaps.slfAllowed ||
                       v == _snowView)
-                    _snowChip(v.label, v == _snowView, (_) => _setSnowView(v)),
+                    _snowChip(
+                      v.label,
+                      v == _snowView,
+                      (_) => _setSnowView(v),
+                      colors: switch (v) {
+                        SnowView.zones => skiColors,
+                        SnowView.satellite => const [
+                          satelliteSnowColor,
+                          satelliteSnowColor,
+                        ],
+                        _ => null,
+                      },
+                    ),
                 if (slfAvailable)
                   _snowChip('Stations SLF', _slfOn, (v) {
                     setState(() => _slfOn = v);
                     _savePrefs();
                     if (v) _loadSlf();
-                  }),
+                  }, leading: const SwissFlag()),
               ],
             ),
           ),
@@ -3853,6 +4114,7 @@ class _MapScreenState extends State<MapScreen> {
       child: switch (_snowView) {
         SnowView.satellite => const SatelliteSnowLegend(),
         SnowView.relative => const RelativeSnowLegend(),
+        SnowView.zones => const SkiLegend(),
         SnowView.depth => const WeatherLegend(field: WeatherField.snowDepth),
       },
     );
@@ -3881,6 +4143,8 @@ class _MapScreenState extends State<MapScreen> {
     final relative = _snowView == SnowView.relative;
     final r = relative
         ? _snowMaps.slfRelative
+        : _snowView == SnowView.zones
+        ? _snowMaps.alps
         : _snowMaps.slfDepth ?? _snowMaps.alps;
     if (r == null) {
       final text = _snowMaps.loading
@@ -3891,11 +4155,22 @@ class _MapScreenState extends State<MapScreen> {
       return (text, false, _snowMaps.failed);
     }
     final at = DateFormat('EEE d MMM à HH:mm', 'fr_FR').format(r.validAt);
+    if (_snowView == SnowView.zones) {
+      return (
+        r.ski.isEmpty
+            ? 'Pas de skiabilité pour l\'instant.'
+            : 'Note de 0 à 5 selon l\'épaisseur de neige. $at. Touchez une '
+                  'zone pour les hauteurs par altitude.',
+        false,
+        _snowMaps.failed,
+      );
+    }
     return (
       relative
           ? 'Suisse, $at. 100 % = moyenne 1991-2020 du même jour.'
           : _snowMaps.slfDepth == null
-          ? 'Alpes, $at : estimation du modèle.'
+          ? 'Alpes, $at : estimation du modèle'
+                '${r.bulletins.isEmpty ? '' : ', corrigée en France par les bulletins'}.'
           : 'Suisse, $at. Ailleurs, estimation du modèle.',
       false,
       _snowMaps.failed,
@@ -3969,12 +4244,19 @@ class _MapScreenState extends State<MapScreen> {
     if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
     if (_satelliteOn) {
       parts.add(satelliteSnowAttribution);
+    } else if (_wField == WeatherField.freshSnow) {
+      parts.add('Neige fraîche : MétéoSuisse');
     } else if (_wField == WeatherField.snowDepth) {
-      parts.add(
-        _snowMaps.slfAllowed
-            ? '$snowMapsAttribution, SLF'
-            : snowMapsAttribution,
-      );
+      parts.add(switch (_snowMaps.alps) {
+        // La carte en couleur n'utilise pas les stations du SLF.
+        final a? when _snowView == SnowView.zones =>
+          'Hauteur de neige : ${a.credits}',
+        final a? =>
+          '$snowMapsAttribution'
+              '${_snowMaps.slfAllowed ? ', SLF' : ''}'
+              '${a.bulletins.isEmpty ? '' : ', Météo-France'}',
+        null => snowMapsAttribution,
+      });
     } else if (_wField != null) {
       parts.add('Météo : Open-Meteo.com');
     }
@@ -4095,6 +4377,16 @@ class _MapScreenState extends State<MapScreen> {
                     ListenableBuilder(
                       listenable: _snowMaps,
                       builder: (_, _) {
+                        if (_snowView == SnowView.zones) {
+                          final zones = _snowMaps.zones, a = _snowMaps.alps;
+                          return zones == null || a == null
+                              ? const SizedBox.shrink()
+                              : SnowZonesLayer(
+                                  zones: zones,
+                                  ski: a.ski,
+                                  opacity: _op(WeatherField.snowDepth.name),
+                                );
+                        }
                         final kind = _snowView == SnowView.relative
                             ? SnowMapKind.relative
                             : SnowMapKind.depth;
@@ -4114,6 +4406,29 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         );
                       },
+                    ),
+                  if (_wField == WeatherField.freshSnow)
+                    ListenableBuilder(
+                      listenable: _snowMaps,
+                      builder: (_, _) => !_snowMaps.ready(SnowMapKind.fresh)
+                          ? const SizedBox.shrink()
+                          : Opacity(
+                              opacity: _op(WeatherField.freshSnow.name),
+                              child: TileLayer(
+                                key: ValueKey(
+                                  'fraiche_${_snowMaps.generation}',
+                                ),
+                                tileProvider: _snowTiles[SnowMapKind.fresh],
+                                // Le jour dans l'adresse : les tuiles se
+                                // redessinent sans disparaître entre deux.
+                                urlTemplate: 'fraiche://$_gridHour/{z}/{x}/{y}',
+                                tileDisplay: const TileDisplay.fadeIn(
+                                  reloadStartOpacity: 1,
+                                ),
+                                maxNativeZoom: 13,
+                                userAgentPackageName: _ua,
+                              ),
+                            ),
                     ),
                   if (_shownGrid case final shown?)
                     ...weatherMapLayers(
@@ -4369,7 +4684,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
               // Date et heure des données pendant qu'on fait glisser le temps.
-              if (_scrubbing && _grid != null && _times.isNotEmpty)
+              if (_scrubbing && _times.isNotEmpty)
                 Positioned(
                   top: 0,
                   left: 0,
@@ -4385,7 +4700,7 @@ class _MapScreenState extends State<MapScreen> {
                           onTap: () {},
                           child: Padding(
                             padding: const EdgeInsets.all(6),
-                            child: _timeBanner(_grid!),
+                            child: _timeBanner(),
                           ),
                         ),
                       ),
@@ -4513,8 +4828,8 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   /// Rectangle noir avec la date et l'heure des données affichées.
-  Widget _timeBanner(WeatherGrid g) {
-    final f = g.field;
+  Widget _timeBanner() {
+    final f = _wField;
     final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final times = _times;
     final t = times[_gridHour.clamp(0, times.length - 1)];

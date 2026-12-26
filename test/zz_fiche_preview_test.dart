@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/snow.dart';
+import 'package:carto_meteo_gps/src/snow_day.dart';
+import 'package:carto_meteo_gps/src/snow_type.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
 import 'package:flutter/rendering.dart';
@@ -12,6 +14,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'zz_ma_sortie_preview_test.dart' show loadImages;
+
 Future<void> _font(String family, List<String> files) async {
   final l = FontLoader(family);
   for (final f in files) {
@@ -19,6 +23,17 @@ Future<void> _font(String family, List<String> files) async {
   }
   await l.load();
 }
+
+const _day = [
+  SnowSpan(SnowType.beton, 8, 11),
+  SnowSpan(SnowType.moquette, 11, 13),
+  SnowSpan(SnowType.soupe, 13, 17),
+];
+const _snow = SnowTypeForecast(
+  now: SnowType.beton,
+  today: _day,
+  tomorrow: _day,
+);
 
 /// Aperçu de la fiche d'un point (FICHE_PNG=chemin.png pour l'écrire).
 void main() {
@@ -71,6 +86,7 @@ void main() {
       elevation: 2120,
       hours: hours,
       daily: dailyFromHours(hours),
+      freshSnow3d: 18,
     );
     final ava = AvalancheData(
       [
@@ -104,6 +120,8 @@ void main() {
             title: 'Les Grands Montets (Argentière)',
             avalanche: ava,
             debugWeather: w,
+            debugSnowDensity: 280,
+            debugSnowType: _snow,
           ),
         ),
       ),
@@ -113,13 +131,44 @@ void main() {
     }
     expect(find.text('Danger d\'avalanche'), findsOneWidget);
     expect(find.text('85 cm'), findsOneWidget);
+    expect(find.text('18 cm'), findsOneWidget);
+    expect(find.text('238 mm'), findsOneWidget);
+    expect(find.text('modérée'), findsOneWidget);
+    expect(find.text('Béton puis moquette puis soupe'), findsOneWidget);
     if (out != null) {
+      await loadImages(tester);
       await tester.runAsync(() async {
         final b =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         final img = await b.toImage(pixelRatio: 1);
         final png = await img.toByteData(format: ui.ImageByteFormat.png);
         File(out).writeAsBytesSync(png!.buffer.asUint8List());
+      });
+      await tester.tap(find.text('Béton puis moquette puis soupe'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await loadImages(tester);
+      await tester.runAsync(() async {
+        final b =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final img = await b.toImage(pixelRatio: 1);
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        File(out.replaceFirst('.png', '-heures.png'))
+            .writeAsBytesSync(png!.buffer.asUint8List());
+      });
+      await tester.tap(find.text('Fermer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.info_outline));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await loadImages(tester);
+      await tester.runAsync(() async {
+        final b =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final img = await b.toImage(pixelRatio: 1);
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        File(out.replaceFirst('.png', '-i.png'))
+            .writeAsBytesSync(png!.buffer.asUint8List());
       });
     }
   }, skip: out == null);

@@ -3,7 +3,6 @@
 import 'dart:io';
 
 import 'package:carto_meteo_gps/src/snow.dart';
-import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -73,7 +72,7 @@ void main() {
 
   // Vérifie le format réel d'Open-Meteo (multi-points, multi-modèles).
   // Ignoré si le quota du jour est atteint.
-  test('Open-Meteo en direct : neige fraîche et ensoleillement', () async {
+  test('Open-Meteo en direct : ensoleillement', () async {
     try {
       final s = await fetchSunshineGrid(
         southWest: const LatLng(45.8, 6.8),
@@ -81,13 +80,6 @@ void main() {
       );
       print('soleil : ${s.times.length} j, ex. ${s.cells.first.values}');
       expect(s.times, isNotEmpty);
-      final f = await fetchDailyGrid(
-        southWest: const LatLng(45.8, 6.8),
-        northEast: const LatLng(46.3, 7.5),
-        field: WeatherField.freshSnow,
-      );
-      print('neige fraîche : ${f.times}, ex. ${f.cells.first.values}');
-      expect(f.times.length, greaterThan(3));
     } catch (e) {
       if ('$e'.contains('trop de demandes') ||
           '$e'.contains('Quota') ||

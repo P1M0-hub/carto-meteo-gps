@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/satellite_store.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -120,6 +122,162 @@ void main() {
     expect(paintSnowDepth(1, 5, 5, alps, null).every((v) => v == 0), isTrue);
   });
 
+  test('zones : valeurs du fichier du matin et contours embarqués', () async {
+    final head = jsonEncode({
+      'version': 1,
+      'largeur': 1,
+      'hauteur': 1,
+      'etendue': extent,
+      'valable': DateTime.now().toUtc().toIso8601String(),
+      'skiabilite': {
+        'tranches': [
+          {
+            'bas': 500,
+            'haut': 1000,
+            'paliers': [5, 10, 20, 30, 40],
+          },
+          {
+            'bas': 1000,
+            'haut': 2000,
+            'paliers': [10, 20, 40, 60, 80],
+          },
+        ],
+        'zones': {
+          'CH-1111': {
+            'indice': 1,
+            'origine': 'stations',
+            'cm': [0, 40],
+            'indices': [0, 3],
+          },
+          'CH-2222': {
+            'indice': null,
+            'origine': 'modele',
+            'cm': [0, null],
+            'indices': [0, null],
+          },
+        },
+      },
+      'stations': 3,
+      'bulletins': ['FR-03'],
+    });
+    final r = parseAlpsSnow(
+      Uint8List.fromList(gzip.encode([...utf8.encode('$head\n'), 0, 9, 0])),
+    );
+    expect(r.stations, 3);
+    expect(r.skiBands.first.steps, [5, 10, 20, 30, 40]);
+    expect(r.ski['CH-1111']!.note, 1.5);
+    expect(r.ski['CH-1111']!.depths, [0, 40]);
+    expect(r.ski['CH-2222']!.note, isNull);
+    expect(skiNote(1.5), '1,5');
+    expect(skiNote(8 / 3), '2,7');
+    expect(skiNote(3), '3');
+    expect(skiColor(2), skiColors[2]);
+    expect(skiColor(5), skiColors[5]);
+    expect(skiColor(2.5), isNot(anyOf(skiColors[2], skiColors[3])));
+    expect(r.ski['CH-2222']!.indices, [0, null]);
+    expect(r.bulletins, {'FR-03'});
+    expect(r.credits, 'MétéoSuisse, SLF, Météo-France');
+    // L'ancien fichier, sans zones, reste lisible.
+    expect(parseAlpsSnow(alpsFile()).ski, isEmpty);
+
+    final zones = parseSnowZones(
+      File('assets/neige/zones.json.gz').readAsBytesSync(),
+    );
+    expect(zones.length, greaterThan(400));
+    final valais = zones.firstWhere((z) => z.id == 'CH-4123');
+    expect(valais.name, isNot('CH-4123'));
+    expect(valais.polygons.first.first.length, greaterThan(3));
+    for (final z in zones) {
+      for (final p in z.polygons.first.first) {
+        expect(p.latitude, inInclusiveRange(41, 50));
+        expect(p.longitude, inInclusiveRange(4, 18));
+      }
+    }
+  });
+
+  test('relief : plus de neige au-dessus de la case, moins en dessous', () {
+    // Moitié ouest à 1000 m et 50 cm, moitié est à 2000 m et 100 cm.
+    const w = 32, h = 16;
+    final alps = SnowRaster(
+      width: w,
+      height: h,
+      extent: extent,
+      validAt: DateTime.now(),
+      values: Float32List.fromList([
+        for (var k = 0; k < w * h; k++) k % w < w ~/ 2 ? 50 : 100,
+      ]),
+      mask: Uint8List(w * h),
+    );
+    final bytes = Uint8List.fromList([
+      for (var k = 0; k < 16 * w * h; k++) k % (4 * w) < 2 * w ? 50 : 100,
+    ]);
+    final levels = prepareRelief((bytes, w, h))!;
+    final relief = SnowRelief(
+      levels,
+      snowGradient((levels.last.altitude, alps.values, w, h)),
+    );
+    expect(relief.mean.first, 1000 / 20);
+    expect(relief.mean.last, 2000 / 20);
+    // 50 cm de plus pour 1000 m, à la limite des deux moitiés.
+    expect(relief.gradient[8 * w + w ~/ 2] / 20, closeTo(0.05, 0.002));
+    // Terrain plat : ombrage neutre, couleurs inchangées.
+    expect(relief.levels.last.shade.first, 200);
+    final plain = paintSnowDepth(0, 0, 0, alps, null);
+    final fine = paintSnowDepth(0, 0, 0, alps, null, relief);
+    expect(pixel(fine, 10, 10), pixel(plain, 10, 10));
+    // Un relief d'une autre taille est ignoré.
+    expect(prepareRelief((Uint8List(4), w, h)), isNull);
+  });
+
+  /// Trois jours à partir de [first] : 0, 25 puis 100 cm partout.
+  Uint8List freshFile(DateTime first) {
+    final head = jsonEncode({
+      'version': 1,
+      'largeur': 4,
+      'hauteur': 2,
+      'etendue': extent,
+      'jours': [
+        for (var k = 0; k < 3; k++)
+          DateFormat('yyyy-MM-dd')
+              .format(DateTime(first.year, first.month, first.day + k)),
+      ],
+      'calcul': DateTime.now().toUtc().toIso8601String(),
+    });
+    return Uint8List.fromList(
+      gzip.encode([
+        ...utf8.encode('$head\n'),
+        for (final cm in const [0, 25, 100]) ...List.filled(8, cm),
+      ]),
+    );
+  }
+
+  test('neige fraîche : une carte par jour', () async {
+    final now = DateTime.now();
+    final f = parseFreshSnow(
+      freshFile(DateTime(now.year, now.month, now.day - 1)),
+    );
+    expect(f.days, hasLength(3));
+    expect(f.todayIndex(), 1);
+    // Un vieux fichier : le dernier jour connu.
+    expect(f.todayIndex(DateTime(now.year + 1)), 2);
+    Color? at(int day) => pixel(paintFreshSnow(0, 0, 0, f, day), 9, 9);
+    expect(at(0), isNull);
+    expect(at(1), const Color(0xFF53BD9F));
+    expect(at(2), const Color(0xFF4D020F));
+
+    final asked = <String>[];
+    final maps = SnowMaps(
+      client: MockClient((r) async {
+        asked.add(r.url.toString());
+        return http.Response.bytes(freshFile(now), 200);
+      }),
+    );
+    await maps.load(SnowMapKind.fresh);
+    expect(asked, [freshSnowUrl]);
+    expect(maps.ready(SnowMapKind.fresh), isTrue);
+    expect(maps.ready(SnowMapKind.depth), isFalse);
+  });
+
   http.Client server(List<String> asked, {bool slf = false}) => MockClient((
     req,
   ) async {
@@ -204,6 +362,7 @@ void main() {
     expect(SnowView.of('copernicus'), SnowView.satellite);
     expect(SnowView.of('icon_d2'), SnowView.depth);
     expect(SnowView.of('relative'), SnowView.relative);
+    expect(SnowView.of('zones'), SnowView.zones);
   });
 
   testWidgets('bandeau : boutons, pas de barre, message pour zoomer', (
@@ -247,6 +406,21 @@ void main() {
     expect(find.text(zoom), findsNothing);
     final p = await SharedPreferences.getInstance();
     expect(p.getString('snowSource'), 'hauteur');
+    expect(find.byType(SkiLegend), findsNothing);
+    await tester.tap(find.widgetWithText(FilterChip, 'Skiabilité'));
+    await settle();
+    expect(p.getString('snowSource'), 'zones');
+    expect(find.byType(SkiLegend), findsOneWidget);
+
+    // Le bouton « i » explique la vue affichée.
+    await tester.tap(find.byIcon(Icons.info_outline));
+    await settle();
+    expect(find.textContaining('zone de bulletin d\'avalanche'), findsWidgets);
+    expect(find.text('Limites'), findsOneWidget);
+    expect(find.text('Sources'), findsOneWidget);
+    await tester.tap(find.text('Fermer'));
+    await settle();
+    expect(find.text('Limites'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });

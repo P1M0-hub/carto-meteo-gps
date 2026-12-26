@@ -11,6 +11,17 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Charge les images affichées, pour qu'elles soient sur l'aperçu.
+Future<void> loadImages(WidgetTester tester) async {
+  await tester.runAsync(() async {
+    for (final e in find.byType(Image).evaluate()) {
+      final image = (e.widget as Image).image;
+      if (image is! NetworkImage) await precacheImage(image, e);
+    }
+  });
+  await tester.pump();
+}
+
 /// Aperçus de « Ma sortie » :
 /// `SORTIE_PNG=/dossier FONTS=…/material_fonts flutter test test/zz_ma_sortie_preview_test.dart`.
 void main() {
@@ -41,6 +52,7 @@ void main() {
   }
 
   Future<void> shoot(WidgetTester tester, GlobalKey key, String name) async {
+    await loadImages(tester);
     await tester.runAsync(() async {
       final b =
           key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -228,6 +240,10 @@ void main() {
       'meteo_juste': true,
       'avalanches': 'Rien vu',
       'commentaire': 'Belle poudre en haut.',
+      'neige': [
+        {'altitudes': '1700-2062 m', 'type': 'Super powder', 'epaisseur': 25},
+        {'altitudes': '1050-1700 m', 'type': 'Croûte'},
+      ],
     });
     showModalBottomSheet<void>(
       context: c,
