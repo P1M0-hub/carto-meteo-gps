@@ -16,6 +16,7 @@ import 'om_cache.dart';
 import 'settings.dart';
 import 'snow.dart';
 import 'snow_day.dart';
+import 'ski_areas.dart';
 import 'snow_logo.dart';
 import 'snow_type_sheet.dart';
 import 'spot_brand.dart';
@@ -187,6 +188,7 @@ class WeatherPage extends StatefulWidget {
     this.debugWeather,
     this.debugSnowDensity = double.nan,
     this.debugSnowType,
+    this.debugSkiArea,
   });
   final LatLng point;
 
@@ -198,6 +200,9 @@ class WeatherPage extends StatefulWidget {
 
   /// Pour les aperçus : type de neige, avec [debugWeather].
   final SnowTypeForecast? debugSnowType;
+
+  /// Pour les aperçus : station de ski du point, avec [debugWeather].
+  final SkiArea? debugSkiArea;
 
   /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
   final String? title;
@@ -253,7 +258,10 @@ const pointInfo = <(String, String)>[
         'moins de 4 h.\n'
         'La neige fraîche comptée ici vient d\'ECMWF : elle peut différer '
         'de la case « Neige fraîche ».\n'
-        'Neige damée ou trafolée : la météo ne permet pas de la reconnaître.',
+        'Neige damée ou trafolée : la météo ne permet pas de la reconnaître. '
+        'Un message la signale si le point est dans une station de ski '
+        '(à moins de 250 m environ d\'une piste ; Alpes, Pyrénées et massifs '
+        'voisins). $skiAreasCredit.',
   ),
   (
     'Limites',
@@ -296,6 +304,18 @@ class _WeatherPageState extends State<WeatherPage> {
   /// Type de neige probable, null s'il manque des données ou si la demande a
   /// échoué (réseau, quota).
   late Future<SnowTypeForecast?> _snowType = _loadSnowType();
+
+  /// Station de ski du point, null hors station.
+  late final Future<SkiArea?> _skiArea = _loadSkiArea();
+
+  Future<SkiArea?> _loadSkiArea() async {
+    if (widget.debugWeather != null) return widget.debugSkiArea;
+    try {
+      return skiAreaAt(await loadSkiAreas(), widget.point);
+    } catch (_) {
+      return null; // La fiche reste utile sans la station.
+    }
+  }
 
   Future<SnowTypeForecast?> _loadSnowType() async {
     if (widget.debugWeather != null) return widget.debugSnowType;
@@ -605,6 +625,32 @@ class _WeatherPageState extends State<WeatherPage> {
     );
   }
 
+  /// Dans une station : logos damé et trafolée, et message.
+  Widget _skiAreaNote(BuildContext context) => FutureBuilder<SkiArea?>(
+    future: _skiArea,
+    builder: (context, snap) {
+      final area = snap.data;
+      if (area == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          children: [
+            const SnowLogo('Damé'),
+            const SizedBox(width: 6),
+            const SnowLogo('Trafolée'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                skiAreaNote(area),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
   /// Cumul de neige fraîche avec sa période.
   Widget _freshSnow(BuildContext context, String period, double cm) {
     final t = Theme.of(context).textTheme;
@@ -780,6 +826,7 @@ class _WeatherPageState extends State<WeatherPage> {
         ]),
         if (n.snowDepth >= 0.05) ...[
           const SizedBox(height: 6),
+          _skiAreaNote(context),
           Text(snowAspectNote, style: t.bodySmall),
         ],
         const SizedBox(height: 14),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'layers.dart';
+import 'ski_areas.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
 
@@ -62,6 +63,13 @@ class SourcesPage extends StatelessWidget {
           'passages (damé, trafolée). Sans rapport avec le danger d\'avalanche',
       'Open-Meteo, ECMWF IFS',
       '9 km',
+    ],
+    [
+      'Stations de ski (fiche d\'un point)',
+      '$skiAreasCredit. Contours calculés par Spot autour des pistes de '
+          'descente, gardés dans l\'appli',
+      'OpenSkiMap, OpenStreetMap, Skimap.org',
+      'environ 250 m autour des pistes',
     ],
     [
       'Ensoleillement',
