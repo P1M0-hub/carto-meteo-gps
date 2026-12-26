@@ -50,7 +50,7 @@ void main() {
     await initializeDateFormatting('fr_FR');
     final s = Sortie(id: 'x', date: DateTime(2026, 12, 19))
       ..infoDone = true
-      ..neige = [
+      ..neige.neige = [
         SnowBand(type: 'Super canadian powder', epaisseur: 45),
         SnowBand(type: 'Croûte'),
       ];

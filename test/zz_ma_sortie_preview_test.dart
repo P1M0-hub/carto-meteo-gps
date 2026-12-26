@@ -70,20 +70,20 @@ void main() {
     final s = Sortie(id: 'x', date: DateTime(2026, 12, 19), trackFile: 'a.gpx')
       ..infoDone = true
       ..nom = 'Dent de Crolles'
-      ..altitudeSommet = 2062
+      ..neige.altitudeSommet = 2062
       ..massif = 'Chartreuse'
       ..sommet = const LatLng(45.31, 5.86)
-      ..denivele = 1010
-      ..orientation = 'E'
-      ..diffMontee = 'PD'
-      ..diffDescente = 'AD-'
-      ..altitudeDepart = 1050
-      ..altitudeChaussage = 1050
+      ..neige.denivele = 1010
+      ..neige.orientation = 'E'
+      ..neige.diffMontee = 'PD'
+      ..neige.diffDescente = 'AD-'
+      ..neige.altitudeDepart = 1050
+      ..neige.altitudeChaussage = 1050
       ..heureDepart = '08:12'
       ..heureArrivee = '13:40'
       ..meteoPrevue = 'Éclaircies, -6 / 2 °C, vent 25 km/h'
       ..meteoJuste = true
-      ..neige = [
+      ..neige.neige = [
         SnowBand(altitudes: '1700-2062 m', type: 'Poudreuse', epaisseur: 25),
         SnowBand(altitudes: '1050-1700 m', type: 'Croûte'),
       ]

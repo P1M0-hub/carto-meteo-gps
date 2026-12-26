@@ -20,7 +20,7 @@ void main() {
             ..sommet = const LatLng(45.31, 5.86)
             ..meteoPrevue = 'Éclaircies, -6 / 2 °C, vent 25 km/h'
             ..meteoJuste = true
-            ..neige = [
+            ..neige.neige = [
               SnowBand(altitudes: '1800-2351 m', type: 'Poudreuse'),
               SnowBand(altitudes: '1445-1800 m', type: 'Croûte'),
             ];

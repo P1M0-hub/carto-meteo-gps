@@ -1,0 +1,100 @@
+[
+  {
+    "id": "aaaa000000000001",
+    "date": "2026-12-19T08:12:00.000",
+    "createdAt": "2026-12-19T13:45:00.000",
+    "trackFile": "20261219_081200.gpx",
+    "keep": true,
+    "publish": true,
+    "infoDone": true,
+    "reminderOff": false,
+    "participants": "Paul, Anne",
+    "anonymous": true,
+    "nom": "Dent de Crolles",
+    "altitudeSommet": 2062,
+    "massif": "Chartreuse",
+    "sommet": [
+      45.31,
+      5.86
+    ],
+    "denivele": 1010,
+    "orientation": "E",
+    "diffMontee": "PD",
+    "diffDescente": "AD-",
+    "altitudeDepart": 1050,
+    "altitudeChaussage": 1100,
+    "heureDepart": "08:12",
+    "heureArrivee": "13:40",
+    "meteoPrevue": "Éclaircies, -6 / 2 °C",
+    "meteoJuste": false,
+    "meteoCommentaire": "Plus de vent",
+    "neige": [
+      {
+        "altitudes": "1700-2062 m",
+        "type": "Poudreuse",
+        "epaisseur": 25
+      },
+      {
+        "altitudes": "1050-1700 m",
+        "type": "Croûte"
+      }
+    ],
+    "avalanches": "Plaques en face nord",
+    "commentaire": "Belle montée",
+    "photos": [
+      "/data/photo1.jpg"
+    ],
+    "publishedId": "pub1",
+    "publishedToken": "jeton",
+    "publishedAt": "2026-12-19T14:00:00.000"
+  },
+  {
+    "id": "bbbb000000000002",
+    "date": "2026-12-12T00:00:00.000",
+    "createdAt": "2026-12-12T00:00:00.000",
+    "keep": true,
+    "publish": false,
+    "infoDone": true,
+    "reminderOff": false,
+    "participants": "",
+    "anonymous": false,
+    "nom": "Sans trace",
+    "massif": "",
+    "sommet": [
+      45.25,
+      5.9
+    ],
+    "depart": [
+      45.2,
+      5.8
+    ],
+    "denivele": 600,
+    "meteoPrevue": "",
+    "meteoJuste": true,
+    "meteoCommentaire": "",
+    "neige": [],
+    "avalanches": "",
+    "commentaire": "",
+    "photos": []
+  },
+  {
+    "id": "cccc000000000003",
+    "date": "2026-12-05T09:00:00.000",
+    "trackFile": "20261205_090000.gpx",
+    "keep": true,
+    "publish": false,
+    "infoDone": false,
+    "reminderOff": true,
+    "participants": "",
+    "anonymous": false,
+    "nom": "Trace du 5 décembre 2026",
+    "massif": "",
+    "meteoPrevue": "",
+    "meteoJuste": true,
+    "meteoCommentaire": "",
+    "neige": [],
+    "avalanches": "",
+    "commentaire": "",
+    "photos": []
+  }
+]

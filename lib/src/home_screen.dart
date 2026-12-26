@@ -9,6 +9,7 @@ import 'annonces.dart';
 import 'contact.dart';
 import 'home_animations.dart';
 import 'map_screen.dart';
+import 'modes_intro.dart';
 import 'settings.dart';
 import 'spot_brand.dart';
 import 'tutorial.dart';
@@ -20,6 +21,8 @@ import 'updates.dart';
 /// ou au premier toucher. En mode tuto (tant que le tuto se lance seul),
 /// l'accueil reste : toucher l'écran ouvre la carte, et après 4 secondes le
 /// tuto démarre (une fois par lancement de l'app).
+///
+/// La toute première fois, le tuto des trois modes passe avant tout le reste.
 ///
 /// Une ouverture programmée sur le site (image ou animation, entre deux
 /// dates) passe à la place de l'animation tuto. Les messages du site
@@ -40,6 +43,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Animation en cours, posée sur l'accueil.
   VideoPlayerController? _video;
+
+  /// Tuto des trois modes en cours, posé sur l'accueil.
+  bool _modes = false;
 
   /// Image d'ouverture programmée, posée sur l'accueil.
   File? _image;
@@ -73,6 +79,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _playOrOpen() async {
     final logo = Future<void>.delayed(const Duration(seconds: 2));
+    if (await modesIntroDue()) {
+      // Les vidéos du site se téléchargent pendant ce temps.
+      unawaited(syncHomeAnimations());
+      await logo;
+      if (!mounted ||
+          _autoOpened ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        _autoOpen();
+        return;
+      }
+      setState(() => _modes = true);
+      unawaited(markModesIntroSeen());
+      return;
+    }
     final special = await pickOuverture();
     final file = special != null
         ? (special.video ? special.file : null)
@@ -132,6 +152,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Rend l'accueil au logo : l'animation ne tourne pas sous la carte.
   void _stopVideo() {
+    if (_modes) {
+      Future<void>.delayed(const Duration(milliseconds: 600), () {
+        if (mounted) setState(() => _modes = false);
+      });
+    }
     if (_image != null) {
       Future<void>.delayed(const Duration(milliseconds: 600), () {
         if (mounted) setState(() => _image = null);
@@ -201,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 pulses: null,
                 onTap: () => _open(context),
               ),
+              if (_modes) ModesIntro(from: layout, onDone: _autoOpen),
               if (_video case final v?) _AnimationView(v),
               if (_image case final f?) _ImageView(f),
             ],
