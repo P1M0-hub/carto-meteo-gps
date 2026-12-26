@@ -1,0 +1,253 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:carto_meteo_gps/src/map_screen.dart';
+import 'package:carto_meteo_gps/src/satellite_store.dart';
+import 'package:carto_meteo_gps/src/snow.dart';
+import 'package:carto_meteo_gps/src/snow_maps.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Carte des Alpes de 4 x 2 cases sur la tuile 0/0/0 entière.
+const world = 20037508.342789244;
+const extent = [-world, -world, world, world];
+
+Uint8List alpsFile({
+  bool slf = false,
+  List<int> cm = const [300, 300, 30, 30, 0, 0, 30, 30],
+  List<int> swiss = const [0, 0, 0, 0, 1, 1, 1, 1],
+}) {
+  final head = jsonEncode({
+    'version': 1,
+    'largeur': 4,
+    'hauteur': 2,
+    'etendue': extent,
+    'valable': DateTime.now().toUtc().toIso8601String(),
+    'cartes_slf': slf,
+  });
+  return Uint8List.fromList(
+    gzip.encode([
+      ...utf8.encode('$head\n'),
+      for (final v in cm) v >> 8,
+      for (final v in cm) v & 255,
+      ...swiss,
+    ]),
+  );
+}
+
+Color? pixel(Uint8List rgba, int x, int y) {
+  final k = (y * 256 + x) * 4;
+  if (rgba[k + 3] == 0) return null;
+  return Color.fromARGB(255, rgba[k], rgba[k + 1], rgba[k + 2]);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+  final webp = File('test/fixtures/slf_carte_synthetique.webp')
+      .readAsBytesSync();
+
+  setUpAll(() async {
+    await initializeDateFormatting('fr_FR');
+    dir = Directory.systemTemp.createTempSync('neige');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => dir.path,
+        );
+  });
+  setUp(() {
+    final d = Directory('${dir.path}/enneigement');
+    if (d.existsSync()) {
+      for (final f in d.listSync()) {
+        f.deleteSync();
+      }
+    }
+  });
+  tearDownAll(() => dir.deleteSync(recursive: true));
+
+  test('fichier des Alpes', () {
+    final r = parseAlpsSnow(alpsFile(slf: true));
+    expect((r.width, r.height), (4, 2));
+    expect(r.values, [300, 300, 30, 30, 0, 0, 30, 30]);
+    expect(r.mask, [0, 0, 0, 0, 255, 255, 255, 255]);
+    expect(r.slfAllowed, isTrue);
+    expect(
+      () => parseAlpsSnow(Uint8List.fromList(gzip.encode(utf8.encode('{}\n')))),
+      throwsA(anything),
+    );
+  });
+
+  SnowRaster slf({bool relative = false}) => parseSlfSnow(
+    webp,
+    extent: extent,
+    validAt: DateTime.now(),
+    relative: relative,
+  );
+
+  test('carte du SLF : valeur dans le rouge, de 1 à 400 cm ou 0 à 170 %', () {
+    expect(slf().values[0], closeTo(80.8, 0.1));
+    expect(slf().values[2], 400);
+    expect(slf(relative: true).values[0], closeTo(34, 0.1));
+    expect(slf(relative: true).values[2], 170);
+    expect(slf().mask, [255, 255, 255, 255, 255, 255, 0, 0]);
+  });
+
+  test('couleurs : modèle seul, puis SLF en Suisse', () {
+    final alps = parseAlpsSnow(alpsFile());
+    final model = paintSnowDepth(0, 0, 0, alps, null);
+    expect(pixel(model, 10, 10), const Color(0xFF610432)); // 300 cm
+    expect(pixel(model, 245, 10), const Color(0xFF99F0B2)); // 30 cm
+    expect(pixel(model, 10, 245), isNull); // sans neige
+    expect(pixel(model, 245, 245), const Color(0xFF99F0B2));
+
+    final both = paintSnowDepth(0, 0, 0, alps, slf());
+    expect(pixel(both, 10, 10), const Color(0xFF3296B4)); // 80 cm au SLF
+    // Suisse sans valeur du SLF : pas de neige, même si le modèle en met.
+    expect(pixel(both, 245, 245), isNull);
+
+    final relative = paintRelativeSnow(0, 0, 0, slf(relative: true));
+    expect(pixel(relative, 10, 10), const Color(0xFFFB6723)); // 34 %
+    expect(pixel(relative, 245, 245), isNull);
+    // Une tuile hors de la carte reste vide.
+    expect(paintSnowDepth(1, 5, 5, alps, null).every((v) => v == 0), isTrue);
+  });
+
+  http.Client server(List<String> asked, {bool slf = false}) => MockClient((
+    req,
+  ) async {
+    asked.add(req.url.host);
+    if (req.url.host == 'raw.githubusercontent.com') {
+      return http.Response.bytes(alpsFile(slf: slf), 200);
+    }
+    return http.Response.bytes(
+      webp,
+      200,
+      headers: {
+        'ch.slf.snow-maps.extent': jsonEncode(extent),
+        'ch.slf.snow-maps.valid-at': DateTime.now().toUtc().toIso8601String(),
+      },
+    );
+  });
+
+  test('sans accord, rien n\'est demandé au SLF', () async {
+    final asked = <String>[];
+    final maps = SnowMaps(client: server(asked));
+    expect(await maps.load(SnowMapKind.depth), isNull);
+    await maps.load(SnowMapKind.relative);
+    expect(asked, ['raw.githubusercontent.com']);
+    expect(maps.ready(SnowMapKind.depth), isTrue);
+    expect(maps.ready(SnowMapKind.relative), isFalse);
+  });
+
+  test('avec les cartes du SLF', () async {
+    final asked = <String>[];
+    final maps = SnowMaps(client: server(asked, slf: true));
+    await maps.load(SnowMapKind.depth, alpsOnly: true);
+    expect(asked, hasLength(1));
+    await maps.load(SnowMapKind.depth);
+    await maps.load(SnowMapKind.relative);
+    expect(asked, [
+      'raw.githubusercontent.com',
+      'snow-maps-hs.slf.ch',
+      'snow-maps-hsrel.slf.ch',
+    ]);
+    expect(maps.slfDepth, isNotNull);
+    expect(maps.ready(SnowMapKind.relative), isTrue);
+  });
+
+  test('âge : moins de 24 h, de 24 h à 4 jours, au-delà', () async {
+    Future<(DateTime?, int)> after(Duration age) async {
+      await writeSatelliteTile(
+        'carte_alpes',
+        Uint8List.fromList([
+          ...utf8.encode(
+            '${jsonEncode({'checked': DateTime.now().subtract(age).millisecondsSinceEpoch})}\n',
+          ),
+          ...alpsFile(),
+        ]),
+      );
+      final asked = <String>[];
+      final maps = SnowMaps(client: server(asked));
+      final ask = await maps.load(SnowMapKind.depth);
+      expect(maps.ready(SnowMapKind.depth), isTrue);
+      return (ask, asked.length);
+    }
+
+    expect(await after(const Duration(hours: 3)), (null, 0));
+    final (ask, n) = await after(const Duration(hours: 30));
+    expect(ask, isNotNull);
+    expect(n, 0);
+    expect(await after(const Duration(days: 5)), (null, 1));
+  });
+
+  test('sans réseau : la carte gardée reste affichée', () async {
+    final asked = <String>[];
+    await SnowMaps(client: server(asked)).load(SnowMapKind.depth);
+    final off = SnowMaps(
+      client: MockClient((_) async => throw http.ClientException('coupé')),
+    );
+    await off.load(SnowMapKind.depth, force: true);
+    expect(off.failed, isTrue);
+    expect(off.ready(SnowMapKind.depth), isTrue);
+  });
+
+  test('anciennes sources', () {
+    expect(SnowView.of(null), SnowView.satellite);
+    expect(SnowView.of('copernicus'), SnowView.satellite);
+    expect(SnowView.of('icon_d2'), SnowView.depth);
+    expect(SnowView.of('relative'), SnowView.relative);
+  });
+
+  testWidgets('bandeau : boutons, pas de barre, message pour zoomer', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'mode': 'neige',
+      'field_neige': 'snowDepth',
+      'snowSource': 'copernicus',
+      'defaultCopernicus': true,
+      'defaultOpenTopo': true,
+      'slfStations': false,
+    });
+    tester.view.physicalSize = const Size(412, 892);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: MapScreen()));
+    Future<void> settle() async {
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await settle();
+    tester
+        .widget<FlutterMap>(find.byType(FlutterMap))
+        .mapController!
+        .move(const LatLng(46.2, 7.5), 6);
+    await settle();
+    const zoom = 'Zoomez pour afficher la vue satellite.';
+    expect(find.text(zoom), findsOneWidget);
+    expect(find.text('Stations SLF'), findsOneWidget);
+    // Le seul curseur restant règle l'opacité.
+    expect(find.byType(Slider), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Hauteur de neige'));
+    await settle();
+    expect(find.text(zoom), findsNothing);
+    final p = await SharedPreferences.getInstance();
+    expect(p.getString('snowSource'), 'hauteur');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 2));
+  });
+}

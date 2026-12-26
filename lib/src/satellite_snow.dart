@@ -641,13 +641,23 @@ bool _autoUpdate(DateTime? checked) => switch (SnowAge.of(checked)) {
 
 /// Montre l'heure des données et demande s'il faut les actualiser.
 Future<bool> askSatelliteUpdate(BuildContext context, DateTime checked) async {
+  final yes = await askUpdate(context, 'Enneigement Copernicus', checked);
+  _answer = (DateTime.now(), yes);
+  return yes;
+}
+
+/// La même question pour d'autres données gardées sur l'appareil.
+Future<bool> askUpdate(
+  BuildContext context,
+  String title,
+  DateTime checked,
+) async {
   final day = DateFormat('EEEE d MMMM', 'fr_FR').format(checked);
   final hour = DateFormat('HH:mm', 'fr_FR').format(checked);
-  final yes =
-      await showDialog<bool>(
+  return await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Enneigement Copernicus'),
+          title: Text(title),
           content: Text(
             'Ces données ont été chargées le $day à $hour.\n\n'
             'Voulez-vous charger des données plus récentes ?',
@@ -665,8 +675,6 @@ Future<bool> askSatelliteUpdate(BuildContext context, DateTime checked) async {
         ),
       ) ??
       false;
-  _answer = (DateTime.now(), yes);
-  return yes;
 }
 
 /// Passages à lire pour mettre à jour une tuile qui a déjà pris en compte

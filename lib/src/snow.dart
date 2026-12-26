@@ -10,8 +10,7 @@ import 'spot_server.dart';
 import 'weather.dart';
 
 /// Données du mode Neige : risque d'avalanche (EAWS), webcams (Windy),
-/// hauteur de neige en maille fine et ensoleillement journalier
-/// (Open-Meteo).
+/// ensoleillement journalier (Open-Meteo) et vues de la hauteur de neige.
 
 Future<dynamic> _getJson(
   Uri uri, {
@@ -408,190 +407,24 @@ Future<List<Webcam>> fetchWebcams({
 }
 
 // ---------------------------------------------------------------------------
-// Hauteur de neige en maille fine.
-//
-// Points espacés d'environ 1 km. Pour chaque point on prend le modèle le plus
-// fin qui fournit la hauteur de neige : ICON-CH1 (MétéoSuisse, 1 km), puis
-// ICON-D2 (DWD, 2 km), puis le meilleur modèle d'Open-Meteo.
+// Hauteur de neige : la vue choisie dans le bandeau (snow_maps.dart et
+// satellite_snow.dart).
 
-const snowLatStep = 0.01; // ≈ 1,1 km
-const snowLonStep = 0.014; // ≈ 1,1 km à 46° N
-const snowMaxPoints = 300;
+enum SnowView {
+  depth('hauteur', 'Hauteur de neige'),
+  relative('relative', 'Hauteur relative'),
+  satellite('copernicus', 'Vue satellite Copernicus');
 
-/// Pour couvrir une grande zone, les points s'espacent (×1, ×2, ×4…) : la
-/// maille la plus fine possible pour au plus [snowMaxPoints] points.
-const snowSteps = [1, 2, 4, 8, 16, 32];
-const _autoSnowModels = ['meteoswiss_icon_ch1', 'icon_d2', 'best_match'];
+  const SnowView(this.id, this.label);
 
-/// Sources proposées pour la hauteur de neige (identifiant, nom, détail).
-const snowSources = <(String, String, String)>[
-  ('auto', 'Auto', 'ICON-CH1, sinon ICON-D2, sinon le meilleur modèle'),
-  ('meteoswiss_icon_ch1', 'ICON-CH1', 'MétéoSuisse · 1 km · environ 33 h'),
-  ('meteoswiss_icon_ch2', 'ICON-CH2', 'MétéoSuisse · 2 km · environ 5 jours'),
-  ('icon_d2', 'ICON-D2', 'DWD · 2 km · environ 2 jours'),
-  ('geosphere_seamless', 'GeoSphere', 'GeoSphere Austria · 1 km puis ECMWF'),
-  ('ecmwf_ifs', 'ECMWF IFS', 'Centre européen · 9 km'),
-  (satelliteSnowSource, 'Copernicus', 'Neige vue par satellite · 20 m'),
-];
+  /// Identifiant gardé dans les préférences.
+  final String id;
+  final String label;
 
-/// Source « satellite » : neige observée ou non (satellite_snow.dart), et non
-/// une hauteur de neige calculée par un modèle.
-const satelliteSnowSource = 'copernicus';
-
-String _snowSource = 'auto';
-String get snowSource => _snowSource;
-
-/// Change la source de la hauteur de neige (vide le cache).
-void setSnowSource(String id) {
-  if (id == _snowSource) return;
-  _snowSource = id;
-  _snowCache.clear();
-  _snowTimes = null;
-}
-
-List<String> get _snowModels =>
-    _snowSource == 'auto' ? _autoSnowModels : [_snowSource];
-
-const fineSnowModel = WeatherModel(
-  'fine',
-  'maille ~1 km',
-  'ICON-CH1 (1 km) ou ICON-D2 (2 km) selon la zone',
-);
-
-class _SnowCacheEntry {
-  _SnowCacheEntry(this.values);
-  final List<double> values;
-}
-
-final _snowCache = <String, _SnowCacheEntry>{};
-List<DateTime>? _snowTimes;
-
-/// Nombre de points nécessaires pour couvrir la zone.
-int snowPointsFor(LatLng sw, LatLng ne, {int k = 1}) {
-  final la = snowLatStep * k, lo = snowLonStep * k;
-  final rows = (ne.latitude / la).floor() - (sw.latitude / la).floor() + 1;
-  final cols = (ne.longitude / lo).floor() - (sw.longitude / lo).floor() + 1;
-  return rows * cols;
-}
-
-/// Espacement retenu pour la zone, ou null si elle est trop grande.
-int? snowStepFor(LatLng sw, LatLng ne) {
-  for (final k in snowSteps) {
-    if (snowPointsFor(sw, ne, k: k) <= snowMaxPoints) return k;
-  }
-  return null;
-}
-
-class TooManyPoints implements Exception {
-  @override
-  String toString() => 'Zoomez pour afficher la hauteur de neige.';
-}
-
-Map<String, dynamic> _hourly(dynamic item) =>
-    ((item as Map)['hourly'] as Map?)?.cast<String, dynamic>() ?? const {};
-
-Future<WeatherGrid> fetchFineSnowGrid({
-  required LatLng southWest,
-  required LatLng northEast,
-}) async {
-  final k = snowStepFor(southWest, northEast);
-  if (k == null) throw TooManyPoints();
-  final la = snowLatStep * k, lo = snowLonStep * k;
-  // La mémoire tampon d'Open-Meteo (om_cache.dart) ne redemande que les
-  // points périmés (nouveau run) : on repasse toujours par elle.
-  _snowCache.clear();
-  _snowTimes = null;
-  final i0 = (southWest.latitude / la).floor();
-  final i1 = (northEast.latitude / la).floor();
-  final j0 = (southWest.longitude / lo).floor();
-  final j1 = (northEast.longitude / lo).floor();
-  final keys = <String>[];
-  final centers = <String, LatLng>{};
-  for (var i = i0; i <= i1; i++) {
-    for (var j = j0; j <= j1; j++) {
-      final key = '$k:$i,$j';
-      keys.add(key);
-      centers[key] = LatLng((i + 0.5) * la, (j + 0.5) * lo);
-    }
-  }
-  await _fetchSnowBatch(keys, centers);
-
-  final allTimes = _snowTimes ?? const <DateTime>[];
-  final now = DateTime.now().subtract(const Duration(hours: 1));
-  final keep = [
-    for (var k = 0; k < allTimes.length; k++)
-      if (!allTimes[k].isBefore(now)) k,
-  ];
-  final cells = <GridCell>[
-    for (final k in keys)
-      if (_snowCache[k] case final e?)
-        GridCell(centers[k]!, [
-          for (final t in keep) t < e.values.length ? e.values[t] : double.nan,
-        ], const []),
-  ];
-  var last = keep.length;
-  while (last > 0 && cells.every((c) => c.values[last - 1].isNaN)) {
-    last--;
-  }
-  return WeatherGrid(
-    field: WeatherField.snowDepth,
-    model: WeatherModel(
-      'fine',
-      k == 1 ? 'ICON-CH1 1 km / ICON-D2 2 km' : 'ICON-CH1 / ICON-D2',
-      k == 1
-          ? 'maille la plus fine'
-          : 'un point tous les ~${(1.1 * k).round()} km',
-    ),
-    times: [for (final t in keep.take(last)) allTimes[t]],
-    cells: [
-      for (final c in cells)
-        GridCell(c.center, c.values.sublist(0, last), const []),
-    ],
-    dLat: la,
-    dLon: lo,
-  );
-}
-
-/// Hauteurs de neige (cm) heure par heure : pour chaque heure, la valeur du
-/// premier modèle (le plus fin) qui en fournit une.
-List<double> parseSnowDepths(Map<String, dynamic> hourly) {
-  final n = (hourly['time'] as List?)?.length ?? 0;
-  final series = [
-    for (final m in _snowModels)
-      (hourly['snow_depth_$m'] as List?) ?? const <dynamic>[],
-    (hourly['snow_depth'] as List?) ?? const <dynamic>[],
-  ];
-  return [
-    for (var k = 0; k < n; k++)
-      () {
-        for (final s in series) {
-          if (k < s.length && s[k] is num) return (s[k] as num) * 100.0;
-        }
-        return double.nan;
-      }(),
-  ];
-}
-
-Future<void> _fetchSnowBatch(
-  List<String> keys,
-  Map<String, LatLng> centers,
-) async {
-  final list = await omFetch(
-    points: [for (final k in keys) centers[k]!],
-    params: {
-      'hourly': 'snow_depth',
-      'timezone': 'Europe/Paris',
-      'forecast_days': '2',
-    },
-    models: _snowModels,
-    digits: 4,
-  );
-  for (var n = 0; n < list.length && n < keys.length; n++) {
-    final h = _hourly(list[n]);
-    final t = (h['time'] as List?)?.cast<String>() ?? const [];
-    _snowTimes ??= [for (final s in t) DateTime.parse(s)];
-    _snowCache[keys[n]] = _SnowCacheEntry(parseSnowDepths(h));
-  }
+  /// Les anciennes sources (modèles d'Open-Meteo) deviennent [depth].
+  static SnowView of(String? id) => id == null
+      ? satellite
+      : values.firstWhere((v) => v.id == id, orElse: () => depth);
 }
 
 // ---------------------------------------------------------------------------

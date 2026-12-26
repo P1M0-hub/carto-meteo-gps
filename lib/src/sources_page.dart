@@ -63,13 +63,14 @@ class SourcesPage extends StatelessWidget {
     ],
     [
       'Hauteur de neige',
-      'Auto : ICON-CH1, sinon ICON-D2, sinon le meilleur modèle ; '
-          'ou la source choisie dans le bandeau',
-      'MétéoSuisse, DWD…',
-      'grille de 1,1 km',
+      'Modèle ICON-CH1 : estimation, souvent trop haute sous 2000 m. En '
+          'Suisse, cartes du SLF (hauteur, et hauteur relative à la moyenne '
+          '1991-2020) quand elles sont disponibles',
+      'MétéoSuisse ; SLF',
+      '1 km ; cartes du SLF : 250 m et 1 km',
     ],
     [
-      'Enneigement (source « Copernicus »)',
+      'Vue satellite Copernicus',
       'Images des satellites Sentinel-2 : neige ou sol nu, d\'après le '
           'classement officiel des images et, à l\'ombre, l\'indice de neige '
           'NDSI ; sous les nuages, l\'image précédente. Carte dézoomée : '
@@ -148,7 +149,7 @@ class SourcesPage extends StatelessWidget {
       '24 h (un bulletin par jour)',
       'hier, aujourd\'hui, demain',
     ],
-    ['Hauteur de neige', '1 h', 'environ 2 jours'],
+    ['Hauteur de neige', '24 h (carte du matin)', 'le jour même'],
     [
       'Enneigement Copernicus',
       'un passage tous les 2 à 5 jours',
