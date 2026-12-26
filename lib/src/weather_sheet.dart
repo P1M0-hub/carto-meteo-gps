@@ -182,6 +182,7 @@ class WeatherPage extends StatefulWidget {
   const WeatherPage({
     super.key,
     required this.point,
+    required this.mode,
     this.title,
     this.avalanche,
     this.debugWeather,
@@ -189,6 +190,9 @@ class WeatherPage extends StatefulWidget {
     this.debugSnowType,
   });
   final LatLng point;
+
+  /// Mode de Spot : choisit le météogramme, neige ou vent.
+  final SpotMode mode;
 
   /// Pour les aperçus : prévision donnée au lieu d'être chargée.
   final PointWeather? debugWeather;
@@ -784,7 +788,8 @@ class _WeatherPageState extends State<WeatherPage> {
         ],
         const SizedBox(height: 14),
         Text(
-          'Météogramme ${(w.hours.length / 24).round()} jours',
+          'Météogramme ${widget.mode.label.toLowerCase()}, '
+          '${(w.hours.length / 24).round()} jours',
           style: t.titleSmall,
         ),
         Padding(
@@ -802,6 +807,7 @@ class _WeatherPageState extends State<WeatherPage> {
             final samples = snap.data ?? const <RadarSample>[];
             return Meteogram(
               hours: w.hours,
+              mode: widget.mode,
               sunrises: w.sunrises,
               sunsets: w.sunsets,
               fallbackName: w.fallbackModel?.name,

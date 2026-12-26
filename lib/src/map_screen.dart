@@ -819,7 +819,12 @@ class _MapScreenState extends State<MapScreen> {
                 FadeTransition(opacity: anim, child: child),
             pageBuilder: (_, _, _) => Theme(
               data: _darkTheme(),
-              child: WeatherPage(point: point, title: title, avalanche: _ava),
+              child: WeatherPage(
+                point: point,
+                mode: _mode,
+                title: title,
+                avalanche: _ava,
+              ),
             ),
           ),
         )
