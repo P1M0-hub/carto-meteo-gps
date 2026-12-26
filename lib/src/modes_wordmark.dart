@@ -12,15 +12,9 @@ const _wide = 1094.0; // largeur d'un rond
 const _mid = 546.0; // milieu des ronds
 const _left = 49.0, _top = 1497.0, _bottom = -408.0;
 
-/// Milieu entre le haut du mot et le bas du p, qui est aussi celui des ronds :
-/// là où les couleurs de « Spot neige » et « Spot vent » s'inversent.
-const _half = (_top + _bottom) / 2;
-
 /// Hauteur de l'image rapportée à sa largeur, la même pour les trois noms.
 const wordmarkAspect = (_top - _bottom) / _span;
 const _span = 10200.0;
-
-const _blue = Color(0xFF1E7BFF);
 
 /// Soleil à la place du point des i de « Spotidien ».
 const _sunRadius = 245.0, _sunY = 1290.0;
@@ -146,65 +140,33 @@ _Word _wordOf(SpotMode m) => _words.putIfAbsent(
   }),
 );
 
-/// Dessine le nom de [mode] dans toute la largeur donnée.
-class WordmarkPainter extends CustomPainter {
-  const WordmarkPainter(this.mode, {this.fullWidth = true});
-  final SpotMode mode;
+/// Trace le nom de [mode] en [color] dans la largeur [width], son coin haut
+/// gauche en [at]. Les soleils de « Spotidien » sont à part :
+/// [wordmarkSuns].
+void paintWordmark(
+  Canvas canvas,
+  SpotMode mode,
+  Offset at,
+  double width,
+  Color color,
+) {
+  final scale = width / _span;
+  canvas
+    ..save()
+    ..translate(at.dx, at.dy + _top * scale)
+    ..scale(scale, -scale)
+    ..drawPath(_wordOf(mode).$1, Paint()..color = color)
+    ..restore();
+}
 
-  /// Les bandes partent du bord gauche de l'écran, et non du début du nom.
-  final bool fullWidth;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final scale = size.width / _span;
-    final (word, suns) = _wordOf(mode);
-    canvas
-      ..save()
-      ..scale(scale, -scale)
-      ..translate(0, -_top);
-    switch (mode) {
-      case SpotMode.simple:
-        // Comme le logo : lettres blanches, soleils jaunes.
-        canvas.drawPath(word, Paint()..color = Colors.white);
-      case SpotMode.neige:
-        _halves(canvas, word, letters: _blue, band: Colors.white);
-      case SpotMode.vent:
-        _halves(canvas, word, letters: Colors.white, band: _blue);
-    }
-    canvas.restore();
-    for (final s in suns) {
-      paintSpotSun(
-        canvas,
-        Rect.fromCircle(
-          center: Offset(s.dx, _top - s.dy) * scale,
-          radius: _sunRadius * scale,
-        ),
-      );
-    }
-  }
-
-  /// Nom coupé à mi-hauteur : [letters] sur [band] en haut, l'inverse en bas.
-  void _halves(
-    Canvas canvas,
-    Path word, {
-    required Color letters,
-    required Color band,
-  }) {
-    const far = 99999.0, margin = 150.0;
-    final left = fullWidth ? -far : -500.0;
-    final low = Rect.fromLTRB(left, _bottom - margin, far, _half);
-    canvas
-      ..drawRect(
-        Rect.fromLTRB(left, _bottom - margin, far, _top + margin),
-        Paint()..color = band,
-      )
-      ..drawPath(word, Paint()..color = letters)
-      ..clipRect(low)
-      ..drawRect(low, Paint()..color = letters)
-      ..drawPath(word, Paint()..color = band);
-  }
-
-  @override
-  bool shouldRepaint(WordmarkPainter old) =>
-      old.mode != mode || old.fullWidth != fullWidth;
+/// Places des soleils du nom tracé par [paintWordmark].
+List<Rect> wordmarkSuns(SpotMode mode, Offset at, double width) {
+  final scale = width / _span;
+  return [
+    for (final s in _wordOf(mode).$2)
+      Rect.fromCircle(
+        center: at + Offset(s.dx, _top - s.dy) * scale,
+        radius: _sunRadius * scale,
+      ),
+  ];
 }

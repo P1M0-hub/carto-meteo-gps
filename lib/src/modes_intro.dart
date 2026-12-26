@@ -34,18 +34,16 @@ IconData modeIcon(SpotMode m) => switch (m) {
   SpotMode.simple => Icons.wb_sunny_outlined,
 };
 
-/// Sur fond noir, le logo monte de sa place à l'accueil ([from]) jusqu'en
-/// haut, puis les noms des modes apparaissent l'un après l'autre. À la fin,
-/// [onDone] est appelé.
+/// L'animation des trois modes, en noir et blanc. Le logo monte de sa place à
+/// l'accueil ([from]) et sort en haut ; « Spotidien » monte et reçoit ses
+/// soleils ; une bande blanche puis une bande noire révèlent les deux autres
+/// noms. À la fin, [onDone] est appelé.
 class ModesIntro extends StatefulWidget {
   const ModesIntro({super.key, required this.from, required this.onDone});
   final SpotLayout from;
   final VoidCallback onDone;
 
-  static const duration = Duration(seconds: 13);
-
-  /// Ordre des noms à l'écran.
-  static const order = [SpotMode.simple, SpotMode.neige, SpotMode.vent];
+  static const duration = Duration(seconds: 16);
 
   @override
   State<ModesIntro> createState() => _ModesIntroState();
@@ -71,156 +69,239 @@ class _ModesIntroState extends State<ModesIntro>
     super.dispose();
   }
 
-  double get _seconds => _c.value * ModesIntro.duration.inSeconds;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label:
+        '$_title. '
+        '${[for (final m in _order) '${m.title} : ${m.slogan}.'].join(' ')}',
+    child: CustomPaint(
+      size: Size.infinite,
+      painter: ModesIntroPainter(
+        clock: _c,
+        from: widget.from,
+        pixelRatio: MediaQuery.devicePixelRatioOf(context),
+      ),
+    ),
+  );
+}
 
-  /// Avancement (0 à 1), adouci, entre [from] et [from] + [length] secondes.
-  double _at(double from, [double length = 0.7]) =>
-      Curves.easeOut.transform(((_seconds - from) / length).clamp(0, 1));
+const _title = '3 modes au choix';
 
-  // Maquette agrandie ou réduite en entier selon l'écran. Téléphone couché,
-  // les modes passent à droite du logo.
-  static const _w = 412.0, _logo = 250.0, _side = 18.0;
-  static const _tall = Size(_w, 640), _wide = Size(2 * _w, 420);
+/// Ordre des noms, de haut en bas.
+const _order = [SpotMode.simple, SpotMode.neige, SpotMode.vent];
+
+/// Places des trois noms, fixes : seuls « Spotidien », les slogans et les
+/// bandes bougent.
+class _Places {
+  _Places(Size s)
+    : unit = math.min(1.7, math.min(s.width / 412, s.height / 609)) {
+    name = Size(376 * unit, 376 * wordmarkAspect * unit);
+    left = (s.width - name.width) / 2;
+    // Un nom et son slogan forment un bloc ; le reste de la hauteur va
+    // surtout entre les blocs.
+    final block = name.height + (_sloganGap + _sloganSize * 1.21) * unit;
+    // « Spotidien » s'arrête après avoir monté 70 % de l'écran.
+    final first = s.height * 0.3 - name.height / 2;
+    final free = s.height - first - 3 * block;
+    gap = free * 0.36;
+    tops = [for (var i = 0; i < 3; i++) first + i * (block + gap)];
+  }
+
+  static const _sloganGap = 8.0, _sloganSize = 24.0;
+
+  final double unit;
+  late final Size name;
+  late final double left, gap;
+  late final List<double> tops;
+
+  double get sloganSize => _sloganSize * unit;
+  double slogan(int i) => tops[i] + name.height + _sloganGap * unit;
+}
+
+/// Dessine l'animation à l'instant de [clock].
+class ModesIntroPainter extends CustomPainter {
+  ModesIntroPainter({
+    required this.clock,
+    required this.from,
+    required this.pixelRatio,
+  }) : super(repaint: clock);
+  final Animation<double> clock;
+  final SpotLayout from;
+  final double pixelRatio;
+
+  /// Avancement (0 à 1) entre les secondes [a] et [b].
+  double _at(double a, double b, [Curve curve = Curves.easeInOutSine]) {
+    final t = clock.value * ModesIntro.duration.inSeconds;
+    return curve.transform(((t - a) / (b - a)).clamp(0, 1));
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final pad = MediaQuery.paddingOf(context);
-    return Semantics(
-      label:
-          '3 modes au choix. '
-          '${[for (final m in ModesIntro.order) '${m.title} : ${m.slogan}.'].join(' ')} '
-          'Pour changer de mode : le soleil, puis Menu.',
-      excludeSemantics: true,
-      child: ColoredBox(
-        color: Colors.black,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final room = Size(
-              box.maxWidth - pad.horizontal,
-              box.maxHeight - pad.vertical - 24,
-            );
-            final wide = room.width > room.height;
-            final page = wide ? _wide : _tall;
-            final k = math.min(
-              1.6,
-              math.min(room.width / page.width, room.height / page.height),
-            );
-            final at = Offset(
-              pad.left + (room.width - page.width * k) / 2,
-              pad.top + 12 + (room.height - page.height * k) * 0.4,
-            );
-            final to = SpotLayout.at(
-              at + Offset((_w - _logo) / 2, wide ? 100 : 0) * k,
-              _logo * k,
-            );
-            return AnimatedBuilder(
-              animation: _c,
-              builder: (_, _) {
-                final logo = SpotLayout.lerp(
-                  widget.from,
-                  to,
-                  Curves.easeInOutCubic.transform((_seconds / 1).clamp(0, 1)),
-                );
-                return ClipRect(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      SpotWord(layout: logo),
-                      Positioned.fromRect(
-                        rect: logo.dot,
-                        child: SpotLogo(size: logo.dot.width),
-                      ),
-                      Positioned(
-                        left: at.dx,
-                        top: at.dy,
-                        child: Transform.scale(
-                          scale: k,
-                          alignment: Alignment.topLeft,
-                          child: SizedBox.fromSize(
-                            size: page,
-                            child: _texts(wide),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            );
-          },
-        ),
+  void paint(Canvas canvas, Size size) {
+    final places = _Places(size);
+    canvas
+      ..clipRect(Offset.zero & size)
+      ..drawRect(Offset.zero & size, Paint()..color = Colors.black);
+
+    final nameTop = _mix(size.height, places.tops[0], _at(3.9, 5.9));
+    _logoAndTitle(canvas, size, places, nameTop);
+    _spotidien(canvas, size, places, nameTop);
+    _sweep(canvas, size, places, 1, 8, Colors.white, Colors.black);
+    _sweep(canvas, size, places, 2, 11, Colors.black, Colors.white);
+  }
+
+  /// Le logo traverse l'écran à vitesse régulière. Le titre, fixe au milieu,
+  /// n'est visible qu'entre le bas du logo et le haut de « Spotidien ».
+  void _logoAndTitle(Canvas canvas, Size size, _Places p, double nameTop) {
+    if (nameTop <= p.tops[0]) return;
+    final rise = _at(0, 3.2, const _SteadyRise());
+    final width = _mix(
+      from.width,
+      math.min(from.width, 380 * p.unit),
+      (rise * 2.5).clamp(0, 1),
+    );
+    final left = _mix(
+      from.origin.dx,
+      (size.width - width) / 2,
+      (rise * 2.5).clamp(0, 1),
+    );
+    final height = from.wordBottom - from.wordTop;
+    final logo = SpotLayout.at(
+      Offset(left, _mix(from.wordTop, -height * 1.05, rise)),
+      width,
+    );
+    final text = _text(_title, 44 * p.unit, Colors.white);
+    canvas
+      ..save()
+      ..clipRect(Rect.fromLTRB(0, logo.wordBottom, size.width, nameTop));
+    text.paint(
+      canvas,
+      Offset((size.width - text.width) / 2, (size.height - text.height) / 2),
+    );
+    canvas.restore();
+    paintSpotLogo(canvas, logo);
+  }
+
+  void _spotidien(Canvas canvas, Size size, _Places p, double nameTop) {
+    const mode = SpotMode.simple;
+    paintWordmark(
+      canvas,
+      mode,
+      Offset(p.left, nameTop),
+      p.name.width,
+      Colors.white,
+    );
+    final suns = wordmarkSuns(mode, Offset(p.left, p.tops[0]), p.name.width);
+    for (final (i, sun) in suns.indexed) {
+      final start = 5.9 + i * 0.25;
+      final fall = _at(start, start + 0.9, const _Drop());
+      if (fall == 0) continue;
+      paintSpotSun(canvas, sun.translate(0, -(1 - fall) * sun.bottom));
+    }
+    final slogan = _text(mode.slogan, p.sloganSize, Colors.white);
+    slogan.paint(
+      canvas,
+      Offset(
+        (size.width - slogan.width) / 2,
+        _mix(size.height, p.slogan(0), _at(6.9, 7.9, Curves.easeOutCubic)),
       ),
     );
   }
 
-  Widget _texts(bool wide) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      _line('3 modes au choix', wide ? 222 : 116, 27, _at(1.1)),
-      for (final (i, m) in ModesIntro.order.indexed)
-        ..._mode(
-          m,
-          Offset(wide ? _w : 0, (wide ? 8 : 186) + i * 142),
-          2 + i * 2.3,
-        ),
-      _line(
-        'Pour changer : le soleil, puis « Menu ».',
-        wide ? 290 : 612,
-        15,
-        _at(9),
-        color: Colors.white70,
+  /// Une bande de couleur [band] monte à partir de la seconde [start]. Son bord
+  /// haut découvre le slogan puis le nom, déjà en place et écrits en [ink] ;
+  /// son bord bas la suit et inverse les couleurs, jusqu'à mi-hauteur du nom.
+  void _sweep(
+    Canvas canvas,
+    Size size,
+    _Places p,
+    int i,
+    double start,
+    Color band,
+    Color ink,
+  ) {
+    final name = Offset(p.left, p.tops[i]);
+    final lead = _snap(
+      _mix(size.height, name.dy - p.gap / 2, _at(start, start + 1.7)),
+    );
+    final trail = _snap(
+      _mix(
+        size.height,
+        name.dy + p.name.height / 2,
+        _at(start + 1, start + 2.5),
       ),
-    ],
-  );
+    );
+    if (lead >= size.height) return;
+    void part(double top, double bottom, Color paper, Color ink) {
+      if (bottom <= top) return;
+      final rect = Rect.fromLTRB(0, top, size.width, bottom);
+      final slogan = _text(_order[i].slogan, p.sloganSize, ink);
+      canvas
+        ..save()
+        ..clipRect(rect)
+        ..drawRect(rect, Paint()..color = paper);
+      paintWordmark(canvas, _order[i], name, p.name.width, ink);
+      slogan.paint(
+        canvas,
+        Offset((size.width - slogan.width) / 2, p.slogan(i)),
+      );
+      canvas.restore();
+    }
 
-  List<Widget> _mode(SpotMode m, Offset at, double from) {
-    const width = _w - 2 * _side;
-    final p = _at(from);
-    return [
-      Positioned(
-        left: at.dx + _side,
-        top: at.dy + 14 * (1 - p),
-        child: Opacity(
-          opacity: p,
-          child: CustomPaint(
-            size: const Size(width, width * wordmarkAspect),
-            painter: WordmarkPainter(m, fullWidth: at.dx == 0),
-          ),
-        ),
-      ),
-      _line(m.slogan, at.dy + 87, 24, _at(from + 0.6), left: at.dx),
-    ];
+    part(lead, trail, band, ink);
+    part(trail, size.height, ink, band);
   }
 
-  /// Une ligne centrée, dans la police fine des tutos.
-  Widget _line(
-    String text,
-    double top,
-    double size,
-    double opacity, {
-    Color color = Colors.white,
-    double left = 0,
-  }) => Positioned(
-    left: left,
-    width: _w,
-    top: top,
-    child: Opacity(
-      opacity: opacity,
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        softWrap: false,
-        // La maquette est déjà mise à l'échelle de l'écran.
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          fontFamily: 'SpotFin',
-          fontWeight: FontWeight.w200,
-          fontSize: size,
-          color: color,
-        ),
-      ),
-    ),
-  );
+  static double _mix(double a, double b, double t) => a + (b - a) * t;
+
+  /// Au pixel près, pour des bords de bande nets.
+  double _snap(double y) => (y * pixelRatio).round() / pixelRatio;
+
+  static final _texts = <(String, double, Color), TextPainter>{};
+
+  /// Une ligne dans la police fine des tutos.
+  static TextPainter _text(String text, double size, Color color) =>
+      _texts.putIfAbsent(
+        (text, size, color),
+        () => TextPainter(
+          text: TextSpan(
+            text: text,
+            style: TextStyle(
+              fontFamily: 'SpotFin',
+              fontWeight: FontWeight.w200,
+              fontSize: size,
+              color: color,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout(),
+      );
+
+  @override
+  bool shouldRepaint(ModesIntroPainter old) =>
+      old.from != from || old.pixelRatio != pixelRatio || old.clock != clock;
+}
+
+/// Départ en douceur, puis vitesse constante jusqu'au bout.
+class _SteadyRise extends Curve {
+  const _SteadyRise();
+  static const _soft = 0.15;
+
+  @override
+  double transformInternal(double t) =>
+      (t < _soft ? t * t / (2 * _soft) : t - _soft / 2) / (1 - _soft / 2);
+}
+
+/// Chute qui accélère, puis un petit rebond.
+class _Drop extends Curve {
+  const _Drop();
+  static const _land = 0.65;
+
+  @override
+  double transformInternal(double t) {
+    if (t < _land) return t * t / (_land * _land);
+    final u = (t - _land) / (1 - _land);
+    return 1 - 0.05 * 4 * u * (1 - u);
+  }
 }
 
 /// Le même tuto, revu depuis le Menu. Se ferme à la fin ou au toucher, et

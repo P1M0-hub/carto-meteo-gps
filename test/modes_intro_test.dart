@@ -150,7 +150,7 @@ void main() {
           ),
         ),
       );
-      for (final s in [1, 4, 7]) {
+      for (final s in [2, 5, 8]) {
         await tester.pump(Duration(seconds: s));
         expect(tester.takeException(), isNull);
         if (out != null) {
@@ -166,7 +166,10 @@ void main() {
         }
       }
       for (final m in SpotMode.values) {
-        expect(find.text(m.slogan), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp('${m.title} : ${m.slogan}')),
+          findsOneWidget,
+        );
       }
       await tester.pumpWidget(const SizedBox());
     });

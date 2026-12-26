@@ -247,6 +247,12 @@ void _paintLetters(Canvas canvas, Offset origin, double scale) {
   canvas.restore();
 }
 
+/// Le logo entier, mot et soleil, dans un autre dessin.
+void paintSpotLogo(Canvas canvas, SpotLayout layout) {
+  _paintLetters(canvas, layout.origin, layout.scale);
+  paintSpotSun(canvas, layout.dot);
+}
+
 /// Place du soleil à côté de lettres tracées par [_paintLetters].
 Rect _sunRect(Offset origin, double scale) => Rect.fromCircle(
   center: origin + Offset(_sunCenter.dx - _left, -_sunCenter.dy) * scale,
@@ -274,12 +280,13 @@ class SpotLayout {
     );
   }
 
-  /// Entre deux places du logo, pour le faire glisser de l'une à l'autre.
-  static SpotLayout lerp(SpotLayout a, SpotLayout b, double t) => SpotLayout(
-    origin: Offset.lerp(a.origin, b.origin, t)!,
-    scale: a.scale + (b.scale - a.scale) * t,
-    dot: Rect.lerp(a.dot, b.dot, t)!,
-  );
+  double get width => _markWidth * scale;
+
+  /// Haut du mot « Spot » (haut du t).
+  double get wordTop => origin.dy - _top * scale;
+
+  /// Bas du mot « Spot » (bas du p).
+  double get wordBottom => origin.dy + _descent * scale;
 
   /// Même logo, de l'autre côté d'un écran de largeur [width] (gauchers).
   SpotLayout mirrored(double width) => SpotLayout(
