@@ -5,7 +5,7 @@ typedef InfoSections = List<(String, String)>;
 
 const freshSnowInfo = <(String, String)>[
   (
-    'Neige fraîche',
+    'Ce que montre la carte',
     'Neige prévue sur la journée affichée, en cm. Faites glisser la barre pour '
         'changer de jour. Touchez la carte pour lire la valeur.',
   ),
@@ -30,7 +30,7 @@ const freshSnowInfo = <(String, String)>[
 InfoSections snowInfo(SnowView view) => switch (view) {
   SnowView.depth => const [
     (
-      'Hauteur de neige',
+      'Ce que montre la carte',
       'Épaisseur de neige au sol aujourd\'hui, en cm. Touchez la carte pour '
           'lire la valeur.',
     ),
@@ -55,7 +55,7 @@ InfoSections snowInfo(SnowView view) => switch (view) {
   ],
   SnowView.zones => const [
     (
-      'Neige par zone',
+      'Ce que montre la carte',
       'Le chiffre est la hauteur moyenne de neige, en cm, de chaque zone de '
           'bulletin d\'avalanche, dans la tranche d\'altitude choisie. Touchez '
           'une zone pour lire toutes ses valeurs.',
@@ -82,7 +82,7 @@ InfoSections snowInfo(SnowView view) => switch (view) {
   ],
   SnowView.satellite => const [
     (
-      'Vue satellite Copernicus',
+      'Ce que montre la carte',
       'Montre où le sol est enneigé ou nu, pas l\'épaisseur. Zoomez pour '
           'afficher la vue, puis encore pour le détail.',
     ),
@@ -105,7 +105,7 @@ InfoSections snowInfo(SnowView view) => switch (view) {
   ],
   SnowView.relative => const [
     (
-      'Hauteur relative',
+      'Ce que montre la carte',
       'Neige au sol comparée à la moyenne 1991-2020 du même jour. '
           '100 % = dans la moyenne.',
     ),

@@ -2164,7 +2164,8 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
           ),
           // Météo du jour : pictogramme, températures, vent, neige, seulement
           // si Spot avait raison (sinon, le commentaire décrit la météo).
-          if (s.s('meteo_prevue') case final m? when s.data['meteo_juste'] == true)
+          if (s.s('meteo_prevue') case final m?
+              when s.data['meteo_juste'] == true)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: MeteoDuJour(m, juste: s.data['meteo_juste'] == true),

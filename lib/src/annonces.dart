@@ -52,8 +52,7 @@ typedef Ouverture = ({
 final _safeFile = RegExp(r'^[a-z0-9][a-z0-9-]*\.(mp4|jpg|png|webp)$');
 final _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
-String? _dateOrNull(Object? v) =>
-    v is String && _date.hasMatch(v) ? v : null;
+String? _dateOrNull(Object? v) => v is String && _date.hasMatch(v) ? v : null;
 
 /// « 2026-12-25 » pour [now], heure du téléphone.
 String isoDay(DateTime now) =>
@@ -73,11 +72,13 @@ bool _inPeriod(String day, String? start, String? end) =>
   if (json is! Map) throw const FormatException('annonces');
   final messages = <AnnonceMessage>[
     for (final m in (json['messages'] as List?) ?? const [])
-      if (m case {
-        'id': final int id,
-        'titre': final String title,
-        'texte': final String text,
-      } when title.trim().isNotEmpty || text.trim().isNotEmpty)
+      if (m
+          case {
+            'id': final int id,
+            'titre': final String title,
+            'texte': final String text,
+          }
+          when title.trim().isNotEmpty || text.trim().isNotEmpty)
         (
           id: id,
           title: title.trim(),
@@ -92,21 +93,23 @@ bool _inPeriod(String day, String? start, String? end) =>
   ];
   final ouvertures = <Ouverture>[
     for (final o in (json['ouvertures'] as List?) ?? const [])
-      if (o case {
-        'id': final int id,
-        'type': final String type,
-        'fichier': final String file,
-        'url': final String url,
-        'octets': final int bytes,
-        'debut': final String start,
-        'fin': final String end,
-      } when (type == 'image' || type == 'video') &&
-          _safeFile.hasMatch(file) &&
-          url.startsWith('https://') &&
-          bytes > 0 &&
-          bytes <= maxOuvertureBytes &&
-          _date.hasMatch(start) &&
-          _date.hasMatch(end))
+      if (o
+          case {
+            'id': final int id,
+            'type': final String type,
+            'fichier': final String file,
+            'url': final String url,
+            'octets': final int bytes,
+            'debut': final String start,
+            'fin': final String end,
+          }
+          when (type == 'image' || type == 'video') &&
+              _safeFile.hasMatch(file) &&
+              url.startsWith('https://') &&
+              bytes > 0 &&
+              bytes <= maxOuvertureBytes &&
+              _date.hasMatch(start) &&
+              _date.hasMatch(end))
         (
           id: id,
           video: type == 'video',
@@ -182,9 +185,7 @@ Future<void> syncAnnonces({Directory? dir, http.Client? client}) {
 }
 
 /// Attend que la liste du site soit lue (sans les téléchargements), au plus [max].
-Future<void> annoncesListed({
-  Duration max = const Duration(seconds: 8),
-}) async {
+Future<void> annoncesListed({Duration max = const Duration(seconds: 8)}) async {
   try {
     await (_listing ?? Future<void>.value()).timeout(max);
   } catch (_) {}
@@ -194,7 +195,9 @@ Future<({List<AnnonceMessage> messages, List<Ouverture> ouvertures})?>
 _fetchList(http.Client c) async {
   try {
     final r = await c
-        .get(Uri.parse(_annoncesApi).replace(queryParameters: {'r': 'annonces'}))
+        .get(
+          Uri.parse(_annoncesApi).replace(queryParameters: {'r': 'annonces'}),
+        )
         .timeout(const Duration(seconds: 8));
     if (r.statusCode != 200) return null;
     final body = utf8.decode(r.bodyBytes);

@@ -3546,7 +3546,7 @@ class _MapScreenState extends State<MapScreen> {
     bool busy = false,
     Widget? extra,
     String? opacityId,
-    InfoSections? info,
+    (String, InfoSections)? info,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -3605,7 +3605,7 @@ class _MapScreenState extends State<MapScreen> {
               _bandIcon(
                 Icons.info_outline,
                 'Fonctionnement et sources',
-                () => showInfo(context, title: title, sections: info),
+                () => showInfo(context, title: info.$1, sections: info.$2),
               ),
             if (onClose != null) _bandIcon(Icons.close, 'Masquer', onClose),
           ],
@@ -3907,7 +3907,7 @@ class _MapScreenState extends State<MapScreen> {
       busy: _snowMaps.loading,
       onRefresh: () => _loadSnowMap(force: true),
       opacityId: WeatherField.freshSnow.name,
-      info: freshSnowInfo,
+      info: ('Neige fraîche', freshSnowInfo),
       onClose: () => _setField(null),
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3971,7 +3971,7 @@ class _MapScreenState extends State<MapScreen> {
             )
           : () => _loadSnowMap(force: true),
       opacityId: WeatherField.snowDepth.name,
-      info: snowInfo(_snowView),
+      info: (_snowView.label, snowInfo(_snowView)),
       onClose: () => _setField(null),
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4092,11 +4092,8 @@ class _MapScreenState extends State<MapScreen> {
       return (
         r.bands.isEmpty
             ? 'Pas de moyenne par zone pour l\'instant.'
-            : 'Chiffre : hauteur moyenne de neige (cm) de la zone, de '
-                  '${_shownBand(r)!.label} d\'altitude. $at, estimation du modèle'
-                  '${r.stations > 0 ? ', corrigée en Suisse par les stations' : ''}'
-                  '${r.bulletins.isEmpty ? '' : ', en France par les bulletins'}'
-                  '. Zone vide : pas assez de terrain à cette altitude.',
+            : 'Hauteur moyenne de neige (cm) de chaque zone. $at, estimation '
+                  'du modèle corrigée en partie.',
         false,
         _snowMaps.failed,
       );
