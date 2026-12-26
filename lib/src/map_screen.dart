@@ -667,6 +667,10 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
+  /// La skiabilité se choisit après les tranches d'altitude.
+  bool _showsSki(SnowRaster? map) =>
+      map != null && map.ski.isNotEmpty && _zoneBand >= map.bands.length;
+
   ZoneBand? _shownBand(SnowRaster map) => map.bands.isEmpty
       ? null
       : map.bands[_zoneBand.clamp(0, map.bands.length - 1)];
@@ -677,8 +681,11 @@ class _MapScreenState extends State<MapScreen> {
       return null;
     }
     final bands = _snowMaps.alps?.bands ?? const <ZoneBand>[];
+    final ski = _snowMaps.alps?.ski ?? const <String, SkiZone>{};
     for (final z in _snowMaps.zones ?? const <SnowZone>[]) {
-      if (bands.any((b) => b.values.containsKey(z.id)) && z.contains(p)) {
+      if ((ski.containsKey(z.id) ||
+              bands.any((b) => b.values.containsKey(z.id))) &&
+          z.contains(p)) {
         return z;
       }
     }
@@ -687,6 +694,7 @@ class _MapScreenState extends State<MapScreen> {
 
   void _showSnowZone(SnowZone zone, LatLng p) {
     final map = _snowMaps.alps!;
+    final ski = map.ski[zone.id];
     final at = DateFormat('EEE d MMM à HH:mm', 'fr_FR').format(map.validAt);
     showModalBottomSheet<void>(
       context: context,
@@ -699,24 +707,68 @@ class _MapScreenState extends State<MapScreen> {
             children: [
               Text(zone.name, style: Theme.of(ctx).textTheme.titleMedium),
               const SizedBox(height: 4),
+              if (ski != null) ...[
+                Row(
+                  children: [
+                    if (ski.index != null) ...[
+                      Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: skiColors[ski.index!],
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        ski.index == null
+                            ? 'Skiabilité : pas de neige'
+                            : 'Skiabilité : ${ski.index} sur 5'
+                                  '${ski.origin == 'modele' ? ' (sans mesure)' : ''}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
               const Text('Hauteur moyenne de neige, selon l\'altitude :'),
               const SizedBox(height: 4),
-              for (final b in map.bands.reversed)
-                Text(
-                  'De ${b.label} : '
-                  '${b.values[zone.id] == null ? 'pas assez de terrain' : '${b.values[zone.id]} cm'}',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
+              if (ski != null)
+                for (var i = map.skiBands.length - 1; i >= 0; i--)
+                  Text(
+                    'De ${map.skiBands[i].low} à ${map.skiBands[i].high} m : '
+                    '${ski.depths[i] == null ? 'pas assez de terrain' : '${ski.depths[i]} cm, indice ${ski.indices[i]}'}',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  )
+              else
+                for (final b in map.bands.reversed)
+                  Text(
+                    'De ${b.label} : '
+                    '${b.values[zone.id] == null ? 'pas assez de terrain' : '${b.values[zone.id]} cm'}',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
               const SizedBox(height: 4),
               Text(
                 map.bulletins.contains(zone.id)
                     ? 'D\'après les épaisseurs du dernier bulletin de '
                           'Météo-France (moyenne des versants nord et sud).'
-                    : 'Estimation du modèle MétéoSuisse, $at. Souvent trop '
-                          'haute sous 2000 m.',
+                    : ski?.origin == 'stations'
+                    ? 'Modèle MétéoSuisse, $at, corrigé par les stations du '
+                          'SLF proches.'
+                    : 'Estimation du modèle MétéoSuisse, $at, sans mesure '
+                          'proche.',
                 style: const TextStyle(fontSize: 12),
               ),
               TextButton.icon(
@@ -4004,8 +4056,18 @@ class _MapScreenState extends State<MapScreen> {
                 children: [
                   for (final (i, b)
                       in (_snowMaps.alps?.bands ?? const <ZoneBand>[]).indexed)
-                    _snowChip(b.label, b == _shownBand(_snowMaps.alps!), (_) {
-                      setState(() => _zoneBand = i);
+                    _snowChip(
+                      b.label,
+                      !_showsSki(_snowMaps.alps) &&
+                          b == _shownBand(_snowMaps.alps!),
+                      (_) {
+                        setState(() => _zoneBand = i);
+                        _savePrefs();
+                      },
+                    ),
+                  if (_snowMaps.alps case final a? when a.ski.isNotEmpty)
+                    _snowChip('Skiabilité', _showsSki(a), (_) {
+                      setState(() => _zoneBand = a.bands.length);
                       _savePrefs();
                     }),
                 ],
@@ -4047,7 +4109,10 @@ class _MapScreenState extends State<MapScreen> {
       child: switch (_snowView) {
         SnowView.satellite => const SatelliteSnowLegend(),
         SnowView.relative => const RelativeSnowLegend(),
-        SnowView.zones => const SnowZonesLegend(),
+        SnowView.zones =>
+          _showsSki(_snowMaps.alps)
+              ? const SkiLegend()
+              : const SnowZonesLegend(),
         SnowView.depth => const WeatherLegend(field: WeatherField.snowDepth),
       },
     );
@@ -4092,6 +4157,9 @@ class _MapScreenState extends State<MapScreen> {
       return (
         r.bands.isEmpty
             ? 'Pas de moyenne par zone pour l\'instant.'
+            : _showsSki(r)
+            ? 'Indice de 0 à 5 selon l\'épaisseur de neige. $at. Touchez une '
+                  'zone pour le détail.'
             : 'Hauteur moyenne de neige (cm) de chaque zone. $at, estimation '
                   'du modèle corrigée en partie.',
         false,
@@ -4316,7 +4384,13 @@ class _MapScreenState extends State<MapScreen> {
                               ? const SizedBox.shrink()
                               : SnowZonesLayer(
                                   zones: zones,
-                                  values: _shownBand(a)?.values ?? const {},
+                                  ski: _showsSki(a),
+                                  values: _showsSki(a)
+                                      ? {
+                                          for (final e in a.ski.entries)
+                                            e.key: ?e.value.index,
+                                        }
+                                      : _shownBand(a)?.values ?? const {},
                                   opacity: _op(WeatherField.snowDepth.name),
                                 );
                         }

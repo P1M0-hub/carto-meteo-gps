@@ -78,6 +78,42 @@ class ZoneBand {
   String get label => '$low à $high m';
 }
 
+/// Tranche d'altitude de la skiabilité.
+class SkiBand {
+  const SkiBand(this.low, this.high, this.steps);
+
+  /// Altitudes (m).
+  final int low, high;
+
+  /// Hauteurs (cm) à partir desquelles l'indice vaut 1, 2, 3, 4 et 5.
+  final List<int> steps;
+}
+
+/// Skiabilité d'une zone (voir `skiabilite` dans neige/preparer.py de
+/// spot-versions).
+class SkiZone {
+  const SkiZone(this.index, this.origin, this.depths, this.indices);
+
+  /// De 0 à 5 ; nul si la zone n'a pas de neige.
+  final int? index;
+
+  /// `bulletin`, `stations`, ou `modele` sans mesure proche.
+  final String origin;
+
+  /// Hauteur (cm) et indice de chaque [SkiBand] ; nuls sans assez de terrain.
+  final List<int?> depths, indices;
+}
+
+/// Couleurs de la skiabilité, de l'indice 0 à l'indice 5.
+const skiColors = [
+  Color(0xFFC62828),
+  Color(0xFFF57C00),
+  Color(0xFFFFD93B),
+  Color(0xFFCDE7EC),
+  Color(0xFF4393D6),
+  Color(0xFF123F7C),
+];
+
 /// Une carte en Web Mercator, ligne par ligne du nord au sud.
 class SnowRaster {
   SnowRaster({
@@ -90,6 +126,8 @@ class SnowRaster {
     this.coverage,
     this.slfAllowed = false,
     this.bands = const [],
+    this.skiBands = const [],
+    this.ski = const {},
     this.stations = 0,
     this.bulletins = const {},
   });
@@ -117,6 +155,11 @@ class SnowRaster {
   /// Moyennes par zone de bulletin d'avalanche, de la tranche basse à la
   /// haute (fichier des Alpes seulement).
   final List<ZoneBand> bands;
+
+  /// Skiabilité par zone et ses tranches d'altitude, de bas en haut ; vides
+  /// avec un ancien fichier.
+  final List<SkiBand> skiBands;
+  final Map<String, SkiZone> ski;
 
   /// Nombre de stations du SLF qui ont servi à corriger [bands].
   final int stations;
@@ -148,6 +191,7 @@ SnowRaster parseAlpsSnow(Uint8List data) {
     values[k] = (raw[at + k] << 8 | raw[at + n + k]).toDouble();
     mask[k] = raw[at + 2 * n + k] == 0 ? 0 : 255;
   }
+  final ski = (head['skiabilite'] as Map?) ?? const {};
   return SnowRaster(
     width: w,
     height: h,
@@ -163,6 +207,23 @@ SnowRaster parseAlpsSnow(Uint8List data) {
             e.key as String: (e.value as num).round(),
         }),
     ],
+    skiBands: [
+      for (final t in ((ski['tranches'] as List?) ?? const []).cast<Map>())
+        SkiBand(
+          t['bas'] as int,
+          t['haut'] as int,
+          (t['paliers'] as List).cast<int>(),
+        ),
+    ],
+    ski: {
+      for (final e in ((ski['zones'] as Map?) ?? const {}).entries)
+        e.key as String: SkiZone(
+          (e.value as Map)['indice'] as int?,
+          (e.value as Map)['origine'] as String,
+          ((e.value as Map)['cm'] as List).cast<int?>(),
+          ((e.value as Map)['indices'] as List).cast<int?>(),
+        ),
+    },
     stations: (head['stations'] as int?) ?? 0,
     bulletins: {
       for (final m in (head['bulletins'] as List?) ?? const []) m as String,
@@ -444,22 +505,29 @@ List<SnowZone> parseSnowZones(Uint8List data) {
   ];
 }
 
-/// Zones colorées selon leur hauteur moyenne ; contour seul sans valeur.
+/// Zones colorées selon leur hauteur moyenne, ou leur skiabilité ; contour seul
+/// sans valeur.
 class SnowZonesLayer extends StatelessWidget {
   const SnowZonesLayer({
     super.key,
     required this.zones,
     required this.values,
     required this.opacity,
+    this.ski = false,
   });
 
   final List<SnowZone> zones;
   final Map<String, int> values;
+
+  /// [values] : indices de skiabilité au lieu de centimètres.
+  final bool ski;
   final double opacity;
 
   @override
   Widget build(BuildContext context) {
-    final scale = scaleFor(WeatherField.snowDepth);
+    final scale = ski
+        ? [for (final (i, c) in skiColors.indexed) (i.toDouble(), c)]
+        : scaleFor(WeatherField.snowDepth);
     return PolygonLayer(
       polygons: [
         for (final z in zones)
@@ -1053,6 +1121,18 @@ class SnowZonesLegend extends StatelessWidget {
       unit: 'cm en moyenne',
     );
   }
+}
+
+/// Légende de la skiabilité.
+class SkiLegend extends StatelessWidget {
+  const SkiLegend({super.key});
+
+  @override
+  Widget build(BuildContext context) => LegendBar(
+    colors: skiColors,
+    labels: [for (var i = 0; i < skiColors.length; i++) '$i'],
+    unit: 'indice',
+  );
 }
 
 /// Légende de la hauteur relative.

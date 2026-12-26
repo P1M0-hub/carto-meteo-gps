@@ -89,10 +89,10 @@ class SourcesPage extends StatelessWidget {
     ],
     [
       'Neige par zone',
-      'Hauteur moyenne dans chaque zone de bulletin d\'avalanche, de 1000 '
-          'à 2000 m et de 2000 à 3000 m, d\'après ICON-CH1, corrigée près '
-          'des stations du SLF, et d\'après les bulletins en France. Hors de '
-          'France, souvent trop haute sous 2000 m. Zone vide : pas assez de terrain à cette altitude',
+      'Hauteur moyenne dans chaque zone de bulletin d\'avalanche et indice de '
+          'skiabilité de 0 à 5, d\'après ICON-CH1, corrigé près des stations et '
+          'des relevés du SLF, et d\'après les bulletins en France. Ailleurs, '
+          'sans mesure. Zone vide : pas assez de terrain à cette altitude',
       'MétéoSuisse ; SLF ; Météo-France ; contours EAWS',
       'par zone',
     ],

@@ -67,10 +67,21 @@ InfoSections snowInfo(SnowView view) => switch (view) {
           'bulletins d\'avalanche, la Suisse sur les stations de mesure.',
     ),
     (
+      'Skiabilité',
+      'Indice de 0 (rouge) à 5 (bleu foncé), selon l\'épaisseur totale de neige. '
+          'Il monte d\'un point à chaque palier atteint :\n'
+          '• de 500 à 1000 m : 5, 10, 20, 30 et 40 cm ;\n'
+          '• de 1000 à 2000 m : 10, 20, 40, 60 et 80 cm ;\n'
+          '• de 2000 à 3000 m : 15, 30, 60, 90 et 120 cm.\n'
+          'La couleur de la zone est la moyenne de ces tranches. Sans neige '
+          'nulle part : pas de couleur. Cet indice ne dit rien de la qualité '
+          'de la neige ni du danger d\'avalanche.',
+    ),
+    (
       'Limites',
-      'Une moyenne cache de forts écarts selon le versant et le vent. Entre '
-          '1000 et 2000 m, la Suisse paraît souvent trop enneigée. L\'Italie, '
-          'l\'Autriche, l\'Allemagne et la Slovénie ne sont pas corrigées. Zone '
+      'Une moyenne cache de forts écarts selon le versant et le vent. '
+          'L\'Italie, l\'Autriche, l\'Allemagne et la Slovénie ne sont presque '
+          'pas corrigées : la fiche de la zone indique « sans mesure ». Zone '
           'vide : pas assez de terrain à cette altitude.',
     ),
     (

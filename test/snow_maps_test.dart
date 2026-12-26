@@ -141,6 +141,34 @@ void main() {
           'zones': {'CH-1111': 85},
         },
       ],
+      'skiabilite': {
+        'tranches': [
+          {
+            'bas': 500,
+            'haut': 1000,
+            'paliers': [5, 10, 20, 30, 40],
+          },
+          {
+            'bas': 1000,
+            'haut': 2000,
+            'paliers': [10, 20, 40, 60, 80],
+          },
+        ],
+        'zones': {
+          'CH-1111': {
+            'indice': 1,
+            'origine': 'stations',
+            'cm': [0, 40],
+            'indices': [0, 3],
+          },
+          'CH-2222': {
+            'indice': null,
+            'origine': 'modele',
+            'cm': [0, null],
+            'indices': [0, null],
+          },
+        },
+      },
       'stations': 3,
       'bulletins': ['FR-03'],
     });
@@ -153,10 +181,16 @@ void main() {
     );
     expect(r.bands.last.values, {'CH-1111': 85});
     expect(r.stations, 3);
+    expect(r.skiBands.first.steps, [5, 10, 20, 30, 40]);
+    expect(r.ski['CH-1111']!.index, 1);
+    expect(r.ski['CH-1111']!.depths, [0, 40]);
+    expect(r.ski['CH-2222']!.index, isNull);
+    expect(r.ski['CH-2222']!.indices, [0, null]);
     expect(r.bulletins, {'FR-03'});
     expect(r.credits, 'MétéoSuisse, SLF, Météo-France');
     // L'ancien fichier, sans zones, reste lisible.
     expect(parseAlpsSnow(alpsFile()).bands, isEmpty);
+    expect(parseAlpsSnow(alpsFile()).ski, isEmpty);
 
     final zones = parseSnowZones(
       File('assets/neige/zones.json.gz').readAsBytesSync(),
