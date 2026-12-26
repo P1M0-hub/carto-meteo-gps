@@ -56,6 +56,14 @@ class SourcesPage extends StatelessWidget {
       '25 km (densité)',
     ],
     [
+      'Type de neige (fiche d\'un point)',
+      'Estimation d\'après 7 jours de météo : dégel et regel de la surface, '
+          'neige, pluie et vent. Sans l\'orientation des pentes ni les '
+          'passages (damé, trafolée). Sans rapport avec le danger d\'avalanche',
+      'Open-Meteo, ECMWF IFS',
+      '9 km',
+    ],
+    [
       'Ensoleillement, neige fraîche',
       'Modèle choisi dans le bandeau (Automatique par défaut)',
       'voir « Modèles météo »',

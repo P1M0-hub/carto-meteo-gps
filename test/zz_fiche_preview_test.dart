@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/snow.dart';
+import 'package:carto_meteo_gps/src/snow_type.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
 import 'package:flutter/rendering.dart';
@@ -106,6 +107,7 @@ void main() {
             avalanche: ava,
             debugWeather: w,
             debugSnowDensity: 280,
+            debugSnowType: SnowType.poudreuse,
           ),
         ),
       ),
@@ -118,6 +120,7 @@ void main() {
     expect(find.text('18 cm'), findsOneWidget);
     expect(find.text('238 mm'), findsOneWidget);
     expect(find.text('modérée'), findsOneWidget);
+    expect(find.text('Poudreuse'), findsOneWidget);
     if (out != null) {
       await tester.runAsync(() async {
         final b =

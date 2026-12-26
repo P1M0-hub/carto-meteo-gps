@@ -14,6 +14,7 @@ import 'meteogram.dart';
 import 'om_cache.dart';
 import 'settings.dart';
 import 'snow.dart';
+import 'snow_type.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
 import 'webcam_view.dart';
@@ -182,6 +183,7 @@ class WeatherPage extends StatefulWidget {
     this.avalanche,
     this.debugWeather,
     this.debugSnowDensity = double.nan,
+    this.debugSnowType,
   });
   final LatLng point;
 
@@ -190,6 +192,9 @@ class WeatherPage extends StatefulWidget {
 
   /// Pour les aperçus : densité de la neige (kg/m³), avec [debugWeather].
   final double debugSnowDensity;
+
+  /// Pour les aperçus : type de neige, avec [debugWeather].
+  final SnowType? debugSnowType;
 
   /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
   final String? title;
@@ -216,6 +221,13 @@ class _WeatherPageState extends State<WeatherPage> {
       ? Future.value(widget.debugSnowDensity)
       : fetchSnowDensity(widget.point).catchError((Object _) => double.nan);
 
+  /// Type de neige probable : null sans signal net, erreur si indisponible.
+  late Future<SnowType?> _snowType = _loadSnowType();
+
+  Future<SnowType?> _loadSnowType() => widget.debugWeather != null
+      ? Future.value(widget.debugSnowType)
+      : fetchSnowType(widget.point);
+
   late final Future<String?> _name = widget.title != null
       ? Future.value(widget.title)
       : reverseGeocode(widget.point);
@@ -236,6 +248,7 @@ class _WeatherPageState extends State<WeatherPage> {
   void _reload() => setState(() {
     _future = fetchWeather(widget.point);
     _density = _loadDensity();
+    _snowType = _loadSnowType();
   });
 
   /// Webcams à moins de 20 km, les plus proches d'abord.
@@ -617,6 +630,41 @@ class _WeatherPageState extends State<WeatherPage> {
                     style: t.bodySmall,
                   ),
               ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _tile(
+            context,
+            'Type de neige',
+            FutureBuilder<SnowType?>(
+              future: _snowType,
+              builder: (_, snap) {
+                if (n.snowDepth < 0.05) {
+                  return Text('peu de neige', style: t.bodyMedium);
+                }
+                if (snap.connectionState != ConnectionState.done) {
+                  return Text('…', style: t.bodyMedium);
+                }
+                if (snap.hasError) {
+                  return Text('indisponible', style: t.bodyMedium);
+                }
+                final type = snap.data;
+                if (type == null) {
+                  return Text('indéterminé', style: t.bodyMedium);
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // « Poudreuse » tient en entier sur un petit écran.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(type.label, style: big),
+                    ),
+                    Text('estimation', style: t.bodySmall),
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(width: 8),
