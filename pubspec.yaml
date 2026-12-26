@@ -83,6 +83,7 @@ flutter:
 
   assets:
     - assets/images/pimo.png
+    - assets/neige/
     - assets/tuto/
     - assets/places/places.tsv.gz
     - assets/places/sommets.tsv.gz

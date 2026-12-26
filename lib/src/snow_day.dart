@@ -87,10 +87,17 @@ class SnowTypeForecast {
   final List<SnowSpan> today;
   final List<SnowSpan> tomorrow;
 
-  /// Texte court de la case : évolution du jour (3 types au plus), sinon type
-  /// actuel.
-  String get summary =>
-      today.length > 1 ? describeSnowDay(today.take(3).toList()) : now.label;
+  /// Périodes montrées dans la case : 3 au plus, aucune si la neige ne change
+  /// pas dans la journée.
+  List<SnowSpan> get changes =>
+      today.length > 1 ? today.take(3).toList() : const [];
+
+  /// Texte court de la case : évolution du jour, sinon type actuel.
+  String get summary => changes.isEmpty ? now.label : describeSnowDay(changes);
+
+  /// Types de [summary], dans l'ordre.
+  List<SnowType> get summaryTypes =>
+      changes.isEmpty ? [now] : [for (final s in changes) s.type];
 }
 
 /// Type de neige d'après une réponse d'Open-Meteo, null s'il manque des

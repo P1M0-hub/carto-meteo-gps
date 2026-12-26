@@ -14,6 +14,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'zz_ma_sortie_preview_test.dart' show loadImages;
+
 Future<void> _font(String family, List<String> files) async {
   final l = FontLoader(family);
   for (final f in files) {
@@ -134,6 +136,7 @@ void main() {
     expect(find.text('modérée'), findsOneWidget);
     expect(find.text('Béton puis moquette puis soupe'), findsOneWidget);
     if (out != null) {
+      await loadImages(tester);
       await tester.runAsync(() async {
         final b =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -144,6 +147,7 @@ void main() {
       await tester.tap(find.text('Béton puis moquette puis soupe'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      await loadImages(tester);
       await tester.runAsync(() async {
         final b =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -157,6 +161,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.info_outline));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      await loadImages(tester);
       await tester.runAsync(() async {
         final b =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
