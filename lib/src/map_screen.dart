@@ -46,6 +46,7 @@ import 'share_spot.dart';
 import 'skitour.dart';
 import 'slf_stations.dart';
 import 'snow.dart';
+import 'snow_maps.dart';
 import 'sources_page.dart';
 import 'spot_brand.dart';
 import 'spot_server.dart';
@@ -89,6 +90,14 @@ class _MapScreenState extends State<MapScreen> {
   final _recorder = TrackRecorder();
   final _italySlopes = ItalySlopeTileProvider();
   final _satelliteSnow = SatelliteSnowTileProvider();
+  final _snowMaps = SnowMaps();
+
+  // Gardés d'une construction à l'autre : sinon la couche repart de zéro et
+  // oublie les tuiles à charger.
+  late final _snowTiles = {
+    for (final k in SnowMapKind.values) k: SnowMapTileProvider(_snowMaps, k),
+  };
+  SnowView _snowView = SnowView.satellite;
   final _afterMove = TileUpdateTransformers.debounce(
     const Duration(milliseconds: 400),
   );
@@ -192,7 +201,6 @@ class _MapScreenState extends State<MapScreen> {
   Timer? _scrubHide;
   bool _gridLoading = false;
   String? _gridError;
-  String? _gridHint;
 
   // Mode Neige.
   bool _webcams = false;
@@ -286,7 +294,10 @@ class _MapScreenState extends State<MapScreen> {
       onHide: _recorder.flush,
       onPause: _recorder.flush,
       onDetach: _recorder.flush,
-      onResume: _reviewSatellite,
+      onResume: () {
+        _reviewSatellite();
+        if (_wField == WeatherField.snowDepth) _loadSnowMap();
+      },
     );
     satelliteStatus.addListener(_reviewSatellite);
     _loadPrefs();
@@ -443,7 +454,7 @@ class _MapScreenState extends State<MapScreen> {
     // Copernicus devient la source par défaut de la hauteur de neige (une
     // fois : le choix fait ensuite dans le bandeau est gardé).
     if (p.getBool('defaultCopernicus') != true) {
-      await p.setString('snowSource', satelliteSnowSource);
+      await p.setString('snowSource', SnowView.satellite.id);
       await p.setBool('defaultCopernicus', true);
     }
     final id = p.getString('layer');
@@ -468,7 +479,7 @@ class _MapScreenState extends State<MapScreen> {
         _shownLayerIds = l.toSet();
       }
       _dailyModel = modelById(p.getString('dailyModel') ?? 'best_match');
-      setSnowSource(p.getString('snowSource') ?? satelliteSnowSource);
+      _snowView = SnowView.of(p.getString('snowSource'));
       _slfOn = slfAvailable && (p.getBool('slfStations') ?? true);
       _slopes =
           _fluxIds.contains('slopes') && (p.getBool('slopes_$_m') ?? false);
@@ -518,7 +529,6 @@ class _MapScreenState extends State<MapScreen> {
       _grid = null;
       _steps = const [];
       _gridError = null;
-      _gridHint = null;
       _webcamList = const [];
       _webcamMsg = null;
       _balises = false;
@@ -544,7 +554,7 @@ class _MapScreenState extends State<MapScreen> {
     await p.setString('layerBase', _layerBaseId);
     await p.setStringList('shownLayers', _shownLayerIds.toList());
     await p.setString('dailyModel', _dailyModel.id);
-    await p.setString('snowSource', snowSource);
+    await p.setString('snowSource', _snowView.id);
     await p.setBool('slfStations', _slfOn);
     await p.setBool('slopes_$_m', _slopes);
     for (final e in _opacity.entries) {
@@ -599,6 +609,7 @@ class _MapScreenState extends State<MapScreen> {
     _placeActionsHide?.cancel();
     _life.dispose();
     satelliteStatus.removeListener(_reviewSatellite);
+    _snowMaps.dispose();
     _recorder.removeListener(_onRecorder);
     mapDownload.removeListener(_onMapDownload);
     leftHanded.removeListener(_onHand);
@@ -621,7 +632,6 @@ class _MapScreenState extends State<MapScreen> {
     _moveDebounce = Timer(const Duration(milliseconds: 800), () {
       if (!mounted) return;
       setState(() {}); // libellés selon le zoom
-      if (_wField == WeatherField.snowDepth) _loadGrid();
       _reviewSatellite();
       if (_webcams) _loadWebcams();
       if (_balises) _loadBalises();
@@ -714,7 +724,7 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Hauteur de neige affichée avec les images satellite Copernicus.
   bool get _satelliteOn =>
-      _wField == WeatherField.snowDepth && snowSource == satelliteSnowSource;
+      _wField == WeatherField.snowDepth && _snowView == SnowView.satellite;
 
   bool _askingSatellite = false;
 
@@ -751,17 +761,48 @@ class _MapScreenState extends State<MapScreen> {
     if (tiles.isNotEmpty) _refreshSatellite(tiles);
   }
 
+  DateTime? _snowMapAsked;
+
+  /// Carte de neige du jour, avec la même règle d'âge que les images
+  /// satellite. Celle des Alpes est lue aussi pour la vue satellite : elle dit
+  /// si la hauteur relative est disponible.
+  Future<void> _loadSnowMap({bool force = false}) async {
+    final kind = _snowView == SnowView.relative
+        ? SnowMapKind.relative
+        : SnowMapKind.depth;
+    if (_satelliteOn && _snowMaps.alps != null && !force) return;
+    final checked = await _snowMaps.load(
+      kind,
+      force: force,
+      alpsOnly: _satelliteOn,
+    );
+    if (checked == null ||
+        !mounted ||
+        _wField != WeatherField.snowDepth ||
+        _satelliteOn ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    // Une seule question toutes les 4 heures.
+    final asked = _snowMapAsked, now = DateTime.now();
+    if (asked != null && now.difference(asked).inHours < 4) return;
+    _snowMapAsked = now;
+    if (await askUpdate(context, 'Hauteur de neige', checked) && mounted) {
+      await _snowMaps.load(kind, force: true);
+    }
+  }
+
   Future<void> _loadGrid() async {
     final f = _wField;
     if (f == null) return;
-    // Images satellite : ce sont des tuiles, sans grille ni heures.
-    if (_satelliteOn) {
+    // Hauteur de neige : des cartes du jour, sans grille ni heures.
+    if (f == WeatherField.snowDepth) {
       setState(() {
         _grid = null;
         _gridImg = null;
         _gridError = null;
-        _gridHint = null;
       });
+      _loadSnowMap();
       return;
     }
     final b = _map.camera.visibleBounds;
@@ -772,14 +813,9 @@ class _MapScreenState extends State<MapScreen> {
     setState(() {
       _gridLoading = true;
       _gridError = null;
-      _gridHint = null;
     });
     try {
       final g = switch (f) {
-        WeatherField.snowDepth => await fetchFineSnowGrid(
-          southWest: b.southWest,
-          northEast: b.northEast,
-        ),
         WeatherField.sunshine || WeatherField.freshSnow => await fetchDailyGrid(
           southWest: b.southWest,
           northEast: b.northEast,
@@ -794,7 +830,7 @@ class _MapScreenState extends State<MapScreen> {
           field: f,
         ),
       };
-      if (!mounted || _wField != f || _satelliteOn) return;
+      if (!mounted || _wField != f) return;
       var idx = keepTime == null ? -1 : g.times.indexOf(keepTime);
       if (idx < 0) {
         // Grille par jour : on part d'aujourd'hui.
@@ -816,14 +852,6 @@ class _MapScreenState extends State<MapScreen> {
       });
       _updateImage();
       if (f == WeatherField.precipitation) _loadRadar(g, keepTime);
-    } on TooManyPoints catch (e) {
-      if (mounted && _wField == f) {
-        setState(() {
-          _grid = null;
-          _steps = const [];
-          _gridHint = '$e';
-        });
-      }
     } catch (e) {
       if (mounted && _wField == f) {
         setState(() => _gridError = '$e');
@@ -946,7 +974,6 @@ class _MapScreenState extends State<MapScreen> {
       _radarLive = true;
       _gridImg = null;
       _gridError = null;
-      _gridHint = null;
     });
     _savePrefs();
     if (f != null) _loadGrid();
@@ -3643,11 +3670,15 @@ class _MapScreenState extends State<MapScreen> {
   Widget _gridRow() {
     final g = _grid;
     final f = _wField!;
+    if (f == WeatherField.snowDepth) {
+      return ListenableBuilder(
+        listenable: Listenable.merge([satelliteStatus, _snowMaps]),
+        builder: (_, _) => _snowRow(),
+      );
+    }
     final daily = f == WeatherField.sunshine || f == WeatherField.freshSnow;
     final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
     final model = switch (f) {
-      WeatherField.snowDepth =>
-        snowSources.firstWhere((s) => s.$1 == snowSource).$2,
       WeatherField.sunshine || WeatherField.freshSnow => _dailyModel.name,
       // Isobares et orages : le modèle automatique a pu prendre le relais.
       _ when _radarShown => _shownStep!.grid.model.name,
@@ -3659,15 +3690,6 @@ class _MapScreenState extends State<MapScreen> {
       String sourceValue,
       ValueChanged<String> onSource,
     ) = switch (f) {
-      WeatherField.snowDepth => (
-        [for (final s in snowSources) (s.$1, s.$2)],
-        snowSource,
-        (String id) {
-          setState(() => setSnowSource(id));
-          _savePrefs();
-          _loadGrid();
-        },
-      ),
       WeatherField.sunshine || WeatherField.freshSnow => (
         modelChoices,
         _dailyModel.id,
@@ -3689,12 +3711,6 @@ class _MapScreenState extends State<MapScreen> {
     };
     final times = _times;
     final when = times.isNotEmpty ? ' · ${fmt.format(times[_gridHour])}' : '';
-    if (_satelliteOn) {
-      return ListenableBuilder(
-        listenable: satelliteStatus,
-        builder: (_, _) => _satelliteRow(model, sources, onSource),
-      );
-    }
     return _bandRow(
       title: '${_fluxInfo(f.name).$1}$when',
       source: model,
@@ -3708,17 +3724,6 @@ class _MapScreenState extends State<MapScreen> {
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (_gridHint != null)
-            Row(
-              children: [
-                const Icon(Icons.zoom_in, size: 16),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(_gridHint!, style: const TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
-          if (f == WeatherField.snowDepth && slfAvailable) _slfChip(),
           if (_gridError != null)
             Text(
               _gridError!,
@@ -3743,42 +3748,125 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _slfChip() => Padding(
-    padding: const EdgeInsets.only(top: 2),
-    child: FilterChip(
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      label: Text(
-        _slfOn && _slf.isNotEmpty
-            ? 'Stations SLF mesurées (${_slf.length})'
-            : 'Stations SLF mesurées',
-        style: const TextStyle(fontSize: 12),
-      ),
-      selected: _slfOn,
-      onSelected: (v) {
-        setState(() => _slfOn = v);
-        _savePrefs();
-        if (v) _loadSlf();
-      },
-    ),
+  Widget _snowChip(
+    String label,
+    bool selected,
+    ValueChanged<bool> onSelected,
+  ) => FilterChip(
+    visualDensity: VisualDensity.compact,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    label: Text(label, style: const TextStyle(fontSize: 12)),
+    selected: selected,
+    onSelected: onSelected,
   );
 
-  /// Bandeau de l'enneigement satellite : dates des images à la place du
-  /// curseur du temps.
-  Widget _satelliteRow(
-    String source,
-    List<(String, String)> sources,
-    ValueChanged<String> onSource,
-  ) {
-    final zoom = _safeZoom();
-    final tooFar = zoom.round() < satelliteMinZoom;
-    final dates = tooFar
-        ? null
-        : satelliteStatus.datesIn(_map.camera.visibleBounds, zoom);
+  void _setSnowView(SnowView v) {
+    if (v == _snowView) return;
+    setState(() => _snowView = v);
+    _savePrefs();
+    _loadSnowMap();
+    _reviewSatellite();
+  }
+
+  /// Bandeau de la hauteur de neige : le choix de la vue, les stations, puis
+  /// la date des données. La hauteur relative dépend des cartes du SLF, qui
+  /// peuvent être coupées à distance.
+  Widget _snowRow() {
+    final satellite = _snowView == SnowView.satellite;
+    final (String text, bool zoomIn, bool failed) = satellite
+        ? _satelliteText()
+        : _snowMapText();
+    final far =
+        satellite && !zoomIn && _safeZoom().round() < satelliteDetailZoom;
+    return _bandRow(
+      title: 'Hauteur de neige',
+      source: switch (_snowView) {
+        SnowView.satellite => 'Neige ou sol nu',
+        SnowView.relative => 'SLF',
+        SnowView.depth =>
+          _snowMaps.slfDepth == null ? 'MétéoSuisse' : 'SLF, MétéoSuisse',
+      },
+      busy: satellite ? satelliteStatus.loading : _snowMaps.loading,
+      onRefresh: satellite
+          ? () => _refreshSatellite(
+              satelliteStatus.tilesIn(_map.camera.visibleBounds, _safeZoom()),
+            )
+          : () => _loadSnowMap(force: true),
+      opacityId: WeatherField.snowDepth.name,
+      onClose: () => _setField(null),
+      extra: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final v in SnowView.values)
+                  if (v != SnowView.relative ||
+                      _snowMaps.slfAllowed ||
+                      v == _snowView)
+                    _snowChip(v.label, v == _snowView, (_) => _setSnowView(v)),
+                if (slfAvailable)
+                  _snowChip('Stations SLF', _slfOn, (v) {
+                    setState(() => _slfOn = v);
+                    _savePrefs();
+                    if (v) _loadSlf();
+                  }),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              if (zoomIn) ...[
+                const Icon(Icons.zoom_in, size: 18, color: Color(0xFFFFD54F)),
+                const SizedBox(width: 4),
+              ],
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: zoomIn ? 13 : 12,
+                    fontWeight: zoomIn ? FontWeight.bold : null,
+                    color: zoomIn ? const Color(0xFFFFD54F) : null,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (far)
+            const Text(
+              'Carte simplifiée : pentes à l\'ombre estimées. Zoomez pour le '
+              'détail.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+          if (failed)
+            Text(
+              satellite
+                  ? 'Images satellite injoignables, réessayez plus tard.'
+                  : 'Carte de neige injoignable, réessayez plus tard.',
+              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
+            ),
+        ],
+      ),
+      child: switch (_snowView) {
+        SnowView.satellite => const SatelliteSnowLegend(),
+        SnowView.relative => const RelativeSnowLegend(),
+        SnowView.depth => const WeatherLegend(field: WeatherField.snowDepth),
+      },
+    );
+  }
+
+  /// Dates des images satellite : texte, faut-il zoomer, échec.
+  (String, bool, bool) _satelliteText() {
+    final zoom = _safeZoom(), failed = satelliteStatus.failed;
+    if (zoom.round() < satelliteMinZoom) {
+      return ('Zoomez pour afficher la vue satellite.', true, failed);
+    }
+    final dates = satelliteStatus.datesIn(_map.camera.visibleBounds, zoom);
     final fmt = DateFormat('d MMM', 'fr_FR');
-    final text = tooFar
-        ? 'Zoomez pour afficher l\'enneigement.'
-        : dates == null
+    final text = dates == null
         ? (satelliteStatus.loading
               ? 'Lecture des images satellite…'
               : 'Pas d\'image sans nuage ces 30 derniers jours.')
@@ -3786,37 +3874,31 @@ class _MapScreenState extends State<MapScreen> {
         ? 'Image du ${fmt.format(dates.$2)}'
         : 'Images du ${fmt.format(dates.$1)} au ${fmt.format(dates.$2)}, '
               'selon les nuages';
-    return _bandRow(
-      title: 'Enneigement',
-      source: source,
-      sources: sources,
-      sourceValue: snowSource,
-      onSource: onSource,
-      busy: satelliteStatus.loading,
-      onRefresh: () => _refreshSatellite(
-        satelliteStatus.tilesIn(_map.camera.visibleBounds, _safeZoom()),
-      ),
-      opacityId: WeatherField.snowDepth.name,
-      onClose: () => _setField(null),
-      extra: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(text, style: const TextStyle(fontSize: 12)),
-          if (!tooFar && zoom.round() < satelliteDetailZoom)
-            const Text(
-              'Carte simplifiée : pentes à l\'ombre estimées. Zoomez pour le '
-              'détail.',
-              style: TextStyle(fontSize: 12, color: Colors.white60),
-            ),
-          if (satelliteStatus.failed)
-            Text(
-              'Images satellite injoignables, réessayez plus tard.',
-              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
-            ),
-          if (slfAvailable) _slfChip(),
-        ],
-      ),
-      child: const SatelliteSnowLegend(),
+    return (text, false, failed);
+  }
+
+  (String, bool, bool) _snowMapText() {
+    final relative = _snowView == SnowView.relative;
+    final r = relative
+        ? _snowMaps.slfRelative
+        : _snowMaps.slfDepth ?? _snowMaps.alps;
+    if (r == null) {
+      final text = _snowMaps.loading
+          ? 'Lecture de la carte…'
+          : relative
+          ? 'Pas de carte de hauteur relative pour l\'instant.'
+          : 'Pas de carte pour l\'instant.';
+      return (text, false, _snowMaps.failed);
+    }
+    final at = DateFormat('EEE d MMM à HH:mm', 'fr_FR').format(r.validAt);
+    return (
+      relative
+          ? 'Suisse, $at. 100 % = moyenne 1991-2020 du même jour.'
+          : _snowMaps.slfDepth == null
+          ? 'Alpes, $at : estimation du modèle.'
+          : 'Suisse, $at. Ailleurs, estimation du modèle.',
+      false,
+      _snowMaps.failed,
     );
   }
 
@@ -3887,6 +3969,12 @@ class _MapScreenState extends State<MapScreen> {
     if (_wField == WeatherField.snowDepth && _slfOn) parts.add(slfAttribution);
     if (_satelliteOn) {
       parts.add(satelliteSnowAttribution);
+    } else if (_wField == WeatherField.snowDepth) {
+      parts.add(
+        _snowMaps.slfAllowed
+            ? '$snowMapsAttribution, SLF'
+            : snowMapsAttribution,
+      );
     } else if (_wField != null) {
       parts.add('Météo : Open-Meteo.com');
     }
@@ -4003,18 +4091,38 @@ class _MapScreenState extends State<MapScreen> {
                         userAgentPackageName: _ua,
                       ),
                     ),
+                  if (_wField == WeatherField.snowDepth && !_satelliteOn)
+                    ListenableBuilder(
+                      listenable: _snowMaps,
+                      builder: (_, _) {
+                        final kind = _snowView == SnowView.relative
+                            ? SnowMapKind.relative
+                            : SnowMapKind.depth;
+                        if (!_snowMaps.ready(kind)) {
+                          return const SizedBox.shrink();
+                        }
+                        return Opacity(
+                          opacity: _op(WeatherField.snowDepth.name),
+                          child: TileLayer(
+                            key: ValueKey(
+                              'neige_${kind.name}_${_snowMaps.generation}',
+                            ),
+                            tileProvider: _snowTiles[kind],
+                            urlTemplate: 'neige://{z}/{x}/{y}',
+                            maxNativeZoom: 13,
+                            userAgentPackageName: _ua,
+                          ),
+                        );
+                      },
+                    ),
                   if (_shownGrid case final shown?)
                     ...weatherMapLayers(
                       shown.$1,
                       shown.$2,
-                      // En maille fine, les valeurs ne s'écrivent qu'en zoomant.
                       image: _gridImg,
                       // Couches lissées : valeurs écrites seulement pour la
-                      // température, et la neige en zoomant beaucoup.
-                      labels:
-                          _grid!.field == WeatherField.temperature ||
-                          (_grid!.field == WeatherField.snowDepth &&
-                              zoom >= 14),
+                      // température.
+                      labels: _grid!.field == WeatherField.temperature,
                       opacity: _op(_grid!.field.name),
                     ),
                   // Pentes au-dessus des couleurs, en transparence réglable.

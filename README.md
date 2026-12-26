@@ -15,8 +15,8 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif affiche le bulletin complet (danger par altitude, stabilité, qualité de la neige, météo, tendance) et un lien direct vers le BRA officiel en PDF (France) ou la page du massif (Suisse, Euregio). Bulletin du lendemain dès sa publication.
 - **Webcams France et Suisse** (Windy) : toucher une webcam affiche son image ; toucher l'image l'ouvre en plein écran, avec un lien vers son site et sa page Windy. Nécessite une clé gratuite Windy, à saisir dans Options.
 - **Refuges et cabanes** : refuges gardés ou non, abris, bivouacs, gîtes et points d'eau de refuges.info et camptocamp.org, réunis sans doublon. Toucher un refuge affiche les places, l'eau, l'équipement, l'accès hors gardiennage, le téléphone et la météo. Fermé ou détruit : pastille grise.
-- **Hauteur de neige** : ICON-CH1 (MétéoSuisse, 1 km) ou ICON-D2 (2 km) selon la zone. Maille la plus fine quand on zoome ; sur une grande zone les points s'espacent (2, 4… 32 fois), au-delà l'app demande de zoomer.
-- **Enneigement satellite** : dans le bandeau de la hauteur de neige, source « Copernicus » : neige ou sol nu, vus par Sentinel-2 à 20 m. Sous les nuages, image précédente (30 jours au plus). De loin (zooms 7 à 9), carte simplifiée : images réduites (160 à 320 m), pentes à l'ombre estimées d'après leurs voisines. Images publiques lues directement (dépôt `sentinel-cogs` sur AWS), sans clé. La carte calculée est gardée sur l'appareil (quelques Ko par tuile, 30 jours) : une zone déjà vue s'affiche même sans réseau, et seuls les nouveaux passages du satellite sont téléchargés. Moins de 24 h après la dernière vérification, rien n'est demandé au réseau ; de 24 h à 4 jours, Spot donne l'heure des données et demande s'il faut les actualiser ; au-delà, il les actualise de lui-même. Même règle dans la vue 3D. Code : `lib/src/satellite_snow.dart`.
+- **Hauteur de neige** : carte du jour, sans barre de temps ; la vue se choisit par boutons. « Hauteur de neige » : ICON-CH1 (MétéoSuisse, 1 km) sur toutes les Alpes, dans un seul fichier d'environ 100 Ko préparé chaque matin par la tâche « Carte de hauteur de neige » du dépôt spot-versions (branche `neige`). En Suisse, les cartes du SLF (hauteur, et « Hauteur relative » à la moyenne 1991-2020) la remplacent si `cartes_slf` vaut `true` dans `neige/reglages.json` de spot-versions ; pas dans la version web. Les cartes sont gardées sur l'appareil, avec la règle d'âge de Copernicus ci-dessous. Code : `lib/src/snow_maps.dart`.
+- **Enneigement satellite** : dans le bandeau de la hauteur de neige, bouton « Vue satellite Copernicus » : neige ou sol nu, vus par Sentinel-2 à 20 m. Sous les nuages, image précédente (30 jours au plus). De loin (zooms 7 à 9), carte simplifiée : images réduites (160 à 320 m), pentes à l'ombre estimées d'après leurs voisines. Images publiques lues directement (dépôt `sentinel-cogs` sur AWS), sans clé. La carte calculée est gardée sur l'appareil (quelques Ko par tuile, 30 jours) : une zone déjà vue s'affiche même sans réseau, et seuls les nouveaux passages du satellite sont téléchargés. Moins de 24 h après la dernière vérification, rien n'est demandé au réseau ; de 24 h à 4 jours, Spot donne l'heure des données et demande s'il faut les actualiser ; au-delà, il les actualise de lui-même. Même règle dans la vue 3D. Code : `lib/src/satellite_snow.dart`.
 - **Neige fraîche** : chute de neige par jour (cm), 2 jours passés et 5 à venir.
 - **Ensoleillement journalier** : durée d'ensoleillement / durée du jour, sur 7 jours.
 
@@ -86,7 +86,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 | swisstopo (geo.admin.ch) | Données ouvertes (OGD), gratuites, mention « © swisstopo ». Usage raisonnable : 600 tuiles par minute au plus, les téléchargements restent en dessous. |
 | IGN Géoplateforme (data.geopf.fr) | Licence Ouverte 2.0, sans clé. Le SCAN 25 (carte topo classique IGN) demande une clé payante et n'est pas inclus. |
 | OpenTopoMap | Gratuit pour un usage modéré, CC-BY-SA. Pas de téléchargement massif. |
-| Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. La hauteur de neige fine coûte un appel par point (300 points au plus par affichage, gardés en cache 1 h). |
+| Open-Meteo | Gratuit sans clé pour un usage non commercial (< 10 000 appels/jour), CC BY 4.0. |
 | EAWS (static.avalanche.report, regions.avalanches.org) | Bulletins d'avalanche officiels, libres, sans clé. |
 | Camptocamp (api.camptocamp.org) | BRA de Météo-France par massif, texte et PDF, sans clé. En secours : le texte EAWS. |
 | Camptocamp, sommets | Liste embarquée (`assets/places/sommets.tsv.gz`), CC BY-SA 3.0, mention affichée sous les résultats. Mise à jour : `python3 tool/build_summits.py`. |
@@ -102,7 +102,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 - `lib/src/home_screen.dart` : accueil
 - `lib/src/spot_brand.dart` : logo « Spot. » et position du point jaune
 - `lib/src/offline.dart` : cartes hors ligne
-- `lib/src/snow.dart` : avalanches, webcams, neige fine, ensoleillement
+- `lib/src/snow.dart` : avalanches, webcams, ensoleillement
 - `lib/src/avalanche_bulletin.dart`, `avalanche_sheet.dart` : texte complet des bulletins d'avalanche et fiche du massif
 - `lib/src/map_screen.dart` : écran carte
 
