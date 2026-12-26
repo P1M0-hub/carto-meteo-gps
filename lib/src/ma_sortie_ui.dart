@@ -1376,7 +1376,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
             onChanged: (v) => setState(() => b.type = v ?? b.type),
           ),
         ),
-        if (b.type == 'Poudreuse') ...[
+        if (sortiePoudres.contains(b.type)) ...[
           const SizedBox(width: 8),
           Expanded(
             flex: 2,
@@ -2167,7 +2167,8 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
           ),
           // Météo du jour : pictogramme, températures, vent, neige, seulement
           // si Spot avait raison (sinon, le commentaire décrit la météo).
-          if (s.s('meteo_prevue') case final m? when s.data['meteo_juste'] == true)
+          if (s.s('meteo_prevue') case final m?
+              when s.data['meteo_juste'] == true)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: MeteoDuJour(m, juste: s.data['meteo_juste'] == true),

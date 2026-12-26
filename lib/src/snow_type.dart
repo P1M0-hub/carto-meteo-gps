@@ -5,7 +5,9 @@ import 'dart:math' as math;
 /// « Damé » et « Trafolée » dépendent des dameuses et des skieurs : la météo
 /// ne permet pas de les reconnaître.
 ///
-/// - Poudreuse : neige récente restée froide et peu ventée.
+/// - Poudre : neige des 3 derniers jours restée froide et peu ventée, en
+///   quatre niveaux selon l'épaisseur (voir [powderLevels]). De 5 à 10 cm sur
+///   une couche regelée, celle-ci est nommée (« Petite poudre sur béton »).
 /// - Croûte : fine couche regelée, après un dégel court ou un regel récent.
 /// - Béton : neige transformée, regelée en profondeur.
 /// - Moquette : béton qui commence à dégeler.
@@ -14,7 +16,12 @@ import 'dart:math' as math;
 /// - Tassée : pas de dégel, mais la température a varié.
 /// - Travaillée par le vent : neige froide soufflée.
 enum SnowType {
+  petitePoudre('Petite poudre'),
+  petitePoudreBeton('Petite poudre sur béton'),
+  petitePoudreCroute('Petite poudre sur croûte'),
   poudreuse('Poudreuse'),
+  superPowder('Super powder'),
+  superCanadian('Super canadian powder'),
   soupe('Soupe'),
   croute('Croûte'),
   beton('Béton'),
@@ -63,6 +70,25 @@ const snowTypeDays = 7;
 const snowTransformedHours = 12;
 const snowTransformedRain = 5.0;
 
+/// Niveaux de poudre : fraîche minimale (cm) de chacun.
+const powderLevels = <(double, SnowType)>[
+  (40, SnowType.superCanadian),
+  (20, SnowType.superPowder),
+  (10, SnowType.poudreuse),
+  (5, SnowType.petitePoudre),
+];
+
+/// Rang d'un niveau de poudre (0 pour les autres types).
+int powderRank(SnowType t) => switch (t) {
+  SnowType.superCanadian => 4,
+  SnowType.superPowder => 3,
+  SnowType.poudreuse => 2,
+  SnowType.petitePoudre ||
+  SnowType.petitePoudreBeton ||
+  SnowType.petitePoudreCroute => 1,
+  _ => 0,
+};
+
 /// Rafales (km/h) et nombre d'heures à partir desquels la neige froide est
 /// travaillée par le vent.
 const snowWindGust = 60.0;
@@ -107,12 +133,22 @@ SnowType _coldSnow(List<SnowHour> past) {
   final lastThaw = past.lastIndexWhere((x) => x.thaw);
   // Neige tombée depuis le dernier dégel, sur 3 jours au plus.
   final dry = past.sublist(math.max(lastThaw + 1, past.length - 72));
-  if (dry.fold(0.0, (a, x) => a + x.snowfall) >= 10) {
-    // Seul compte le vent qui a soufflé depuis le début de la chute.
-    final first = dry.indexWhere((x) => x.snowfall >= 0.2);
-    return _windy(dry.skip(math.max(0, first)))
-        ? SnowType.ventee
-        : SnowType.poudreuse;
+  final fresh = dry.fold(0.0, (a, x) => a + x.snowfall);
+  // Seul compte le vent qui a soufflé depuis le début de la chute.
+  final first = dry.indexWhere((x) => x.snowfall >= 0.2);
+  final blown = _windy(dry.skip(math.max(0, first)));
+  if (fresh >= 10 && blown) return SnowType.ventee;
+  if (!blown) {
+    for (final (cm, type) in powderLevels) {
+      if (fresh < cm) continue;
+      if (type != SnowType.petitePoudre || lastThaw < 0) return type;
+      // Peu de fraîche : la couche regelée se sent encore dessous.
+      return switch (_refrozenSnow(past, lastThaw)) {
+        SnowType.beton => SnowType.petitePoudreBeton,
+        SnowType.croute => SnowType.petitePoudreCroute,
+        final t => t,
+      };
+    }
   }
   if (lastThaw < 0) {
     if (_windy(dry)) return SnowType.ventee;
@@ -120,7 +156,11 @@ SnowType _coldSnow(List<SnowHour> past) {
         ? SnowType.tassee
         : SnowType.vieilleFroide;
   }
+  return _refrozenSnow(past, lastThaw);
+}
 
+/// Couche regelée (ou encore molle) après le dégel fini à [lastThaw].
+SnowType _refrozenSnow(List<SnowHour> past, int lastThaw) {
   final frozen = past.length - 1 - lastThaw;
   final thawHours = past.where((x) => x.thaw).length;
   final rain = past.fold(0.0, (a, x) => a + x.rain);

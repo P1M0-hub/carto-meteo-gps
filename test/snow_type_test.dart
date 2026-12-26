@@ -12,7 +12,8 @@ SnowType? _type(SnowHour Function(DateTime t, int ago) f) => snowTypeAt([
 void main() {
   test('mêmes noms que dans la saisie des sorties', () {
     for (final t in SnowType.values) {
-      expect(sortieNeiges, contains(t.label));
+      // La couche sous la petite poudre n'est précisée que dans la fiche.
+      expect(sortieNeiges, contains(t.label.split(' sur ').first));
     }
   });
 
@@ -89,23 +90,49 @@ void main() {
           ),
         );
     expect(at(), SnowType.vieilleFroide);
-    expect(at(cm: 7), SnowType.vieilleFroide);
+    expect(at(cm: 4), SnowType.vieilleFroide);
+    expect(at(cm: 7), SnowType.petitePoudre);
+    expect(at(cm: 7, gust: 65), SnowType.ventee);
     expect(at(warmest: -1), SnowType.tassee);
     expect(at(gust: 65), SnowType.ventee);
     expect(at(cm: 12), SnowType.poudreuse);
   });
 
-  test('moins de 10 cm sur du béton : toujours du béton', () {
-    expect(
-      _type(
-        (t, a) => SnowHour(
-          time: t,
-          surface: a >= 30 && a < 60 ? 0 : -6,
-          snowfall: a < 6 ? 1 : 0,
-        ),
+  test('niveaux de poudre : 5, 10, 20 et 40 cm', () {
+    // Une seule chute, il y a 10 h : pas d'arrondi à la limite.
+    SnowType? at(double cm) => _type(
+      (t, a) => SnowHour(
+        time: t,
+        surface: -8,
+        temperature: -6,
+        snowfall: a == 10 ? cm : 0,
       ),
-      SnowType.beton,
     );
+    expect(at(4.9), SnowType.vieilleFroide);
+    expect(at(5), SnowType.petitePoudre);
+    expect(at(9.9), SnowType.petitePoudre);
+    expect(at(10), SnowType.poudreuse);
+    expect(at(19.9), SnowType.poudreuse);
+    expect(at(20), SnowType.superPowder);
+    expect(at(39.9), SnowType.superPowder);
+    expect(at(40), SnowType.superCanadian);
+  });
+
+  test('petite poudre sur béton ou sur croûte', () {
+    SnowType? at(int thawHours, double cm, {double gust = 20}) => _type(
+      (t, a) => SnowHour(
+        time: t,
+        surface: a >= 30 && a < 30 + thawHours ? 0 : -6,
+        snowfall: a == 5 ? cm : 0,
+        gust: gust,
+      ),
+    );
+    expect(at(30, 3), SnowType.beton);
+    expect(at(30, 6), SnowType.petitePoudreBeton);
+    expect(at(4, 6), SnowType.petitePoudreCroute);
+    expect(at(30, 12), SnowType.poudreuse);
+    // Petite poudre soufflée : la couche dure reste affichée.
+    expect(at(30, 6, gust: 70), SnowType.beton);
   });
 
   test('début et fin de dégel : le type d\'avant est gardé', () {

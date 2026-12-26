@@ -234,8 +234,10 @@ const pointInfo = <(String, String)>[
     'Type de neige',
     'Estimation d\'après 7 jours de météo ECMWF (9 km), et évolution '
         'd\'ici 17 h. Toucher la case donne les heures et le lendemain :\n'
-        '• Poudreuse : au moins 10 cm tombés en 3 jours, sans dégel ni vent '
-        'fort depuis.\n'
+        '• Poudre, selon la neige tombée en 3 jours, sans dégel ni vent fort '
+        'depuis : petite poudre de 5 à 10 cm, poudreuse de 10 à 20 cm, super '
+        'powder de 20 à 40 cm, super canadian powder à partir de 40 cm. Sous '
+        '5 cm, le type de la neige en dessous est affiché.\n'
         '• Travaillée par le vent : neige froide, avec au moins 3 heures de '
         'rafales à 60 km/h ou plus en 3 jours.\n'
         '• Vieille neige froide : aucun dégel en 7 jours, air resté sous '
@@ -248,6 +250,8 @@ const pointInfo = <(String, String)>[
         '• Soupe : dégel depuis 3 h ou plus, ou pluie récente.\n'
         '• Croûte : fine couche regelée après un dégel court, ou regel de '
         'moins de 4 h.\n'
+        'La neige fraîche comptée ici vient d\'ECMWF : elle peut différer '
+        'de la case « Neige fraîche ».\n'
         'Neige damée ou trafolée : la météo ne permet pas de la reconnaître.',
   ),
   (
