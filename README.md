@@ -10,6 +10,8 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 
 **Cartes hors ligne** : l'icône de téléchargement à côté du menu « Fond de carte » télécharge la carte affichée, au niveau de détail choisi (10 000 tuiles au plus). Réglages complets et zones déjà téléchargées : Paramètres > Cartes > Réglages des cartes (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
 
+**Trois modes**, choisis dans le Menu : Spot Neige, Spot Vent et Spotidien. À la première ouverture, Spot Neige du 15 octobre au 31 mars et Spot Vent du 1er avril au 14 octobre ; ensuite, toujours le dernier mode choisi. « Ma sortie » et l'enregistrement de la trace ne sont proposés qu'en Spot Neige ; un enregistrement en cours garde son bouton d'arrêt dans les autres modes. Chaque sortie porte son mode : une partie commune (date, lieu, trace, météo, photos) et des informations propres au mode (`SortieInfos` dans `lib/src/ma_sortie.dart`, où s'ajoutera un autre genre de sortie). Un court tuto (`lib/src/modes_intro.dart`), dessiné par l'appli pour marcher sans réseau, les présente une fois, avant les vidéos.
+
 **Mode Neige** (volet du point jaune) :
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif affiche le bulletin complet (danger par altitude, stabilité, qualité de la neige, météo, tendance) et un lien direct vers le BRA officiel en PDF (France) ou la page du massif (Suisse, Euregio). Bulletin du lendemain dès sa publication.
@@ -24,6 +26,8 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 Les couches colorées sont lissées (fondu entre les cases). Le curseur du temps, dans le bandeau, a une échelle de tirets par heure et par jour. Fond de carte par défaut : OpenTopoMap.
 
 **Mode Vent** : flèches de vent par défaut, plus température, précipitations, nébulosité. **Balises de vent en direct** : mesures des réseaux SLF, OpenWindMap (Pioupiou), FFVL, Holfuy, MétéoSuisse… (flèche, moyenne et rafale), actualisées toutes les 5 minutes. winds.mobi, qui les réunit, interdit toute monétisation de l'appli (vente, publicité).
+
+**Spotidien** (« La météo au quotidien ») : comme le mode Vent, sans les balises. Hors du mode Neige, le météogramme, la fiche d'un point et la 3D ne montrent plus la neige au sol, les cumuls, l'isotherme 0 °C ni les avalanches ; la neige qui tombe reste affichée.
 
 Fonctions communes :
 

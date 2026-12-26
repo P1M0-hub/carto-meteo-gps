@@ -6,6 +6,7 @@ import 'package:carto_meteo_gps/src/ski_areas.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
 import 'package:carto_meteo_gps/src/snow_day.dart';
 import 'package:carto_meteo_gps/src/snow_type.dart';
+import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
 import 'package:flutter/rendering.dart';
@@ -118,6 +119,7 @@ void main() {
           theme: ThemeData(fontFamily: 'Roboto', brightness: Brightness.dark),
           home: WeatherPage(
             point: const LatLng(45.92, 6.87),
+            mode: SpotMode.neige,
             title: 'Les Grands Montets (Argentière)',
             avalanche: ava,
             debugWeather: w,

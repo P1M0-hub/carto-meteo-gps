@@ -159,8 +159,11 @@ const START = window.SPOT_START || (() => {
   const q = new URLSearchParams(location.search), lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon'));
   if (!isFinite(lat) || !isFinite(lon)) return null;
   let sources = null; try { const b = q.get('sources'); if (b) sources = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0)))); } catch {}
-  return {lat, lon, name: q.get('nom') || undefined, models: q.get('modeles')?.split(',').filter(Boolean), source: q.get('source') || undefined, sources};
+  return {lat, lon, name: q.get('nom') || undefined, models: q.get('modeles')?.split(',').filter(Boolean), source: q.get('source') || undefined, sources, snow: q.get('neige') !== '0'};
 })();
+// Neige au sol : proposée seulement en mode Neige de Spot (la neige qui tombe reste).
+const GROUND_SNOW = START?.snow !== false;
+if (!GROUND_SNOW) $('L-snow').closest('label').remove();
 let center = (() => {
   if (START) return {lat:START.lat, lon:START.lon};
   const m = location.hash.slice(1).split(',').map(Number);
@@ -196,7 +199,7 @@ const hhmm = t => new Date(t).toLocaleTimeString('fr-FR', {hour: '2-digit', minu
 const dayMonth = t => new Date(t).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long'});
 function setSitu(k, html) { situ[k] = html; showSitu(); }
 function showSitu() {
-  if ($('situ')) $('situ').innerHTML = [['forecast', 'Prévision'], ['cloud', 'Nuages'], ['radar', 'Radar'], ['snow', 'Neige au sol']]
+  if ($('situ')) $('situ').innerHTML = [['forecast', 'Prévision'], ['cloud', 'Nuages'], ['radar', 'Radar'], ...(GROUND_SNOW ? [['snow', 'Neige au sol']] : [])]
     .filter(([k]) => situ[k]).map(([k, n]) => `<div><b>${n} :</b> ${situ[k]}</div>`).join('');
 }
 function forecastName() {
@@ -1158,11 +1161,11 @@ $('radius').addEventListener('change', e => {
   setRadius(+e.target.value);
   relocate(ZOOM[e.target.value] - (innerWidth > 640 ? 0 : 0.6), placeName);
 });
-for (const k in on) $('L-'+k).addEventListener('change', e => {
+for (const k in on) $('L-'+k)?.addEventListener('change', e => {
   on[k] = e.target.checked;
   // température et neige au sol : une seule échelle de couleur à la fois
   const other = {temp:'snow', snow:'temp'}[k];
-  if (other && on[k]) { on[other] = false; $('L-'+other).checked = false; }
+  if (other && on[k] && $('L-'+other)) { on[other] = false; $('L-'+other).checked = false; }
   if (k === 'snow') { if (on.snow) loadSnow(); else { snowKey = null; status('snow', null); setSitu('snow', 'non affichée (cocher « Neige au sol »)'); } }
   render();
 });

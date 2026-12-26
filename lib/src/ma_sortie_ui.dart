@@ -739,15 +739,15 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     super.initState();
     _participants.text = s.participants;
     _nom.text = s.nom;
-    _altSommet.text = s.altitudeSommet?.toString() ?? '';
+    _altSommet.text = s.neige.altitudeSommet?.toString() ?? '';
     _massif.text = s.massif;
-    _denivele.text = s.denivele?.toString() ?? '';
-    _altDepart.text = s.altitudeDepart?.toString() ?? '';
-    _altChaussage.text = s.altitudeChaussage?.toString() ?? '';
+    _denivele.text = s.neige.denivele?.toString() ?? '';
+    _altDepart.text = s.neige.altitudeDepart?.toString() ?? '';
+    _altChaussage.text = s.neige.altitudeChaussage?.toString() ?? '';
     _hDepart.text = s.heureDepart ?? '';
     _hArrivee.text = s.heureArrivee ?? '';
     _meteoCom.text = s.meteoCommentaire;
-    _avalanches.text = s.avalanches;
+    _avalanches.text = s.neige.avalanches;
     _commentaire.text = s.commentaire;
     if (!s.infoDone && s.hasTrack) {
       _prefill();
@@ -792,7 +792,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
       _setIfEmpty(_altChaussage, f.startElevation?.round());
       if (f.start != null) _setIfEmpty(_hDepart, hhmm(f.start!));
       if (f.end != null) _setIfEmpty(_hArrivee, hhmm(f.end!));
-      s.orientation ??= f.orientation;
+      s.neige.orientation ??= f.orientation;
       _prefillMsg = 'Recherche du sommet…';
     });
     try {
@@ -890,7 +890,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
           final top = _int(_altSommet);
           if (top != null && top > a) _denivele.text = '${top - a}';
         }
-        s.orientation =
+        s.neige.orientation =
             sortieOrientations[((bearing(summit, start) + 22.5) % 360 ~/ 45)];
       }
       _prefillMsg = offline
@@ -918,19 +918,20 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     s
       ..participants = _participants.text
       ..nom = _nom.text
-      ..altitudeSommet = _int(_altSommet)
       ..massif = _massif.text
-      ..denivele = _int(_denivele)
-      ..altitudeDepart = _int(_altDepart)
-      ..altitudeChaussage = _int(_altChaussage)
       ..heureDepart = _hDepart.text.trim().isEmpty ? null : _hDepart.text.trim()
       ..heureArrivee = _hArrivee.text.trim().isEmpty
           ? null
           : _hArrivee.text.trim()
       ..meteoCommentaire = _meteoCom.text
-      ..avalanches = _avalanches.text
       ..commentaire = _commentaire.text
       ..infoDone = true;
+    s.neige
+      ..altitudeSommet = _int(_altSommet)
+      ..denivele = _int(_denivele)
+      ..altitudeDepart = _int(_altDepart)
+      ..altitudeChaussage = _int(_altChaussage)
+      ..avalanches = _avalanches.text;
   }
 
   Future<void> _addPhotos(ImageSource src) async {
@@ -1192,23 +1193,23 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
                 field(_denivele, 'Dénivelé', number: true, suffix: 'm'),
                 dropdown(
                   'Orientation',
-                  s.orientation,
+                  s.neige.orientation,
                   sortieOrientations,
-                  (v) => s.orientation = v,
+                  (v) => s.neige.orientation = v,
                 ),
               ),
               pair(
                 dropdown(
                   'Difficulté montée',
-                  s.diffMontee,
+                  s.neige.diffMontee,
                   sortieDifficultes,
-                  (v) => s.diffMontee = v,
+                  (v) => s.neige.diffMontee = v,
                 ),
                 dropdown(
                   'Difficulté descente',
-                  s.diffDescente,
+                  s.neige.diffDescente,
                   sortieDifficultes,
-                  (v) => s.diffDescente = v,
+                  (v) => s.neige.diffDescente = v,
                 ),
               ),
               pair(
@@ -1255,13 +1256,14 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
                 lines: 2,
               ),
               title('Conditions de neige'),
-              for (final b in s.neige) _snowRow(b),
+              for (final b in s.neige.neige) _snowRow(b),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   icon: const Icon(Icons.add),
                   label: const Text('Ajouter une tranche d\'altitude'),
-                  onPressed: () => setState(() => s.neige.add(SnowBand())),
+                  onPressed: () =>
+                      setState(() => s.neige.neige.add(SnowBand())),
                 ),
               ),
               const SizedBox(height: 8),
@@ -1379,7 +1381,7 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
             IconButton(
               tooltip: 'Retirer',
               icon: const Icon(Icons.close),
-              onPressed: () => setState(() => s.neige.remove(b)),
+              onPressed: () => setState(() => s.neige.neige.remove(b)),
             ),
           ],
         ),
@@ -1637,6 +1639,9 @@ class MesSortiesScreen extends StatefulWidget {
 class _MesSortiesScreenState extends State<MesSortiesScreen> {
   final store = SortieStore.instance;
 
+  /// Le tableau a les colonnes de la neige : seulement ces sorties.
+  List<Sortie> get _sorties => store.of(Sortie.modeNeige);
+
   /// Sorties cochées (actions groupées en haut du tableau).
   final _sel = <String>{};
 
@@ -1686,7 +1691,7 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
   /// Actions sur les sorties cochées.
   Future<void> _bulk(String a) async {
     final list = [
-      for (final s in store.items)
+      for (final s in _sorties)
         if (_sel.contains(s.id)) s,
     ];
     if (list.isEmpty) return;
@@ -1892,7 +1897,7 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
         body: ListenableBuilder(
           listenable: store,
           builder: (_, _) {
-            if (store.items.isEmpty) {
+            if (_sorties.isEmpty) {
               return const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24),
@@ -1920,7 +1925,7 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                     DataColumn(label: Text('Cot.')),
                   ],
                   rows: [
-                    for (final s in store.items)
+                    for (final s in _sorties)
                       DataRow(
                         selected: _sel.contains(s.id),
                         onSelectChanged: (v) => setState(
@@ -1998,14 +2003,16 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                             ),
                             onTap: () => _edit(s),
                           ),
-                          DataCell(Text(s.altitudeSommet?.toString() ?? '')),
-                          DataCell(Text(s.denivele?.toString() ?? '')),
-                          DataCell(Text(s.orientation ?? '')),
+                          DataCell(
+                            Text(s.neige.altitudeSommet?.toString() ?? ''),
+                          ),
+                          DataCell(Text(s.neige.denivele?.toString() ?? '')),
+                          DataCell(Text(s.neige.orientation ?? '')),
                           DataCell(
                             Text(
                               [
-                                s.diffMontee,
-                                s.diffDescente,
+                                s.neige.diffMontee,
+                                s.neige.diffDescente,
                               ].whereType<String>().join(' / '),
                             ),
                           ),

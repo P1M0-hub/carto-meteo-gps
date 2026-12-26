@@ -5,10 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import 'home_animations.dart';
+import 'modes_intro.dart';
 import 'spot_brand.dart';
 
-/// Paramètres > Tuto > Voir le tuto : toutes les vidéos à la suite, ou une
-/// seule. L'ordre et les titres viennent de la liste du site.
+/// Menu > Tuto > Voir le tuto : le tuto des trois modes, dessiné par l'appli,
+/// puis les vidéos. Leur ordre et leurs titres viennent de la liste du site.
 class TutoPage extends StatefulWidget {
   const TutoPage({super.key});
 
@@ -29,6 +30,17 @@ class _TutoPageState extends State<TutoPage> {
     context,
   ).push(MaterialPageRoute<void>(builder: (_) => TutoPlayer(videos: videos)));
 
+  Future<bool> _playModes() async =>
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<bool>(builder: (_) => const ModesIntroPage())) ??
+      false;
+
+  Future<void> _playAll(List<HomeAnimation> videos) async {
+    // Retour pendant le premier tuto : on s'arrête là.
+    if (await _playModes() && mounted) _play(videos);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -46,39 +58,44 @@ class _TutoPageState extends State<TutoPage> {
       builder: (context, snap) {
         final l = snap.data;
         if (l == null) return const Center(child: CircularProgressIndicator());
-        if (l.isEmpty) return _empty();
         return ListView(
           padding: const EdgeInsets.only(bottom: 32),
           children: [
-            ListTile(
-              leading: const Icon(
-                Icons.playlist_play,
-                color: spotYellow,
-                size: 34,
-              ),
-              title: const Text('Tout voir à la suite'),
-              subtitle: Text('${l.length} vidéos, dans cet ordre'),
-              onTap: () => _play(l),
-            ),
-            const Divider(color: Colors.white12, height: 1, indent: 16),
-            for (final (i, a) in l.indexed)
+            if (l.isNotEmpty) ...[
               ListTile(
-                leading: SizedBox(
-                  width: 34,
-                  child: Text(
-                    '${i + 1}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: spotYellow, fontSize: 17),
-                  ),
+                leading: const Icon(
+                  Icons.playlist_play,
+                  color: spotYellow,
+                  size: 34,
                 ),
-                title: Text(a.title),
-                trailing: const Icon(Icons.play_arrow, color: Colors.white54),
-                onTap: () => _play([a]),
+                title: const Text('Tout voir à la suite'),
+                subtitle: Text('${l.length + 1} tutos, dans cet ordre'),
+                onTap: () => _playAll(l),
               ),
+              const Divider(color: Colors.white12, height: 1, indent: 16),
+            ],
+            _entry(1, modesIntroTitle, _playModes),
+            for (final (i, a) in l.indexed)
+              _entry(i + 2, a.title, () => _play([a])),
+            if (l.isEmpty) _empty(),
           ],
         );
       },
     ),
+  );
+
+  Widget _entry(int n, String title, VoidCallback onTap) => ListTile(
+    leading: SizedBox(
+      width: 34,
+      child: Text(
+        '$n',
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: spotYellow, fontSize: 17),
+      ),
+    ),
+    title: Text(title),
+    trailing: const Icon(Icons.play_arrow, color: Colors.white54),
+    onTap: onTap,
   );
 
   Widget _empty() => Center(

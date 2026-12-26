@@ -42,6 +42,15 @@ class SpotLogo extends StatelessWidget {
   );
 }
 
+/// Le soleil du logo dans [rect], pour l'inclure dans un autre dessin.
+void paintSpotSun(Canvas canvas, Rect rect) {
+  canvas
+    ..save()
+    ..translate(rect.left, rect.top);
+  _SpotLogoPainter(spotYellow, false).paint(canvas, rect.size);
+  canvas.restore();
+}
+
 class _SpotLogoPainter extends CustomPainter {
   _SpotLogoPainter(this.tint, this.mono);
   final Color tint;
@@ -161,7 +170,12 @@ const _descent = 408.0; // bas du p
 
 /// Les quatre lettres, avec les creux des ronds (remplissage pair-impair).
 /// La hampe du p recouvre son rond : elle est tracée à part.
-final List<Path> _letters = () {
+final List<Path> _letters = _spotLetters(notch: true);
+
+/// Les mêmes lettres sans le soleil : le pied du t reste entier.
+final List<Path> spotLetters = _spotLetters(notch: false);
+
+List<Path> _spotLetters({required bool notch}) {
   Path oval(double x) => Path()
     ..fillType = PathFillType.evenOdd
     ..addOval(Rect.fromLTRB(x + 45, -20, x + 1139, 1112))
@@ -183,7 +197,7 @@ final List<Path> _letters = () {
     ..arcToPoint(const Offset(486, 1434), radius: outer, clockwise: false)
     ..close();
   // Le pied du t se creuse autour du soleil, à égale distance.
-  const notch = 829.3756;
+  const notchX = 829.3756;
   final t = Path()
     ..moveTo(620, 0)
     ..arcToPoint(
@@ -203,9 +217,13 @@ final List<Path> _letters = () {
     ..lineTo(455, 776)
     ..lineTo(455, 479)
     ..arcToPoint(const Offset(620, 314), radius: const Radius.circular(165))
-    ..lineTo(notch, 314)
-    ..arcToPoint(const Offset(notch, 0), radius: const Radius.circular(357))
-    ..close();
+    ..lineTo(notch ? notchX : 848, 314);
+  if (notch) {
+    t.arcToPoint(const Offset(notchX, 0), radius: const Radius.circular(357));
+  } else {
+    t.lineTo(848, 0);
+  }
+  t.close();
   return [
     s,
     oval(1312),
@@ -213,7 +231,7 @@ final List<Path> _letters = () {
     oval(2498),
     t.shift(const Offset(3684, 0)),
   ];
-}();
+}
 
 /// Trace les lettres : [origin] est le bord gauche du S, sur la ligne de base.
 void _paintLetters(Canvas canvas, Offset origin, double scale) {
@@ -227,6 +245,12 @@ void _paintLetters(Canvas canvas, Offset origin, double scale) {
     canvas.drawPath(p, white);
   }
   canvas.restore();
+}
+
+/// Le logo entier, mot et soleil, dans un autre dessin.
+void paintSpotLogo(Canvas canvas, SpotLayout layout) {
+  _paintLetters(canvas, layout.origin, layout.scale);
+  paintSpotSun(canvas, layout.dot);
 }
 
 /// Place du soleil à côté de lettres tracées par [_paintLetters].
@@ -244,6 +268,25 @@ class SpotLayout {
   /// Pixels par unité du dessin.
   final double scale;
   final Rect dot;
+
+  /// Le logo dans une largeur de [width], son coin haut gauche en [at].
+  factory SpotLayout.at(Offset at, double width) {
+    final scale = width / _markWidth;
+    final origin = at + Offset(0, _top * scale);
+    return SpotLayout(
+      origin: origin,
+      scale: scale,
+      dot: _sunRect(origin, scale),
+    );
+  }
+
+  double get width => _markWidth * scale;
+
+  /// Haut du mot « Spot » (haut du t).
+  double get wordTop => origin.dy - _top * scale;
+
+  /// Bas du mot « Spot » (bas du p).
+  double get wordBottom => origin.dy + _descent * scale;
 
   /// Même logo, de l'autre côté d'un écran de largeur [width] (gauchers).
   SpotLayout mirrored(double width) => SpotLayout(

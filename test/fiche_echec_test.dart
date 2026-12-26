@@ -1,6 +1,7 @@
 import 'package:carto_meteo_gps/src/om_cache.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
 import 'package:carto_meteo_gps/src/snow_day.dart';
+import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,7 @@ void main() {
       MaterialApp(
         home: WeatherPage(
           point: p,
+          mode: SpotMode.neige,
           title: 'Test',
           avalanche: AvalancheData([], {}, []),
           debugWeather: PointWeather(

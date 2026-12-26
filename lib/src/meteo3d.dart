@@ -12,6 +12,7 @@ import 'meteo3d_bridge.dart';
 import 'meteo3d_frame.dart'
     if (dart.library.js_interop) 'meteo3d_frame_web.dart';
 import 'place_actions.dart';
+import 'settings.dart' show SpotMode;
 import 'satellite_snow.dart' show askSatelliteUpdate;
 import 'weather.dart';
 
@@ -80,12 +81,13 @@ List<Map<String, Object>> meteo3dSources() => [
 ];
 
 /// Adresse de la page 3D dans Spot web, relative au site de l'appli.
-String meteo3dWebUrl(LatLng point, String? name) => Uri(
+String meteo3dWebUrl(LatLng point, String? name, SpotMode mode) => Uri(
   path: 'meteo3d/',
   queryParameters: {
     'lat': point.latitude.toStringAsFixed(4),
     'lon': point.longitude.toStringAsFixed(4),
     'nom': ?name,
+    if (!mode.showsSnow) 'neige': '0',
     'modeles': model3dAt(point).requestModels.join(','),
     'source': model3dAt(point).id,
     'sources': base64Url.encode(utf8.encode(jsonEncode(meteo3dSources()))),
@@ -93,8 +95,8 @@ String meteo3dWebUrl(LatLng point, String? name) => Uri(
 ).toString();
 
 /// Page web complète : MapLibre inséré dans la page, point de départ donné
-/// par [start].
-Future<String> meteo3dHtml(LatLng point, String? name) async {
+/// par [start]. Hors du mode Neige, la neige au sol n'est pas proposée.
+Future<String> meteo3dHtml(LatLng point, String? name, SpotMode mode) async {
   final html = await rootBundle.loadString('assets/meteo3d/meteo3d.html');
   final css = await rootBundle.loadString('assets/meteo3d/maplibre-gl.css');
   final js = await rootBundle.loadString('assets/meteo3d/maplibre-gl.js');
@@ -102,6 +104,7 @@ Future<String> meteo3dHtml(LatLng point, String? name) async {
     'lat': point.latitude,
     'lon': point.longitude,
     'name': ?name,
+    'snow': mode.showsSnow,
     'models': model3dAt(point).requestModels,
     'source': model3dAt(point).id,
     'sources': meteo3dSources(),
@@ -115,8 +118,15 @@ Future<String> meteo3dHtml(LatLng point, String? name) async {
 }
 
 class Meteo3dPage extends StatefulWidget {
-  const Meteo3dPage({super.key, required this.point, this.name, this.onGram});
+  const Meteo3dPage({
+    super.key,
+    required this.point,
+    required this.mode,
+    this.name,
+    this.onGram,
+  });
   final LatLng point;
+  final SpotMode mode;
   final String? name;
 
   /// Bouton météogramme à côté du retour. Absent : la 3D a été ouverte
@@ -168,6 +178,7 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
     meteo3dHtml(
       widget.point,
       widget.name,
+      widget.mode,
     ).then((h) => _web.loadHtmlString(h, baseUrl: _base));
   }
 
@@ -178,7 +189,9 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
       children: [
         SafeArea(
           child: kIsWeb
-              ? meteo3dFrame(meteo3dWebUrl(widget.point, widget.name))
+              ? meteo3dFrame(
+                  meteo3dWebUrl(widget.point, widget.name, widget.mode),
+                )
               : WebViewWidget(controller: _web),
         ),
         SafeArea(

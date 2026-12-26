@@ -32,6 +32,7 @@ import 'layers.dart';
 import 'legal.dart';
 import 'meteo3d.dart';
 import 'map_download.dart';
+import 'modes_logo.dart';
 import 'offline.dart';
 import 'om_cache.dart';
 import 'hut_sheet.dart';
@@ -288,6 +289,11 @@ class _MapScreenState extends State<MapScreen> {
 
   SpotMode _mode = SpotMode.neige;
   bool get _neige => _mode == SpotMode.neige;
+  bool get _vent => _mode == SpotMode.vent;
+
+  /// Bouton « Ma sortie » ou « Trace » : en Spot Neige seulement. Commencé là,
+  /// un enregistrement garde son bouton d'arrêt dans les autres modes.
+  bool get _showRecord => _neige || _recorder.recording;
   String get _m => _mode.name;
 
   @override
@@ -387,7 +393,7 @@ class _MapScreenState extends State<MapScreen> {
       final p = await SharedPreferences.getInstance();
       final ids = (p.getStringList(_kShown) ?? const []).toSet();
       final add = <String, List<TrackPoint>>{};
-      for (final s in SortieStore.instance.items) {
+      for (final s in SortieStore.instance.of(Sortie.modeNeige)) {
         if (!ids.contains(s.id)) continue;
         final pts = await sortieTrack(s);
         final shown = pts.isNotEmpty
@@ -406,7 +412,9 @@ class _MapScreenState extends State<MapScreen> {
   /// informations. L'utilisateur peut aussi abandonner (« Ne plus me rappeler »).
   Future<void> _remindSortie() async {
     await _checkInterrupted();
-    final s = SortieStore.instance.waitingForInfo;
+    // Les sorties sont en Spot Neige : pas de rappel dans les autres modes.
+    if (await loadSpotMode() != SpotMode.neige) return;
+    final s = SortieStore.instance.waitingForInfo(Sortie.modeNeige);
     if (s == null || _reminded || !mounted) return;
     _reminded = true;
     final choice = await showDialog<String>(
@@ -456,6 +464,8 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
+    // Avant le reste : reconnaît une première ouverture.
+    final mode = await loadSpotMode();
     // OpenTopoMap devient le fond par défaut (une fois, pour tout le monde).
     if (p.getBool('defaultOpenTopo') != true) {
       await p.setString('layer', _defaultLayer.id);
@@ -468,10 +478,7 @@ class _MapScreenState extends State<MapScreen> {
       await p.setBool('defaultCopernicus', true);
     }
     final id = p.getString('layer');
-    _mode = SpotMode.values.firstWhere(
-      (m) => m.name == p.getString('mode'),
-      orElse: () => SpotMode.neige,
-    );
+    _mode = mode;
     // Premier affichage sans aucun filtre : l'utilisateur choisit ensuite.
     final fieldName = p.getString('field_$_m') ?? '';
     setState(() {
@@ -502,7 +509,7 @@ class _MapScreenState extends State<MapScreen> {
       _webcams =
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
-      _balises = !_neige && (p.getBool('windStations') ?? false);
+      _balises = _vent && (p.getBool('windStations') ?? false);
       _huts = _fluxIds.contains('huts') && (p.getBool('huts_$_m') ?? false);
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
@@ -528,7 +535,7 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
-  /// Passe en mode Neige ou Vent : chaque mode garde ses propres couches.
+  /// Change de mode : chaque mode garde ses propres couches.
   Future<void> _setMode(SpotMode m) async {
     if (m == _mode) return;
     await _savePrefs();
@@ -572,7 +579,7 @@ class _MapScreenState extends State<MapScreen> {
     }
     await p.setString('field_$_m', _wField?.name ?? '');
     await p.setBool('webcams_$_m', _webcams);
-    if (!_neige) await p.setBool('windStations', _balises);
+    if (_vent) await p.setBool('windStations', _balises);
     await p.setBool('huts_$_m', _huts);
     if (_neige) {
       await p.setBool('avalanche', _avalanche);
@@ -783,6 +790,7 @@ class _MapScreenState extends State<MapScreen> {
     MaterialPageRoute<void>(
       builder: (_) => Meteo3dPage(
         point: pl.point,
+        mode: _mode,
         name: pl.name == 'Point choisi' ? null : pl.name,
         onGram: () {
           Navigator.of(context).pop();
@@ -819,7 +827,12 @@ class _MapScreenState extends State<MapScreen> {
                 FadeTransition(opacity: anim, child: child),
             pageBuilder: (_, _, _) => Theme(
               data: _darkTheme(),
-              child: WeatherPage(point: point, title: title, avalanche: _ava),
+              child: WeatherPage(
+                point: point,
+                mode: _mode,
+                title: title,
+                avalanche: _ava,
+              ),
             ),
           ),
         )
@@ -1824,10 +1837,11 @@ class _MapScreenState extends State<MapScreen> {
           'snowDepth',
           'freshSnow',
         ]
-      : const [
+      : [
           'temperature',
           'wind',
-          'balises',
+          // Spotidien : comme le mode Vent, sans les balises.
+          if (_vent) 'balises',
           'pressure',
           'thunder',
           'cloudCover',
@@ -1926,7 +1940,7 @@ class _MapScreenState extends State<MapScreen> {
                         const SpotSmall(size: 28),
                         const Spacer(),
                         Text(
-                          'Mode ${_mode.label}',
+                          _mode.title,
                           style: const TextStyle(color: spotYellow),
                         ),
                       ],
@@ -2010,21 +2024,22 @@ class _MapScreenState extends State<MapScreen> {
                       children: [
                         // Version web : enregistrement et position grisés,
                         // un appui renvoie vers l'appli Android.
-                        if (kIsWeb) ...const [
-                          AppOnlyButton(
-                            icon: Icons.fiber_manual_record,
-                            label: 'Enregistrer',
-                          ),
-                          AppOnlyButton(
+                        if (kIsWeb) ...[
+                          if (_neige)
+                            const AppOnlyButton(
+                              icon: Icons.fiber_manual_record,
+                              label: 'Enregistrer',
+                            ),
+                          const AppOnlyButton(
                             icon: Icons.location_searching,
                             label: 'Ma position',
                           ),
-                        ] else if (SortieSettings.enabled.value)
+                        ] else if (_showRecord && SortieSettings.enabled.value)
                           _sortieButton(() async {
                             if (!persistent) Navigator.pop(ctx);
                             await _onSortieButton();
                           })
-                        else
+                        else if (_showRecord)
                           _drawerButton(
                             Icon(
                               _recorder.recording
@@ -2519,31 +2534,34 @@ class _MapScreenState extends State<MapScreen> {
                   child: ShareSpotButton(),
                 ),
                 section('Mode'),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SegmentedButton<SpotMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: SpotMode.neige,
-                        icon: Icon(Icons.ac_unit),
-                        label: Text('Neige'),
+                // Le logo du mode choisi ; toucher ouvre le panneau des trois.
+                InkWell(
+                  onTap: () async {
+                    final m = await chooseMode(ctx, _mode);
+                    if (m == null || m == _mode) return;
+                    await _setMode(m);
+                    setPage(() {});
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: ModeLogo(_mode),
                       ),
-                      ButtonSegment(
-                        value: SpotMode.vent,
-                        icon: Icon(Icons.air),
-                        label: Text('Vent'),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Text(
+                          'Changer',
+                          style: TextStyle(color: spotYellow, fontSize: 15),
+                        ),
                       ),
                     ],
-                    selected: {_mode},
-                    onSelectionChanged: (v) async {
-                      await _setMode(v.first);
-                      setPage(() {});
-                    },
                   ),
                 ),
                 // « Mes sorties » : titre jaune comme les autres parties,
-                // un appui ouvre le tableau.
-                if (!kIsWeb) ...[
+                // un appui ouvre le tableau. En Spot Neige seulement.
+                if (!kIsWeb && _neige) ...[
                   const SizedBox(height: 4),
                   const Divider(color: Colors.white12, height: 1, indent: 16),
                   InkWell(
@@ -2563,7 +2581,7 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                   const Divider(color: Colors.white12, height: 1, indent: 16),
                 ],
-                if (!kIsWeb)
+                if (!kIsWeb && _neige)
                   ...fold('Enregistrer ma sortie', [
                     _settingSwitch(
                       setPage,
@@ -2797,7 +2815,7 @@ class _MapScreenState extends State<MapScreen> {
                       leading: const Icon(Icons.play_circle_outline),
                       title: const Text('Voir le tuto'),
                       subtitle: const Text(
-                        'Toutes les vidéos à la suite, ou une seule',
+                        'Tous les tutos à la suite, ou un seul',
                       ),
                       onTap: () => Navigator.of(ctx).push(
                         MaterialPageRoute<void>(
@@ -2982,7 +3000,9 @@ class _MapScreenState extends State<MapScreen> {
                 ? 'Aucun point enregistré.'
                 : kIsWeb
                 ? 'Trace enregistrée : ${f.name}'
-                : 'Trace gardée dans Mes sorties.',
+                : _neige
+                ? 'Trace gardée dans Mes sorties.'
+                : 'Trace gardée dans Mes sorties, en Spot Neige.',
           ),
         ),
       );
@@ -3222,10 +3242,10 @@ class _MapScreenState extends State<MapScreen> {
       await _openSortieForm(s);
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
             'Sortie gardée. Spot vous rappellera de la compléter pendant 24 h '
-            '(Paramètres > Mes sorties).',
+            '(${_neige ? '' : 'en Spot Neige, '}Paramètres > Mes sorties).',
           ),
         ),
       );
@@ -3270,10 +3290,14 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   /// Traces affichées : celle d'une sortie de rando ou d'un fichier, et les
-  /// sorties choisies dans « Mes sorties ».
+  /// sorties choisies dans « Mes sorties ». Cachées hors de Spot Neige, elles
+  /// reviennent avec lui.
   List<List<LatLng>> get _allShown => [
-    if (_shownTrack case final t?) [for (final p in t) p.position],
-    for (final t in shownSorties.value.values) [for (final p in t) p.position],
+    if (_neige) ...[
+      if (_shownTrack case final t?) [for (final p in t) p.position],
+      for (final t in shownSorties.value.values)
+        [for (final p in t) p.position],
+    ],
   ];
 
   void _hideAllTraces() {
