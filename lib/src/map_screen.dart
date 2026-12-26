@@ -32,7 +32,7 @@ import 'layers.dart';
 import 'legal.dart';
 import 'meteo3d.dart';
 import 'map_download.dart';
-import 'modes_intro.dart' show modeIcon;
+import 'modes_logo.dart';
 import 'offline.dart';
 import 'om_cache.dart';
 import 'hut_sheet.dart';
@@ -2527,26 +2527,28 @@ class _MapScreenState extends State<MapScreen> {
                   child: ShareSpotButton(),
                 ),
                 section('Mode'),
-                RadioGroup<SpotMode>(
-                  groupValue: _mode,
-                  onChanged: (m) async {
-                    if (m == null) return;
+                // Le logo du mode choisi ; toucher ouvre le panneau des trois.
+                InkWell(
+                  onTap: () async {
+                    final m = await chooseMode(ctx, _mode);
+                    if (m == null || m == _mode) return;
                     await _setMode(m);
                     setPage(() {});
                   },
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final m in SpotMode.values)
-                        RadioListTile<SpotMode>(
-                          value: m,
-                          dense: true,
-                          secondary: Icon(modeIcon(m)),
-                          title: Text(
-                            m.title,
-                            style: const TextStyle(fontSize: 16),
-                          ),
-                          subtitle: Text(m.slogan),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: ModeLogo(_mode),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Text(
+                          'Changer',
+                          style: TextStyle(color: spotYellow, fontSize: 15),
                         ),
+                      ),
                     ],
                   ),
                 ),

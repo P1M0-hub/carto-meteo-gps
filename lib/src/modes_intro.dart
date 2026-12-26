@@ -28,13 +28,6 @@ Future<void> markModesIntroSeen() async {
   await p.setBool(_kSeen, true);
 }
 
-/// Icône de chaque mode, ici et dans le Menu.
-IconData modeIcon(SpotMode m) => switch (m) {
-  SpotMode.neige => Icons.ac_unit,
-  SpotMode.vent => Icons.air,
-  SpotMode.simple => Icons.wb_sunny_outlined,
-};
-
 /// L'animation des trois modes, en noir et blanc. Le logo monte de sa place à
 /// l'accueil ([from]) et sort en haut ; « Spotidien » monte et reçoit ses
 /// soleils ; une bande blanche puis une bande noire révèlent les deux autres
@@ -74,7 +67,7 @@ class _ModesIntroState extends State<ModesIntro>
   Widget build(BuildContext context) => Semantics(
     label:
         '$_title. '
-        '${[for (final m in _order) '${m.title} : ${m.slogan}.'].join(' ')}',
+        '${[for (final m in modesOrder) '${m.title} : ${m.slogan}.'].join(' ')}',
     child: CustomPaint(
       size: Size.infinite,
       painter: ModesIntroPainter(
@@ -87,9 +80,6 @@ class _ModesIntroState extends State<ModesIntro>
 }
 
 const _title = '3 modes au choix';
-
-/// Ordre des noms, de haut en bas.
-const _order = [SpotMode.simple, SpotMode.neige, SpotMode.vent];
 
 /// Places des trois noms, fixes : seuls « Spotidien », les slogans et les
 /// bandes bougent.
@@ -172,7 +162,7 @@ class ModesIntroPainter extends CustomPainter {
       Offset(left, _mix(from.wordTop, -height * 1.05, rise)),
       width,
     );
-    final text = _text(_title, 44 * p.unit, Colors.white);
+    final text = thinText(_title, 44 * p.unit, Colors.white);
     canvas
       ..save()
       ..clipRect(Rect.fromLTRB(0, logo.wordBottom, size.width, nameTop));
@@ -200,7 +190,7 @@ class ModesIntroPainter extends CustomPainter {
       if (fall == 0) continue;
       paintSpotSun(canvas, sun.translate(0, -(1 - fall) * sun.bottom));
     }
-    final slogan = _text(mode.slogan, p.sloganSize, Colors.white);
+    final slogan = thinText(mode.slogan, p.sloganSize, Colors.white);
     slogan.paint(
       canvas,
       Offset(
@@ -215,7 +205,7 @@ class ModesIntroPainter extends CustomPainter {
   /// place ; son bord bas la suit et inverse les couleurs, jusqu'à mi-hauteur
   /// du nom. Le haut de la neige est une crête, le bas du vent un bord de mer.
   void _sweep(Canvas canvas, Size size, _Places p, int i, double start) {
-    final snow = _order[i] == SpotMode.neige;
+    final snow = modesOrder[i] == SpotMode.neige;
     final band = snow ? Colors.white : Colors.black;
     final ink = snow ? Colors.black : Colors.white;
     final name = Offset(p.left, p.tops[i]);
@@ -244,13 +234,13 @@ class ModesIntroPainter extends CustomPainter {
     }) {
       if (bottom <= top) return;
       final rect = Rect.fromLTRB(0, top, size.width, bottom);
-      final slogan = _text(_order[i].slogan, p.sloganSize, ink);
+      final slogan = thinText(modesOrder[i].slogan, p.sloganSize, ink);
       canvas
         ..save()
         ..clipRect(rect);
       if (ridge) canvas.clipPath(underRidge(size, p.unit, top, p.gap, bottom));
       canvas.drawRect(rect, Paint()..color = paper);
-      paintWordmark(canvas, _order[i], name, p.name.width, ink);
+      paintWordmark(canvas, modesOrder[i], name, p.name.width, ink);
       slogan.paint(
         canvas,
         Offset((size.width - slogan.width) / 2, p.slogan(i)),
@@ -274,26 +264,6 @@ class ModesIntroPainter extends CustomPainter {
 
   /// Au pixel près, pour des bords de bande nets.
   double _snap(double y) => (y * pixelRatio).round() / pixelRatio;
-
-  static final _texts = <(String, double, Color), TextPainter>{};
-
-  /// Une ligne dans la police fine des tutos.
-  static TextPainter _text(String text, double size, Color color) =>
-      _texts.putIfAbsent(
-        (text, size, color),
-        () => TextPainter(
-          text: TextSpan(
-            text: text,
-            style: TextStyle(
-              fontFamily: 'SpotFin',
-              fontWeight: FontWeight.w200,
-              fontSize: size,
-              color: color,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout(),
-      );
 
   @override
   bool shouldRepaint(ModesIntroPainter old) =>

@@ -1,11 +1,14 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/meteogram.dart';
+import 'package:carto_meteo_gps/src/modes_logo.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -99,6 +102,15 @@ void main() {
       );
     }
     await roboto.load();
+    final thin = FontLoader('SpotFin')
+      ..addFont(
+        Future.value(
+          ByteData.sublistView(
+            File('assets/fonts/Inter-ExtraLight.ttf').readAsBytesSync(),
+          ),
+        ),
+      );
+    await thin.load();
     final dir = Directory.systemTemp.createTempSync('spot_modes');
     addTearDown(() => dir.deleteSync(recursive: true));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -125,7 +137,29 @@ void main() {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: MapScreen()));
+    final screen = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: screen,
+        child: const MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: MapScreen(),
+        ),
+      ),
+    );
+    // MENU_PNG=/tmp/menu : garde des images du Menu et du panneau.
+    Future<void> shoot(String name) async {
+      final out = Platform.environment['MENU_PNG'];
+      if (out == null) return;
+      await tester.runAsync(() async {
+        final b =
+            screen.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final img = await b.toImage(pixelRatio: 2);
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        File('$out-$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+      });
+    }
+
     Future<void> settle() async {
       for (var i = 0; i < 20; i++) {
         await tester.runAsync(
@@ -146,15 +180,21 @@ void main() {
       await settle();
       await tester.tap(find.text('Menu'));
       await settle();
-      final choice = find.widgetWithText(RadioListTile<SpotMode>, mode.title);
-      expect(
-        find.descendant(of: choice, matching: find.text(mode.slogan)),
-        findsOneWidget,
+      final change = find.text('Changer');
+      expect(find.byType(ModeLogo), findsOneWidget);
+      await shoot('menu-${mode.name}');
+      await tester.tap(change);
+      await settle();
+      final choice = find.byWidgetPredicate(
+        (w) => w is ModeLogo && w.slogan && w.mode == mode,
       );
+      await shoot('panneau-${mode.name}');
       await tester.tap(choice);
       await settle();
       expect(p.getString('mode'), mode.name);
-      Navigator.of(tester.element(choice)).pop();
+      // Le panneau s'est refermé, et le Menu montre le mode choisi.
+      expect(tester.widget<ModeLogo>(find.byType(ModeLogo)).mode, mode);
+      Navigator.of(tester.element(change)).pop();
       await settle();
       if (!scaffold.isEndDrawerOpen) scaffold.openEndDrawer();
       await settle();

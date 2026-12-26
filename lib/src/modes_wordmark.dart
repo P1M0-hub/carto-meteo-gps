@@ -170,3 +170,26 @@ List<Rect> wordmarkSuns(SpotMode mode, Offset at, double width) {
       ),
   ];
 }
+
+/// Ordre des trois noms, de haut en bas.
+const modesOrder = [SpotMode.simple, SpotMode.neige, SpotMode.vent];
+
+final _texts = <(String, double, Color), TextPainter>{};
+
+/// Une ligne dans la police fine des tutos.
+TextPainter thinText(String text, double size, Color color) =>
+    _texts.putIfAbsent(
+      (text, size, color),
+      () => TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: 'SpotFin',
+            fontWeight: FontWeight.w200,
+            fontSize: size,
+            color: color,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(),
+    );
