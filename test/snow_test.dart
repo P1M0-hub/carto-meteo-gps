@@ -20,32 +20,6 @@ void main() {
     expect(r.contains(const LatLng(12, 2)), isFalse);
   });
 
-  test('neige : le modèle le plus fin passe en premier', () {
-    final v = parseSnowDepths({
-      'time': ['a', 'b', 'c'],
-      'snow_depth_meteoswiss_icon_ch1': [0.5, null, null],
-      'snow_depth_icon_d2': [0.4, 0.3, null],
-      'snow_depth_best_match': [0.1, 0.1, 0.2],
-    });
-    expect(v, [50.0, 30.0, 20.0]);
-  });
-
-  test('neige : trop de points demande de zoomer', () {
-    // Zone de ~ 0,1° x 0,1° : environ 11 x 8 points.
-    expect(
-      snowPointsFor(const LatLng(46, 7), const LatLng(46.1, 7.1)),
-      lessThan(snowMaxPoints),
-    );
-    expect(
-      snowPointsFor(const LatLng(45, 6), const LatLng(47, 8)),
-      greaterThan(snowMaxPoints),
-    );
-    // Grande zone : les points s'espacent au lieu de demander de zoomer.
-    expect(snowStepFor(const LatLng(45, 6), const LatLng(47, 8)), 16);
-    expect(snowStepFor(const LatLng(46, 7), const LatLng(46.1, 7.1)), 1);
-    expect(snowStepFor(const LatLng(35, -10), const LatLng(60, 30)), isNull);
-  });
-
   test('webcam Windy', () {
     final w = parseWebcam({
       'webcamId': 123,
@@ -99,19 +73,8 @@ void main() {
 
   // Vérifie le format réel d'Open-Meteo (multi-points, multi-modèles).
   // Ignoré si le quota du jour est atteint.
-  test('Open-Meteo en direct : neige fine et ensoleillement', () async {
+  test('Open-Meteo en direct : neige fraîche et ensoleillement', () async {
     try {
-      final g = await fetchFineSnowGrid(
-        southWest: const LatLng(46.08, 7.20),
-        northEast: const LatLng(46.12, 7.26),
-      );
-      final ok = g.cells.where((c) => c.values.any((v) => !v.isNaN));
-      print(
-        'neige : ${g.cells.length} cases, ${g.times.length} h, '
-        '${ok.length} avec valeurs, ex. ${g.cells.first.values.take(3)}',
-      );
-      expect(g.times, isNotEmpty);
-      expect(ok, isNotEmpty);
       final s = await fetchSunshineGrid(
         southWest: const LatLng(45.8, 6.8),
         northEast: const LatLng(46.3, 7.5),
