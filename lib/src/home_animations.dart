@@ -104,7 +104,9 @@ String _stem(String file) => file.replaceFirst(RegExp(r'(-\d+)?\.mp4$'), '');
 
 Future<List<String>> _openingOrder(Directory d) async {
   try {
-    return parseOpeningOrder(await File('${d.path}/$_listName').readAsString());
+    return parseOpeningOrder(
+      await File('${d.path}/$_listName').readAsString(),
+    );
   } catch (_) {
     return const [];
   }

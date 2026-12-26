@@ -52,7 +52,10 @@ Future<void> loadFavorites() async {
   final raw = p.getString(_key);
   if (raw == null) return;
   try {
-    favorites.value = [for (final j in jsonDecode(raw) as List) ?_fromJson(j)];
+    favorites.value = [
+      for (final j in jsonDecode(raw) as List)
+        ?_fromJson(j),
+    ];
   } catch (_) {
     // Données illisibles : on repart d'une liste vide.
   }
