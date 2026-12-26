@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'app_only.dart';
 import 'avalanche_sheet.dart';
 import 'contact.dart';
+import 'info_button.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
@@ -46,6 +47,7 @@ import 'share_spot.dart';
 import 'skitour.dart';
 import 'slf_stations.dart';
 import 'snow.dart';
+import 'snow_info.dart';
 import 'snow_maps.dart';
 import 'sources_page.dart';
 import 'spot_brand.dart';
@@ -3544,6 +3546,7 @@ class _MapScreenState extends State<MapScreen> {
     bool busy = false,
     Widget? extra,
     String? opacityId,
+    InfoSections? info,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -3598,6 +3601,12 @@ class _MapScreenState extends State<MapScreen> {
               )
             else if (onRefresh != null)
               _bandIcon(Icons.refresh, 'Actualiser', onRefresh),
+            if (info != null)
+              _bandIcon(
+                Icons.info_outline,
+                'Explications et sources',
+                () => showInfo(context, title: title, sections: info),
+              ),
             if (onClose != null) _bandIcon(Icons.close, 'Masquer', onClose),
           ],
         ),
@@ -3898,6 +3907,7 @@ class _MapScreenState extends State<MapScreen> {
       busy: _snowMaps.loading,
       onRefresh: () => _loadSnowMap(force: true),
       opacityId: WeatherField.freshSnow.name,
+      info: freshSnowInfo,
       onClose: () => _setField(null),
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3961,6 +3971,7 @@ class _MapScreenState extends State<MapScreen> {
             )
           : () => _loadSnowMap(force: true),
       opacityId: WeatherField.snowDepth.name,
+      info: snowInfo(_snowView),
       onClose: () => _setField(null),
       extra: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
