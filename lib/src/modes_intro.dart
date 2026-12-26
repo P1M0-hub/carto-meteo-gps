@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'home_animations.dart';
+import 'modes_scenery.dart';
 import 'modes_wordmark.dart';
 import 'settings.dart';
 import 'spot_brand.dart';
@@ -103,7 +104,9 @@ class _Places {
     // « Spotidien » s'arrête après avoir monté 70 % de l'écran.
     final first = s.height * 0.3 - name.height / 2;
     final free = s.height - first - 3 * block;
-    gap = free * 0.36;
+    // Sous le dernier, de quoi loger le bord de mer.
+    below = math.max(free * 0.28, math.min(94 * unit, free * 0.42));
+    gap = (free - below) / 2;
     tops = [for (var i = 0; i < 3; i++) first + i * (block + gap)];
   }
 
@@ -111,7 +114,7 @@ class _Places {
 
   final double unit;
   late final Size name;
-  late final double left, gap;
+  late final double left, gap, below;
   late final List<double> tops;
 
   double get sloganSize => _sloganSize * unit;
@@ -145,8 +148,8 @@ class ModesIntroPainter extends CustomPainter {
     final nameTop = _mix(size.height, places.tops[0], _at(3.9, 5.9));
     _logoAndTitle(canvas, size, places, nameTop);
     _spotidien(canvas, size, places, nameTop);
-    _sweep(canvas, size, places, 1, 8, Colors.white, Colors.black);
-    _sweep(canvas, size, places, 2, 11, Colors.black, Colors.white);
+    _sweep(canvas, size, places, 1, 8);
+    _sweep(canvas, size, places, 2, 11);
   }
 
   /// Le logo traverse l'écran à vitesse régulière. Le titre, fixe au milieu,
@@ -207,21 +210,21 @@ class ModesIntroPainter extends CustomPainter {
     );
   }
 
-  /// Une bande de couleur [band] monte à partir de la seconde [start]. Son bord
-  /// haut découvre le slogan puis le nom, déjà en place et écrits en [ink] ;
-  /// son bord bas la suit et inverse les couleurs, jusqu'à mi-hauteur du nom.
-  void _sweep(
-    Canvas canvas,
-    Size size,
-    _Places p,
-    int i,
-    double start,
-    Color band,
-    Color ink,
-  ) {
+  /// Une bande monte à partir de la seconde [start] : blanche pour la neige,
+  /// noire pour le vent. Son bord haut découvre le slogan puis le nom, déjà en
+  /// place ; son bord bas la suit et inverse les couleurs, jusqu'à mi-hauteur
+  /// du nom. Le haut de la neige est une crête, le bas du vent un bord de mer.
+  void _sweep(Canvas canvas, Size size, _Places p, int i, double start) {
+    final snow = _order[i] == SpotMode.neige;
+    final band = snow ? Colors.white : Colors.black;
+    final ink = snow ? Colors.black : Colors.white;
     final name = Offset(p.left, p.tops[i]);
     final lead = _snap(
-      _mix(size.height, name.dy - p.gap / 2, _at(start, start + 1.7)),
+      _mix(
+        size.height,
+        name.dy - (1 - ridgeTop) * p.gap,
+        _at(start, start + 1.7),
+      ),
     );
     final trail = _snap(
       _mix(
@@ -231,24 +234,40 @@ class ModesIntroPainter extends CustomPainter {
       ),
     );
     if (lead >= size.height) return;
-    void part(double top, double bottom, Color paper, Color ink) {
+    void part(
+      double top,
+      double bottom,
+      Color paper,
+      Color ink, {
+      bool ridge = false,
+      bool sea = false,
+    }) {
       if (bottom <= top) return;
       final rect = Rect.fromLTRB(0, top, size.width, bottom);
       final slogan = _text(_order[i].slogan, p.sloganSize, ink);
       canvas
         ..save()
-        ..clipRect(rect)
-        ..drawRect(rect, Paint()..color = paper);
+        ..clipRect(rect);
+      if (ridge) canvas.clipPath(underRidge(size, p.unit, top, p.gap, bottom));
+      canvas.drawRect(rect, Paint()..color = paper);
       paintWordmark(canvas, _order[i], name, p.name.width, ink);
       slogan.paint(
         canvas,
         Offset((size.width - slogan.width) / 2, p.slogan(i)),
       );
+      if (sea) {
+        paintSeaside(
+          canvas,
+          size,
+          math.min(p.unit, p.below / (seasideHeight + 5)),
+          clock.value * ModesIntro.duration.inSeconds,
+        );
+      }
       canvas.restore();
     }
 
-    part(lead, trail, band, ink);
-    part(trail, size.height, ink, band);
+    part(lead, trail, band, ink, ridge: snow);
+    part(trail, size.height, ink, band, sea: !snow);
   }
 
   static double _mix(double a, double b, double t) => a + (b - a) * t;
