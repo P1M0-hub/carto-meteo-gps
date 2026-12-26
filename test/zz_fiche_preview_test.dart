@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/snow.dart';
+import 'package:carto_meteo_gps/src/snow_type.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
 import 'package:flutter/rendering.dart';
@@ -71,6 +72,7 @@ void main() {
       elevation: 2120,
       hours: hours,
       daily: dailyFromHours(hours),
+      freshSnow3d: 18,
     );
     final ava = AvalancheData(
       [
@@ -104,6 +106,8 @@ void main() {
             title: 'Les Grands Montets (Argentière)',
             avalanche: ava,
             debugWeather: w,
+            debugSnowDensity: 280,
+            debugSnowType: (ok: true, type: SnowType.poudreuse),
           ),
         ),
       ),
@@ -113,6 +117,10 @@ void main() {
     }
     expect(find.text('Danger d\'avalanche'), findsOneWidget);
     expect(find.text('85 cm'), findsOneWidget);
+    expect(find.text('18 cm'), findsOneWidget);
+    expect(find.text('238 mm'), findsOneWidget);
+    expect(find.text('modérée'), findsOneWidget);
+    expect(find.text('Poudreuse'), findsOneWidget);
     if (out != null) {
       await tester.runAsync(() async {
         final b =
@@ -120,6 +128,17 @@ void main() {
         final img = await b.toImage(pixelRatio: 1);
         final png = await img.toByteData(format: ui.ImageByteFormat.png);
         File(out).writeAsBytesSync(png!.buffer.asUint8List());
+      });
+      await tester.tap(find.byIcon(Icons.info_outline));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.runAsync(() async {
+        final b =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final img = await b.toImage(pixelRatio: 1);
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        File(out.replaceFirst('.png', '-i.png'))
+            .writeAsBytesSync(png!.buffer.asUint8List());
       });
     }
   }, skip: out == null);

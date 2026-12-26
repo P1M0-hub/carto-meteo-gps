@@ -3604,7 +3604,7 @@ class _MapScreenState extends State<MapScreen> {
             if (info != null)
               _bandIcon(
                 Icons.info_outline,
-                'Explications et sources',
+                'Fonctionnement et sources',
                 () => showInfo(context, title: title, sections: info),
               ),
             if (onClose != null) _bandIcon(Icons.close, 'Masquer', onClose),

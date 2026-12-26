@@ -389,6 +389,16 @@ void main() {
     await settle();
     expect(p.getString('snowSource'), 'zones');
     expect(find.byType(SnowZonesLegend), findsOneWidget);
+
+    // Le bouton « i » explique la vue affichée.
+    await tester.tap(find.byIcon(Icons.info_outline));
+    await settle();
+    expect(find.textContaining('zone de bulletin d\'avalanche'), findsWidgets);
+    expect(find.text('Limites'), findsOneWidget);
+    expect(find.text('Sources'), findsOneWidget);
+    await tester.tap(find.text('Fermer'));
+    await settle();
+    expect(find.text('Limites'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });
