@@ -204,7 +204,7 @@ void main() {
           }(),
       ];
       final key = GlobalKey();
-      tester.view.physicalSize = const Size(1000, 780);
+      tester.view.physicalSize = const Size(1000, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
