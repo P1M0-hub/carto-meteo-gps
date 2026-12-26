@@ -50,6 +50,12 @@ class SourcesPage extends StatelessWidget {
       '1 à 9 km',
     ],
     [
+      'Eau dans la neige (fiche d\'un point)',
+      'Hauteur de neige de la fiche × densité de la neige du modèle ECMWF IFS',
+      'Open-Meteo, ECMWF',
+      '25 km (densité)',
+    ],
+    [
       'Ensoleillement, neige fraîche',
       'Modèle choisi dans le bandeau (Automatique par défaut)',
       'voir « Modèles météo »',

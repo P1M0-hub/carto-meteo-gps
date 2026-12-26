@@ -505,6 +505,24 @@ class PointWeather {
 
   HourlyWeather? get now => hours.isEmpty ? null : hours.first;
 
+  /// Neige fraîche prévue sur les 72 prochaines heures (cm), NaN si la
+  /// prévision couvre moins de 2 jours. Sans neige fraîche du modèle, elle
+  /// est déduite des précipitations (0,7 mm d'eau par cm).
+  double freshSnowNext3d({DateTime? now}) {
+    final t0 = now ?? DateTime.now();
+    final end = t0.add(const Duration(hours: 72));
+    var cm = 0.0;
+    var n = 0;
+    for (final x in hours) {
+      if (!x.time.isAfter(t0) || x.time.isAfter(end)) continue;
+      final v = x.snowfall.isNaN ? x.snowWater / 0.7 : x.snowfall;
+      if (v.isNaN) continue;
+      cm += v;
+      n++;
+    }
+    return n >= 48 ? cm : double.nan;
+  }
+
   /// Modèles utilisés, dans l'ordre : (première heure, nom du modèle).
   List<(DateTime, String)> get segments {
     final out = <(DateTime, String)>[];
@@ -922,6 +940,63 @@ Future<PointWeather> fetchWeather(
     return w; // sans réseau ou refus : la prévision du modèle seule
   }
 }
+
+// ---------------------------------------------------------------------------
+// Quantité d'eau contenue dans la neige au sol.
+
+/// Modèle qui donne l'eau contenue dans la neige (le modèle ECMWF à 9 km ne la
+/// publie plus depuis octobre 2025, ceux de Météo-France et MétéoSuisse non plus).
+const snowWaterModel = 'ecmwf_ifs025';
+
+/// Densité de la neige au sol (kg/m³) à l'heure [now], d'après la réponse
+/// d'Open-Meteo : eau (mm) / hauteur (m). NaN si le modèle n'a presque pas de
+/// neige (moins de 2 cm) ou donne une valeur impossible.
+double parseSnowDensity(Map<String, dynamic> j, {DateTime? now}) {
+  final h = j['hourly'] as Map<String, dynamic>? ?? const {};
+  final times = (h['time'] as List? ?? const []).cast<String>();
+  final water = _col(h, 'snow_depth_water_equivalent', _d, times.length);
+  final depth = _col(h, 'snow_depth', _d, times.length);
+  final t0 = now ?? DateTime.now();
+  var out = double.nan;
+  for (var i = 0; i < times.length; i++) {
+    if (DateTime.parse(times[i]).isAfter(t0)) break;
+    if (water[i].isNaN || depth[i].isNaN) continue;
+    out = depth[i] < 0.02 ? double.nan : water[i] / depth[i];
+  }
+  return out >= 30 && out <= 917 ? out : double.nan;
+}
+
+/// Densité de la neige au sol en [p] (kg/m³). Demande à part de celle du
+/// météogramme (un appel) : si elle échoue, la prévision s'affiche quand même.
+Future<double> fetchSnowDensity(LatLng p, {http.Client? client}) async =>
+    parseSnowDensity(
+      (await omFetch(
+        points: [p],
+        params: const {
+          'hourly': 'snow_depth,snow_depth_water_equivalent',
+          'timezone': 'auto',
+          'forecast_days': '2',
+        },
+        models: const [snowWaterModel],
+        client: client,
+      )).first,
+    );
+
+/// Eau contenue dans la neige au sol (mm, ou kg/m²) : hauteur affichée (m)
+/// × densité, pour rester cohérente avec la hauteur de neige de la fiche.
+double snowWaterMm(double depthM, double density) =>
+    depthM.isNaN ? double.nan : (depthM <= 0 ? 0 : depthM * density);
+
+/// Échelle de la quantité d'eau : limite haute (mm) et nom de chaque niveau.
+const snowWaterLevels = <(double, String)>[
+  (100, 'faible'),
+  (250, 'modérée'),
+  (500, 'importante'),
+  (double.infinity, 'très importante'),
+];
+
+/// Niveau (0 à 3) d'une quantité d'eau dans [snowWaterLevels].
+int snowWaterLevel(double mm) => snowWaterLevels.indexWhere((l) => mm < l.$1);
 
 // ---------------------------------------------------------------------------
 // Grille pour les couches météo de la carte.

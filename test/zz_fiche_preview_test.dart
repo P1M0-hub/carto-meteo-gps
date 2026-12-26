@@ -71,6 +71,7 @@ void main() {
       elevation: 2120,
       hours: hours,
       daily: dailyFromHours(hours),
+      freshSnow3d: 18,
     );
     final ava = AvalancheData(
       [
@@ -104,6 +105,7 @@ void main() {
             title: 'Les Grands Montets (Argentière)',
             avalanche: ava,
             debugWeather: w,
+            debugSnowDensity: 280,
           ),
         ),
       ),
@@ -113,6 +115,9 @@ void main() {
     }
     expect(find.text('Danger d\'avalanche'), findsOneWidget);
     expect(find.text('85 cm'), findsOneWidget);
+    expect(find.text('18 cm'), findsOneWidget);
+    expect(find.text('238 mm'), findsOneWidget);
+    expect(find.text('modérée'), findsOneWidget);
     if (out != null) {
       await tester.runAsync(() async {
         final b =
