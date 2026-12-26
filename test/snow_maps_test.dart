@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/satellite_store.dart';
@@ -120,6 +121,68 @@ void main() {
     expect(paintSnowDepth(1, 5, 5, alps, null).every((v) => v == 0), isTrue);
   });
 
+  test('zones : valeurs du fichier du matin et contours embarqués', () async {
+    final head = jsonEncode({
+      'version': 1,
+      'largeur': 1,
+      'hauteur': 1,
+      'etendue': extent,
+      'valable': DateTime.now().toUtc().toIso8601String(),
+      'zones': {'CH-1111': 85},
+      'stations': 3,
+    });
+    final r = parseAlpsSnow(
+      Uint8List.fromList(gzip.encode([...utf8.encode('$head\n'), 0, 9, 0])),
+    );
+    expect(r.zones, {'CH-1111': 85});
+    expect(r.stations, 3);
+    // L'ancien fichier, sans zones, reste lisible.
+    expect(parseAlpsSnow(alpsFile()).zones, isEmpty);
+
+    final zones = parseSnowZones(
+      File('assets/neige/zones.json.gz').readAsBytesSync(),
+    );
+    expect(zones.length, greaterThan(400));
+    final valais = zones.firstWhere((z) => z.id == 'CH-4123');
+    expect(valais.polygons.first.first.length, greaterThan(3));
+    for (final z in zones) {
+      for (final p in z.polygons.first.first) {
+        expect(p.latitude, inInclusiveRange(41, 50));
+        expect(p.longitude, inInclusiveRange(4, 18));
+      }
+    }
+  });
+
+  test('relief : plus de neige au-dessus de la case, moins en dessous', () {
+    // Moitié ouest à 1000 m et 50 cm, moitié est à 2000 m et 100 cm.
+    const w = 32, h = 16;
+    final alps = SnowRaster(
+      width: w,
+      height: h,
+      extent: extent,
+      validAt: DateTime.now(),
+      values: Float32List.fromList([
+        for (var k = 0; k < w * h; k++) k % w < w ~/ 2 ? 50 : 100,
+      ]),
+      mask: Uint8List(w * h),
+    );
+    final bytes = Uint8List.fromList([
+      for (var k = 0; k < 16 * w * h; k++) k % (4 * w) < 2 * w ? 50 : 100,
+    ]);
+    final relief = prepareRelief((bytes, alps))!;
+    expect(relief.mean.first, 1000);
+    expect(relief.mean.last, 2000);
+    // 50 cm de plus pour 1000 m, à la limite des deux moitiés.
+    expect(relief.gradient[8 * w + w ~/ 2], closeTo(0.05, 0.002));
+    // Terrain plat : ombrage neutre, couleurs inchangées.
+    expect(relief.levels.last.shade.first, 200);
+    final plain = paintSnowDepth(0, 0, 0, alps, null);
+    final fine = paintSnowDepth(0, 0, 0, alps, null, relief);
+    expect(pixel(fine, 10, 10), pixel(plain, 10, 10));
+    // Un relief d'une autre taille est ignoré.
+    expect(prepareRelief((Uint8List(4), alps)), isNull);
+  });
+
   http.Client server(List<String> asked, {bool slf = false}) => MockClient((
     req,
   ) async {
@@ -204,6 +267,7 @@ void main() {
     expect(SnowView.of('copernicus'), SnowView.satellite);
     expect(SnowView.of('icon_d2'), SnowView.depth);
     expect(SnowView.of('relative'), SnowView.relative);
+    expect(SnowView.of('zones'), SnowView.zones);
   });
 
   testWidgets('bandeau : boutons, pas de barre, message pour zoomer', (
@@ -247,6 +311,9 @@ void main() {
     expect(find.text(zoom), findsNothing);
     final p = await SharedPreferences.getInstance();
     expect(p.getString('snowSource'), 'hauteur');
+    await tester.tap(find.widgetWithText(FilterChip, 'Neige par zone'));
+    await settle();
+    expect(p.getString('snowSource'), 'zones');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });

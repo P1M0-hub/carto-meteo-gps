@@ -57,11 +57,26 @@ class SourcesPage extends StatelessWidget {
     ],
     [
       'Hauteur de neige',
-      'Modèle ICON-CH1 : estimation, souvent trop haute sous 2000 m. En '
-          'Suisse, cartes du SLF (hauteur, et hauteur relative à la moyenne '
-          '1991-2020) quand elles sont disponibles',
+      'Modèle ICON-CH1 : estimation, souvent trop haute sous 2000 m, '
+          'affinée avec le relief pour la lisibilité. En Suisse, cartes du '
+          'SLF (hauteur, et hauteur relative à la moyenne 1991-2020) quand elles sont disponibles',
       'MétéoSuisse ; SLF',
       '1 km ; cartes du SLF : 250 m et 1 km',
+    ],
+    [
+      'Neige par zone',
+      'Hauteur moyenne entre 2000 et 2500 m dans chaque zone de bulletin '
+          'd\'avalanche, d\'après ICON-CH1, corrigée près des stations du '
+          'SLF. Zone vide : pas assez de terrain à cette altitude',
+      'MétéoSuisse ; SLF ; contours EAWS',
+      'par zone',
+    ],
+    [
+      'Relief sous la hauteur de neige',
+      'Modèle numérique de terrain Copernicus GLO-90',
+      '© DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, '
+          'fourni par l\'UE et l\'ESA (Copernicus) ; tous droits réservés',
+      '250 m',
     ],
     [
       'Vue satellite Copernicus',

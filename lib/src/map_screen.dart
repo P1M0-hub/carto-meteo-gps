@@ -771,11 +771,19 @@ class _MapScreenState extends State<MapScreen> {
         ? SnowMapKind.relative
         : SnowMapKind.depth;
     if (_satelliteOn && _snowMaps.alps != null && !force) return;
-    final checked = await _snowMaps.load(
+    final zones = _snowView == SnowView.zones;
+    if (zones) unawaited(_snowMaps.loadZones());
+    var checked = await _snowMaps.load(
       kind,
       force: force,
-      alpsOnly: _satelliteOn,
+      alpsOnly: _satelliteOn || zones,
     );
+    // Carte gardée d'avant l'arrivée des zones : on la relit une fois.
+    if (zones && !force && _snowMaps.alps?.zones.isEmpty == true) {
+      checked = await _snowMaps.load(kind, force: true, alpsOnly: true);
+    }
+    // Les mentions de source, hors du bandeau, dépendent de la carte lue.
+    if (mounted) setState(() {});
     if (checked == null ||
         !mounted ||
         _wField != WeatherField.snowDepth ||
@@ -788,7 +796,7 @@ class _MapScreenState extends State<MapScreen> {
     if (asked != null && now.difference(asked).inHours < 4) return;
     _snowMapAsked = now;
     if (await askUpdate(context, 'Hauteur de neige', checked) && mounted) {
-      await _snowMaps.load(kind, force: true);
+      await _snowMaps.load(kind, force: true, alpsOnly: zones);
     }
   }
 
@@ -3783,6 +3791,10 @@ class _MapScreenState extends State<MapScreen> {
       source: switch (_snowView) {
         SnowView.satellite => 'Neige ou sol nu',
         SnowView.relative => 'SLF',
+        SnowView.zones =>
+          (_snowMaps.alps?.stations ?? 0) > 0
+              ? 'MétéoSuisse, SLF'
+              : 'MétéoSuisse',
         SnowView.depth =>
           _snowMaps.slfDepth == null ? 'MétéoSuisse' : 'SLF, MétéoSuisse',
       },
@@ -3853,7 +3865,8 @@ class _MapScreenState extends State<MapScreen> {
       child: switch (_snowView) {
         SnowView.satellite => const SatelliteSnowLegend(),
         SnowView.relative => const RelativeSnowLegend(),
-        SnowView.depth => const WeatherLegend(field: WeatherField.snowDepth),
+        SnowView.depth ||
+        SnowView.zones => const WeatherLegend(field: WeatherField.snowDepth),
       },
     );
   }
@@ -3881,6 +3894,8 @@ class _MapScreenState extends State<MapScreen> {
     final relative = _snowView == SnowView.relative;
     final r = relative
         ? _snowMaps.slfRelative
+        : _snowView == SnowView.zones
+        ? _snowMaps.alps
         : _snowMaps.slfDepth ?? _snowMaps.alps;
     if (r == null) {
       final text = _snowMaps.loading
@@ -3891,6 +3906,17 @@ class _MapScreenState extends State<MapScreen> {
       return (text, false, _snowMaps.failed);
     }
     final at = DateFormat('EEE d MMM à HH:mm', 'fr_FR').format(r.validAt);
+    if (_snowView == SnowView.zones) {
+      return (
+        r.zones.isEmpty
+            ? 'Pas de moyenne par zone pour l\'instant.'
+            : 'Moyenne en cm entre 2000 et 2500 m, $at. Estimation du modèle'
+                  '${r.stations > 0 ? ', corrigée en Suisse par les stations' : ''}'
+                  '. Zone vide : pas assez de terrain à cette altitude.',
+        false,
+        _snowMaps.failed,
+      );
+    }
     return (
       relative
           ? 'Suisse, $at. 100 % = moyenne 1991-2020 du même jour.'
@@ -3971,7 +3997,9 @@ class _MapScreenState extends State<MapScreen> {
       parts.add(satelliteSnowAttribution);
     } else if (_wField == WeatherField.snowDepth) {
       parts.add(
-        _snowMaps.slfAllowed
+        _snowMaps.slfAllowed ||
+                _snowView == SnowView.zones &&
+                    (_snowMaps.alps?.stations ?? 0) > 0
             ? '$snowMapsAttribution, SLF'
             : snowMapsAttribution,
       );
@@ -4095,6 +4123,16 @@ class _MapScreenState extends State<MapScreen> {
                     ListenableBuilder(
                       listenable: _snowMaps,
                       builder: (_, _) {
+                        if (_snowView == SnowView.zones) {
+                          final zones = _snowMaps.zones, a = _snowMaps.alps;
+                          return zones == null || a == null
+                              ? const SizedBox.shrink()
+                              : SnowZonesLayer(
+                                  zones: zones,
+                                  values: a.zones,
+                                  opacity: _op(WeatherField.snowDepth.name),
+                                );
+                        }
                         final kind = _snowView == SnowView.relative
                             ? SnowMapKind.relative
                             : SnowMapKind.depth;
