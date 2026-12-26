@@ -83,13 +83,12 @@ flutter:
 
   assets:
     - assets/images/pimo.png
+    - assets/neige/
     - assets/tuto/
     - assets/places/places.tsv.gz
     - assets/places/sommets.tsv.gz
     - assets/places/LICENCE-sommets.txt
     - assets/meteo3d/
-    - assets/neige/relief.webp
-    - assets/neige/zones.json.gz
 
   # To add assets to your application, add an assets section, like this:
   # assets:

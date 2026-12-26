@@ -16,6 +16,7 @@ import 'om_cache.dart';
 import 'settings.dart';
 import 'snow.dart';
 import 'snow_day.dart';
+import 'snow_logo.dart';
 import 'snow_type_sheet.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
@@ -581,6 +582,8 @@ class _WeatherPageState extends State<WeatherPage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                SnowLogoRow(f.summaryTypes),
+                const SizedBox(height: 4),
                 if (f.summary.length <= 10)
                   // « Poudreuse » tient en entier sur un petit écran.
                   FittedBox(

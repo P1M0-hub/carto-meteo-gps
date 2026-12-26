@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'snow_day.dart';
+import 'snow_logo.dart';
 
 /// Détail du type de neige : évolution d'aujourd'hui et de demain, avec
 /// les heures.
@@ -14,7 +15,11 @@ Future<void> showSnowTypeSheet(
     List<Widget> day(String title, List<SnowSpan> spans) => [
       const SizedBox(height: 16),
       Text(title, style: t.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 3),
+      const SizedBox(height: 4),
+      if (spans.isNotEmpty) ...[
+        SnowLogoRow.day(spans),
+        const SizedBox(height: 4),
+      ],
       Text(
         spans.isEmpty ? '—' : describeSnowDay(spans, times: true),
         style: t.bodyMedium,
@@ -29,7 +34,15 @@ Future<void> showSnowTypeSheet(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Maintenant : ${f.now.label.toLowerCase()}'),
+              Row(
+                children: [
+                  SnowLogoRow([f.now], size: 36),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('Maintenant : ${f.now.label.toLowerCase()}'),
+                  ),
+                ],
+              ),
               if (f.today.isNotEmpty)
                 ...day('Aujourd\'hui, jusqu\'à $snowDayEnd h', f.today),
               ...day('Demain, de $snowDayStart h à $snowDayEnd h', f.tomorrow),

@@ -12,6 +12,7 @@ import 'ma_sortie_net.dart';
 import 'ma_sortie_pick.dart';
 import 'ma_sortie_store.dart';
 import 'spot_brand.dart';
+import 'snow_logo.dart';
 import 'spot_cloud.dart';
 import 'track_store.dart';
 
@@ -1339,66 +1340,84 @@ class _SortieFormScreenState extends State<SortieFormScreen> {
     ),
   );
 
+  /// Type de neige avec son logo, puis altitudes et épaisseur dessous.
   // Clé par tranche : quand une ligne au-dessus apparaît ou disparaît (carte
   // de la météo de Spot), chaque champ garde sa propre tranche.
   Widget _snowRow(SnowBand b) => Padding(
     key: ObjectKey(b),
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
       children: [
-        Expanded(
-          flex: 3,
-          child: TextFormField(
-            initialValue: b.altitudes,
-            decoration: const InputDecoration(
-              labelText: 'Altitudes',
-              hintText: '1800-2400 m',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            onChanged: (v) => b.altitudes = v,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 4,
-          child: DropdownButtonFormField<String>(
-            initialValue: b.type,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            items: [
-              for (final t in sortieNeiges)
-                DropdownMenuItem(
-                  value: t,
-                  child: Text(t, overflow: TextOverflow.ellipsis),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: b.type,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-            ],
-            onChanged: (v) => setState(() => b.type = v ?? b.type),
-          ),
-        ),
-        if (sortiePoudres.contains(b.type)) ...[
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 2,
-            child: TextFormField(
-              initialValue: b.epaisseur?.toString() ?? '',
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'cm',
-                border: OutlineInputBorder(),
-                isDense: true,
+                items: [
+                  for (final t in sortieNeiges)
+                    DropdownMenuItem(
+                      value: t,
+                      child: Row(
+                        children: [
+                          SnowLogo(t),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(t, overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() => b.type = v ?? b.type),
               ),
-              onChanged: (v) => b.epaisseur = int.tryParse(v.trim()),
             ),
-          ),
-        ],
-        IconButton(
-          tooltip: 'Retirer',
-          icon: const Icon(Icons.close),
-          onPressed: () => setState(() => s.neige.remove(b)),
+            IconButton(
+              tooltip: 'Retirer',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() => s.neige.remove(b)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: TextFormField(
+                initialValue: b.altitudes,
+                decoration: const InputDecoration(
+                  labelText: 'Altitudes',
+                  hintText: '1800-2400 m',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onChanged: (v) => b.altitudes = v,
+              ),
+            ),
+            if (sortiePoudres.contains(b.type)) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextFormField(
+                  initialValue: b.epaisseur?.toString() ?? '',
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'cm',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => b.epaisseur = int.tryParse(v.trim()),
+                ),
+              ),
+            ],
+            // Aligné sur le menu : largeur du bouton « Retirer ».
+            const SizedBox(width: 48),
+          ],
         ),
       ],
     ),
@@ -2101,27 +2120,24 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
     ];
     final neige = (s.data['neige'] as List? ?? const [])
         .whereType<Map>()
-        .map((m) => SnowBand.fromJson(m.cast<String, dynamic>()).toString())
+        .map((m) => SnowBand.fromJson(m.cast<String, dynamic>()))
         .toList();
-    Widget section(String t, String? v) => v == null
-        ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  t,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(v),
-              ],
-            ),
-          );
+    Widget titled(String t, List<Widget> children) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            t,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
+          const SizedBox(height: 2),
+          ...children,
+        ],
+      ),
+    );
+    Widget section(String t, String? v) =>
+        v == null ? const SizedBox.shrink() : titled(t, [Text(v)]);
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.6,
@@ -2179,7 +2195,20 @@ class _PublishedSortieSheetState extends State<PublishedSortieSheet> {
           else if (s.data['meteo_juste'] == true)
             section('Météo', 'Spot avait raison.'),
           section('Commentaire sur la météo', s.s('meteo_commentaire')),
-          section('Neige', neige.isEmpty ? null : neige.join('\n')),
+          if (neige.isNotEmpty)
+            titled('Neige', [
+              for (final b in neige)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      SnowLogo(b.type),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(b.toString())),
+                    ],
+                  ),
+                ),
+            ]),
           section('Avalanches observées', s.s('avalanches')),
           section('Commentaire', s.s('commentaire')),
           if (s.photos > 0) ...[
