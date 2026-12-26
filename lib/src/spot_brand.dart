@@ -245,6 +245,9 @@ class SpotLayout {
   final double scale;
   final Rect dot;
 
+  /// Haut du mot « Spot » (haut du t).
+  double get wordTop => origin.dy - _top * scale;
+
   /// Même logo, de l'autre côté d'un écran de largeur [width] (gauchers).
   SpotLayout mirrored(double width) => SpotLayout(
     origin: origin,

@@ -10,6 +10,8 @@ Chaque flux affiché a sa légende dans le bandeau du bas, avec la source ou le 
 
 **Cartes hors ligne** : l'icône de téléchargement à côté du menu « Fond de carte » télécharge la carte affichée, au niveau de détail choisi (10 000 tuiles au plus). Réglages complets et zones déjà téléchargées : Paramètres > Cartes > Réglages des cartes (fond swisstopo ou IGN, pentes en option, zoom choisi, 30 000 tuiles au plus). OpenTopoMap interdit le téléchargement en masse et n'est pas proposé.
 
+**Trois modes**, choisis dans le Menu : Spot Neige, Spot Vent et Spotidien. À la première ouverture, Spot Neige du 15 octobre au 31 mars et Spot Vent du 1er avril au 14 octobre ; ensuite, toujours le dernier mode choisi. Un court tuto (`lib/src/modes_intro.dart`), dessiné par l'appli pour marcher sans réseau, les présente une fois, avant les vidéos.
+
 **Mode Neige** (volet du point jaune) :
 - **Pentes > 30°** (IGN et swisstopo) avec opacité réglable et légende.
 - **Risque d'avalanche** : bulletins officiels Météo-France (BRA) et SLF, publiés au format commun EAWS. Couleur par massif, toucher un massif affiche le bulletin complet (danger par altitude, stabilité, qualité de la neige, météo, tendance) et un lien direct vers le BRA officiel en PDF (France) ou la page du massif (Suisse, Euregio). Bulletin du lendemain dès sa publication.

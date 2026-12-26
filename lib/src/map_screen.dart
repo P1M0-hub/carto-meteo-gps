@@ -32,6 +32,7 @@ import 'layers.dart';
 import 'legal.dart';
 import 'meteo3d.dart';
 import 'map_download.dart';
+import 'modes_intro.dart' show modeIcon;
 import 'offline.dart';
 import 'om_cache.dart';
 import 'hut_sheet.dart';
@@ -457,6 +458,8 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
+    // Avant le reste : reconnaît une première ouverture.
+    final mode = await loadSpotMode();
     // OpenTopoMap devient le fond par défaut (une fois, pour tout le monde).
     if (p.getBool('defaultOpenTopo') != true) {
       await p.setString('layer', _defaultLayer.id);
@@ -469,10 +472,7 @@ class _MapScreenState extends State<MapScreen> {
       await p.setBool('defaultCopernicus', true);
     }
     final id = p.getString('layer');
-    _mode = SpotMode.values.firstWhere(
-      (m) => m.name == p.getString('mode'),
-      orElse: () => SpotMode.neige,
-    );
+    _mode = mode;
     // Premier affichage sans aucun filtre : l'utilisateur choisit ensuite.
     final fieldName = p.getString('field_$_m') ?? '';
     setState(() {
@@ -2540,11 +2540,7 @@ class _MapScreenState extends State<MapScreen> {
                         RadioListTile<SpotMode>(
                           value: m,
                           dense: true,
-                          secondary: Icon(switch (m) {
-                            SpotMode.neige => Icons.ac_unit,
-                            SpotMode.vent => Icons.air,
-                            SpotMode.simple => Icons.wb_sunny_outlined,
-                          }),
+                          secondary: Icon(modeIcon(m)),
                           title: Text(
                             m.title,
                             style: const TextStyle(fontSize: 16),
@@ -2810,7 +2806,7 @@ class _MapScreenState extends State<MapScreen> {
                       leading: const Icon(Icons.play_circle_outline),
                       title: const Text('Voir le tuto'),
                       subtitle: const Text(
-                        'Toutes les vidéos à la suite, ou une seule',
+                        'Tous les tutos à la suite, ou un seul',
                       ),
                       onTap: () => Navigator.of(ctx).push(
                         MaterialPageRoute<void>(
