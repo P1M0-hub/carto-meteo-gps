@@ -288,6 +288,7 @@ class _MapScreenState extends State<MapScreen> {
 
   SpotMode _mode = SpotMode.neige;
   bool get _neige => _mode == SpotMode.neige;
+  bool get _vent => _mode == SpotMode.vent;
   String get _m => _mode.name;
 
   @override
@@ -502,7 +503,7 @@ class _MapScreenState extends State<MapScreen> {
       _webcams =
           p.getBool('webcams_$_m') ??
           (_neige && (p.getBool('webcams') ?? false));
-      _balises = !_neige && (p.getBool('windStations') ?? false);
+      _balises = _vent && (p.getBool('windStations') ?? false);
       _huts = _fluxIds.contains('huts') && (p.getBool('huts_$_m') ?? false);
       _avalanche = _neige && (p.getBool('avalanche') ?? false);
       _outings = _outingsAvailable && _neige && (p.getBool('outings') ?? false);
@@ -528,7 +529,7 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
-  /// Passe en mode Neige ou Vent : chaque mode garde ses propres couches.
+  /// Change de mode : chaque mode garde ses propres couches.
   Future<void> _setMode(SpotMode m) async {
     if (m == _mode) return;
     await _savePrefs();
@@ -572,7 +573,7 @@ class _MapScreenState extends State<MapScreen> {
     }
     await p.setString('field_$_m', _wField?.name ?? '');
     await p.setBool('webcams_$_m', _webcams);
-    if (!_neige) await p.setBool('windStations', _balises);
+    if (_vent) await p.setBool('windStations', _balises);
     await p.setBool('huts_$_m', _huts);
     if (_neige) {
       await p.setBool('avalanche', _avalanche);
@@ -783,6 +784,7 @@ class _MapScreenState extends State<MapScreen> {
     MaterialPageRoute<void>(
       builder: (_) => Meteo3dPage(
         point: pl.point,
+        mode: _mode,
         name: pl.name == 'Point choisi' ? null : pl.name,
         onGram: () {
           Navigator.of(context).pop();
@@ -1829,10 +1831,11 @@ class _MapScreenState extends State<MapScreen> {
           'snowDepth',
           'freshSnow',
         ]
-      : const [
+      : [
           'temperature',
           'wind',
-          'balises',
+          // Mode simple : comme le mode Vent, sans les balises.
+          if (_vent) 'balises',
           'pressure',
           'thunder',
           'cloudCover',
@@ -1931,7 +1934,7 @@ class _MapScreenState extends State<MapScreen> {
                         const SpotSmall(size: 28),
                         const Spacer(),
                         Text(
-                          'Mode ${_mode.label}',
+                          _mode.title,
                           style: const TextStyle(color: spotYellow),
                         ),
                       ],
@@ -2527,17 +2530,19 @@ class _MapScreenState extends State<MapScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: SegmentedButton<SpotMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: SpotMode.neige,
-                        icon: Icon(Icons.ac_unit),
-                        label: Text('Neige'),
-                      ),
-                      ButtonSegment(
-                        value: SpotMode.vent,
-                        icon: Icon(Icons.air),
-                        label: Text('Vent'),
-                      ),
+                    // Les trois noms doivent tenir sur un petit écran.
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final m in SpotMode.values)
+                        ButtonSegment(
+                          value: m,
+                          icon: Icon(switch (m) {
+                            SpotMode.neige => Icons.ac_unit,
+                            SpotMode.vent => Icons.air,
+                            SpotMode.simple => Icons.wb_sunny_outlined,
+                          }),
+                          label: Text(m.label),
+                        ),
                     ],
                     selected: {_mode},
                     onSelectionChanged: (v) async {

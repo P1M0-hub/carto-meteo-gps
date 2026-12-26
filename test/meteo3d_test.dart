@@ -1,6 +1,7 @@
 import 'package:carto_meteo_gps/src/country_grid.dart';
 import 'package:carto_meteo_gps/src/meteo3d.dart';
 import 'package:carto_meteo_gps/src/om_cache.dart';
+import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -9,7 +10,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('page 3D : MapLibre embarqué et point de départ', () async {
-    final h = await meteo3dHtml(const LatLng(45.045, 6.306), 'La Grave');
+    final h = await meteo3dHtml(
+      const LatLng(45.045, 6.306),
+      'La Grave',
+      SpotMode.neige,
+    );
     expect(h, isNot(contains('<!--MAPLIBRE')));
     expect(h, isNot(contains('unpkg.com')));
     expect(
@@ -24,6 +29,15 @@ void main() {
       h.indexOf('window.SPOT_START'),
       lessThan(h.indexOf('const START = window.SPOT_START')),
     );
+  });
+
+  test('page 3D : neige au sol en mode Neige seulement', () async {
+    const p = LatLng(45.045, 6.306);
+    for (final mode in SpotMode.values) {
+      final snow = mode == SpotMode.neige;
+      expect(await meteo3dHtml(p, null, mode), contains('"snow":$snow,'));
+      expect(meteo3dWebUrl(p, null, mode).contains('neige=0'), !snow);
+    }
   });
 
   test('pays des points', () {
@@ -51,7 +65,7 @@ void main() {
     );
     expect(model3dAt(zermatt).id, 'pimo_ch');
     expect(model3dAt(triglav).id, 'auto_light');
-    final h = await meteo3dHtml(triglav, null);
+    final h = await meteo3dHtml(triglav, null, SpotMode.simple);
     expect(h, contains('"models":["best_match"],"source":"auto_light"'));
 
     // Pimotatique : le choix de Spot reste, sauf hors des cinq pays.

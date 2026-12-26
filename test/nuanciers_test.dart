@@ -247,7 +247,7 @@ void main() {
       expect(find.text('Isotherme 0 °C'), snow ? findsOneWidget : findsNothing);
       expect(
         find.text('Vent moyen (couleurs de la carte)'),
-        snow ? findsNothing : findsOneWidget,
+        mode == SpotMode.vent ? findsOneWidget : findsNothing,
       );
       if (out != null) {
         await tester.runAsync(() async {

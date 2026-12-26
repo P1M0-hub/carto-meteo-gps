@@ -282,6 +282,26 @@ const pointInfo = <(String, String)>[
   ),
 ];
 
+/// Bouton « i » de la fiche hors du mode Neige.
+const pointInfoNoSnow = <(String, String)>[
+  (
+    'Température et vent',
+    'Prévus pour l\'heure en cours par le modèle choisi : température à 2 m et '
+        'température ressentie, vent moyen et rafales à 10 m.',
+  ),
+  (
+    'Neige',
+    'Le météogramme montre la neige qui tombe. La neige au sol, l\'isotherme '
+        '0 °C et le danger d\'avalanche sont dans Spot Neige (Menu).',
+  ),
+  (
+    'Sources',
+    'Open-Meteo.com (CC BY 4.0) : Météo-France, MétéoSuisse, ECMWF et les '
+        'autres modèles affichés sous le météogramme.\n'
+        '« — » : donnée absente du modèle.',
+  ),
+];
+
 /// Bulletins d'avalanche gardés pour les fiches suivantes.
 Future<AvalancheData>? _avalancheFuture;
 
@@ -329,8 +349,11 @@ class _WeatherPageState extends State<WeatherPage> {
 
   void _reload() => setState(() {
     _future = fetchWeather(widget.point);
-    _density = _loadDensity();
-    _snowType = _loadSnowType();
+    // Demandées seulement par les cases du mode Neige.
+    if (widget.mode.showsSnow) {
+      _density = _loadDensity();
+      _snowType = _loadSnowType();
+    }
   });
 
   /// Webcams à moins de 20 km, les plus proches d'abord.
@@ -441,6 +464,7 @@ class _WeatherPageState extends State<WeatherPage> {
                               MaterialPageRoute<void>(
                                 builder: (_) => Meteo3dPage(
                                   point: widget.point,
+                                  mode: widget.mode,
                                   name: name,
                                 ),
                               ),
@@ -704,6 +728,27 @@ class _WeatherPageState extends State<WeatherPage> {
     final snowCm = n.snowDepth.isNaN ? null : (n.snowDepth * 100).round();
     final segs = w.segments;
     final hm = DateFormat('EEE d à HH', 'fr_FR');
+    final windTile = _tile(
+      context,
+      'Vent',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            n.windSpeed.isNaN
+                ? '—'
+                : '${(n.windSpeed / 1.852).round()} nds '
+                      '${windDirectionName(n.windDirection)}',
+            style: big,
+          ),
+          if (!n.windGusts.isNaN)
+            Text(
+              'rafales ${(n.windGusts / 1.852).round()} nds',
+              style: t.bodySmall,
+            ),
+        ],
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -718,77 +763,87 @@ class _WeatherPageState extends State<WeatherPage> {
                 style: t.bodySmall,
               ),
             ),
-            const InfoButton(title: 'Neige et vent', sections: pointInfo),
+            widget.mode.showsSnow
+                ? const InfoButton(title: 'Neige et vent', sections: pointInfo)
+                : const InfoButton(
+                    title: 'Température et vent',
+                    sections: pointInfoNoSnow,
+                  ),
           ],
         ),
-        _tileRow([
-          _tile(
-            context,
-            'Hauteur de neige',
-            Text(snowCm == null ? '—' : '$snowCm cm', style: big),
-          ),
-          const SizedBox(width: 8),
-          _tile(
-            context,
-            'Neige fraîche',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _freshSnow(context, '3 jours passés', w.freshSnow3d),
-                const SizedBox(height: 6),
-                _freshSnow(context, '3 jours à venir', w.freshSnowNext3d()),
-              ],
+        if (widget.mode.showsSnow) ...[
+          _tileRow([
+            _tile(
+              context,
+              'Hauteur de neige',
+              Text(snowCm == null ? '—' : '$snowCm cm', style: big),
             ),
-          ),
-          const SizedBox(width: 8),
-          _tile(
-            context,
-            'Eau dans la neige',
-            FutureBuilder<double>(
-              future: _density,
-              builder: (_, snap) => snap.connectionState != ConnectionState.done
-                  ? Text('…', style: t.bodyMedium)
-                  : SnowWaterGauge(
-                      mm: snowWaterMm(n.snowDepth, snap.data ?? double.nan),
-                    ),
+            const SizedBox(width: 8),
+            _tile(
+              context,
+              'Neige fraîche',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _freshSnow(context, '3 jours passés', w.freshSnow3d),
+                  const SizedBox(height: 6),
+                  _freshSnow(context, '3 jours à venir', w.freshSnowNext3d()),
+                ],
+              ),
             ),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        _tileRow([
-          _tile(
-            context,
-            'Vent',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  n.windSpeed.isNaN
-                      ? '—'
-                      : '${(n.windSpeed / 1.852).round()} nds '
-                            '${windDirectionName(n.windDirection)}',
-                  style: big,
-                ),
-                if (!n.windGusts.isNaN)
+            const SizedBox(width: 8),
+            _tile(
+              context,
+              'Eau dans la neige',
+              FutureBuilder<double>(
+                future: _density,
+                builder: (_, snap) =>
+                    snap.connectionState != ConnectionState.done
+                    ? Text('…', style: t.bodyMedium)
+                    : SnowWaterGauge(
+                        mm: snowWaterMm(n.snowDepth, snap.data ?? double.nan),
+                      ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          _tileRow([
+            windTile,
+            const SizedBox(width: 8),
+            _snowTypeTile(context, n.snowDepth),
+            const SizedBox(width: 8),
+            _avalancheTile(context),
+          ]),
+          if (n.snowDepth >= 0.05) ...[
+            const SizedBox(height: 6),
+            Text(snowAspectNote, style: t.bodySmall),
+          ],
+        ] else
+          _tileRow([
+            _tile(
+              context,
+              'Température',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    'rafales ${(n.windGusts / 1.852).round()} nds',
-                    style: t.bodySmall,
+                    n.temperature.isNaN ? '—' : '${n.temperature.round()} °C',
+                    style: big,
                   ),
-              ],
+                  if (!n.apparentTemperature.isNaN)
+                    Text(
+                      'ressentie ${n.apparentTemperature.round()} °C',
+                      style: t.bodySmall,
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          _snowTypeTile(context, n.snowDepth),
-          const SizedBox(width: 8),
-          _avalancheTile(context),
-        ]),
-        if (n.snowDepth >= 0.05) ...[
-          const SizedBox(height: 6),
-          Text(snowAspectNote, style: t.bodySmall),
-        ],
+            const SizedBox(width: 8),
+            windTile,
+          ]),
         const SizedBox(height: 14),
         Text(
-          'Météogramme ${widget.mode.label.toLowerCase()}, '
+          'Météogramme '
           '${(w.hours.length / 24).round()} jours',
           style: t.titleSmall,
         ),
@@ -895,7 +950,7 @@ class _WeatherPageState extends State<WeatherPage> {
               ],
             ),
           ),
-          if (d.snowCm >= 0.5)
+          if (widget.mode.showsSnow && d.snowCm >= 0.5)
             Text(
               '❄ ${d.snowCm.round()} cm',
               style: t.bodySmall?.copyWith(color: const Color(0xFFFF4FB0)),

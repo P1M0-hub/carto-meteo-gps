@@ -10,11 +10,10 @@ import 'weather_layers.dart'
     as layers
     show colorFor, radarColor, radarEstimateColor, windScale;
 
-/// Météogramme sur toute l'échéance (5 jours), en bandeaux dont l'ordre
-/// dépend du mode de Spot :
-/// - neige : neige fraîche cumulée, nuages et précipitations avec l'isotherme
-///   0 °C, température, soleil, vent ;
-/// - vent : vent en grand, nuages et précipitations, soleil, température.
+/// Météogramme sur toute l'échéance (5 jours) en 4 bandeaux : température,
+/// soleil, nuages par altitude avec les précipitations, vent en nœuds. En
+/// mode Neige, l'isotherme 0 °C et les cm de neige fraîche s'y ajoutent ; en
+/// mode Vent, le vent passe en premier et en grand.
 class Meteogram extends StatelessWidget {
   const Meteogram({
     super.key,
@@ -112,7 +111,6 @@ class _MeteogramKey extends StatelessWidget {
         Text(t, style: style),
       ],
     );
-    final snow = mode == SpotMode.neige;
     return Wrap(
       spacing: 10,
       runSpacing: 4,
@@ -146,18 +144,16 @@ class _MeteogramKey extends StatelessWidget {
             line: true,
           ),
         ],
-        if (snow) ...[
+        if (mode.showsSnow)
           dot(MeteogramPainter.freezingColor, 'Isotherme 0 °C', line: true),
-          dot(
-            MeteogramPainter.snowColor,
-            'Neige fraîche cumulée, sans tassement',
-            line: true,
-          ),
-        ],
         dot(MeteogramPainter.sunColor, 'Soleil'),
         dot(
-          snow ? MeteogramPainter.windColor : MeteogramPainter.meanWindColor,
-          snow ? 'Vent moyen' : 'Vent moyen (couleurs de la carte)',
+          mode == SpotMode.vent
+              ? MeteogramPainter.meanWindColor
+              : MeteogramPainter.windColor,
+          mode == SpotMode.vent
+              ? 'Vent moyen (couleurs de la carte)'
+              : 'Vent moyen',
           line: true,
         ),
         dot(MeteogramPainter.gustColor, 'Rafales', line: true),
@@ -196,7 +192,7 @@ class MeteogramPainter extends CustomPainter {
     DateTime? now,
   }) : now = now ?? DateTime.now();
   final SpotMode mode;
-  bool get _snow => mode == SpotMode.neige;
+  bool get _windFirst => mode == SpotMode.vent;
   final List<RadarHour?> radar;
   RadarHour? _radar(int i) => i < radar.length ? radar[i] : null;
   final List<HourlyWeather> h;
@@ -211,26 +207,23 @@ class MeteogramPainter extends CustomPainter {
   static const tempH = 130.0;
   static const sunH = 46.0;
   static const cloudH = 120.0;
-  static const snowH = 130.0;
 
   /// Espace entre deux bandeaux : heures, puis unité du suivant.
   static const _gap = 22.0;
 
-  // Haut de chaque bandeau, dans l'ordre du mode. Un peu plus de place
-  // au-dessus du soleil (lever, coucher) et des nuages (nom du radar).
-  static const snowTop = headerH;
-  double get windTop => _snow ? sunTop + sunH + _gap : headerH;
-  double get windH => _snow ? 104 : 200;
-  double get cloudTop =>
-      (_snow ? snowTop + snowH : windTop + windH) + _gap + 10;
-  double get tempTop => _snow ? cloudTop + cloudH + _gap : sunTop + sunH + _gap;
+  // Haut de chaque bandeau, dans l'ordre du mode. Le soleil demande 12 px de
+  // plus au-dessus de lui pour les heures de lever et de coucher.
+  double get tempTop => _windFirst ? sunTop + sunH + _gap : headerH;
   double get sunTop =>
-      (_snow ? tempTop + tempH : cloudTop + cloudH) + _gap + 12;
+      (_windFirst ? cloudTop + cloudH : tempTop + tempH) + _gap + 12;
+  double get cloudTop => (_windFirst ? windTop + windH : sunTop + sunH) + _gap;
+  double get windTop => _windFirst ? headerH : cloudTop + cloudH + _gap;
+  double get windH => _windFirst ? 200 : 104;
 
   /// Hauteur totale du dessin.
   static double heightFor(SpotMode mode) {
     final p = MeteogramPainter(const [], 1, mode: mode);
-    return (p._snow ? p.windTop + p.windH : p.tempTop + tempH) + 18;
+    return (p._windFirst ? p.tempTop + tempH : p.windTop + p.windH) + 18;
   }
 
   static const sunColor = Color(0xFFF2B800);
@@ -318,7 +311,6 @@ class MeteogramPainter extends CustomPainter {
     double x(num i) => left + i * px + px / 2;
     final right = left + n * px;
     final panels = [
-      if (_snow) (snowTop, snowH),
       (tempTop, tempH),
       (sunTop, sunH),
       (cloudTop, cloudH),
@@ -387,7 +379,6 @@ class MeteogramPainter extends CustomPainter {
     }
     dayLabel(dayStart, n - 1);
 
-    if (_snow) _paintFreshSnow(c, x, right);
     _paintTemperature(c, x, right);
     _paintSun(c, x, right);
     _paintClouds(c, x, right);
@@ -883,7 +874,10 @@ class MeteogramPainter extends CustomPainter {
       }
     }
 
-    if (_snow) _paintFreezingLevel(c, x, right, yA, maxKm);
+    if (mode.showsSnow) {
+      _paintFreezingLevel(c, x, right, yA, maxKm);
+      _paintDailySnow(c, x);
+    }
     for (final r in [0.0, rMax / 2, rMax]) {
       _text(
         c,
@@ -978,117 +972,36 @@ class MeteogramPainter extends CustomPainter {
     }
   }
 
-  // ---------------------------------------------------------- Neige fraîche
-
-  /// Neige tombée dans l'heure (cm) : celle du modèle, sinon déduite des
-  /// précipitations (0,7 mm d'eau par cm). NaN si rien n'est donné.
-  static double _freshCm(HourlyWeather w) =>
-      w.snowfall.isNaN ? w.snowWater / 0.7 : w.snowfall;
-
-  /// Neige fraîche cumulée depuis la première heure, et total de chaque jour.
-  void _paintFreshSnow(Canvas c, double Function(num) x, double right) {
+  /// Neige fraîche de chaque jour, en haut du bandeau des nuages.
+  void _paintDailySnow(Canvas c, double Function(num) x) {
     final n = h.length;
-    const bottom = snowTop + snowH;
-    _text(
-      c,
-      'cm',
-      const Offset(left - 12, snowTop - 6),
-      size: 9,
-      color: Colors.black54,
-    );
-    if (h.every((w) => _freshCm(w).isNaN)) {
-      _text(
-        c,
-        'neige fraîche non fournie',
-        const Offset(left + 6, snowTop + snowH / 2),
-        color: Colors.black54,
-        center: false,
-      );
-      return;
-    }
-    // Cumul à la fin de chaque heure.
-    var sum = 0.0;
-    final cumul = [for (final w in h) sum += _orZero(_freshCm(w))];
-    final step = sum <= 9
-        ? 2
-        : sum <= 24
-        ? 5
-        : sum <= 48
-        ? 10
-        : sum <= 96
-        ? 20
-        : 50;
-    final sMax = math.max(10, (sum / step).ceil() * step).toDouble();
-    // Place en haut pour le nom du modèle et les totaux de chaque jour.
-    const plotTop = snowTop + 34;
-    double yN(double cm) => bottom - (bottom - plotTop) * cm / sMax;
-    final grid = Paint()
-      ..color = Colors.black12
-      ..strokeWidth = 1;
-    for (var v = 0; v <= sMax; v += step) {
-      final y = yN(v.toDouble());
-      _text(c, '$v', Offset(left - 12, y), size: 9);
-      if (v > 0) c.drawLine(Offset(left, y), Offset(right, y), grid);
-    }
-
-    final curve = Path()..moveTo(left, bottom);
-    for (var i = 0; i < n; i++) {
-      curve.lineTo(left + (i + 1) * px, yN(cumul[i]));
-    }
-    c.drawPath(
-      Path.from(curve)
-        ..lineTo(right, bottom)
-        ..close(),
-      Paint()..color = snowColor.withValues(alpha: 0.18),
-    );
-    c.drawPath(
-      curve,
-      Paint()
-        ..color = snowColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
-        ..strokeJoin = StrokeJoin.round,
-    );
-
-    if (sum < 0.5) {
-      _text(
-        c,
-        'pas de neige prévue',
-        const Offset(left + 6, snowTop + snowH / 2),
-        color: Colors.black54,
-        center: false,
-      );
-      return;
-    }
-    // Total de chaque jour.
     var a = 0;
     for (var i = 1; i <= n; i++) {
       if (i < n && h[i].time.day == h[a].time.day) continue;
-      final cm = cumul[i - 1] - (a == 0 ? 0 : cumul[a - 1]);
+      var cm = 0.0;
+      for (var k = a; k < i; k++) {
+        final w = h[k];
+        if (!w.snowfall.isNaN) {
+          cm += w.snowfall;
+        } else if (!w.snowWater.isNaN) {
+          cm += w.snowWater / 0.7;
+        }
+      }
       if (cm >= 0.5 && i - a >= 5) {
         final mid = (x(a) + x(i - 1)) / 2;
         _text(
           c,
-          '${cm.round()} cm',
-          Offset(mid + 6, snowTop + 24),
-          size: 12,
+          '${cm < 1.5 ? '1' : cm.round()} cm',
+          Offset(mid + 6, cloudTop + 10),
+          size: 11,
           color: snowColor,
           weight: FontWeight.bold,
           background: const Color(0xDDFFFFFF),
         );
-        _flake(c, Offset(mid - 22, snowTop + 24), 5, snowColor);
+        _flake(c, Offset(mid - 20, cloudTop + 10), 5, snowColor);
       }
       a = i;
     }
-    // Total de la période, au bout de la courbe.
-    _text(
-      c,
-      '${sum.round()}',
-      Offset(right + 13, yN(sum)),
-      size: 12,
-      color: snowColor,
-      weight: FontWeight.bold,
-    );
   }
 
   /// Bande au-dessus des nuages : bleu sur les heures mesurées par le radar,
@@ -1149,15 +1062,15 @@ class MeteogramPainter extends CustomPainter {
     final wMax = math.max(15.0, (top / 5).ceil() * 5.0 + 5);
     // En haut : les flèches ; en mode vent, aussi le nom du modèle au-dessus
     // et la direction en lettres dessous.
-    final arrowY = windTop + (_snow ? 11 : 27);
-    final plotTop = windTop + (_snow ? 22 : 50);
+    final arrowY = windTop + (_windFirst ? 27 : 11);
+    final plotTop = windTop + (_windFirst ? 50 : 22);
     final plotH = windTop + windH - plotTop;
     double yW(double v) => plotTop + plotH * (1 - v / wMax);
     final step = wMax <= 20 ? 5 : (wMax <= 40 ? 10 : 20);
     for (var v = 0; v <= wMax; v += step) {
       _text(c, '$v', Offset(left - 12, yW(v.toDouble())), size: 9);
     }
-    if (!_snow) {
+    if (_windFirst) {
       final grid = Paint()
         ..color = Colors.black12
         ..strokeWidth = 1;
@@ -1216,37 +1129,17 @@ class MeteogramPainter extends CustomPainter {
       Paint()
         ..color = gustColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = _snow ? 1.8 : 2.6,
+        ..strokeWidth = _windFirst ? 2.6 : 1.8,
     );
     c.drawPath(
       line((e) => e.windSpeed),
       Paint()
-        ..color = _snow ? windColor : meanWindColor
+        ..color = _windFirst ? meanWindColor : windColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = _snow ? 3 : 1.6,
+        ..strokeWidth = _windFirst ? 1.6 : 3,
     );
 
-    if (_snow) {
-      // À partir de 60 km/h de rafales, le vent travaille la neige (même
-      // seuil que le type de neige).
-      final y = yW(kn(60));
-      if (y > plotTop) {
-        final p = Paint()
-          ..color = Colors.black54
-          ..strokeWidth = 1;
-        for (var xx = left; xx < right; xx += 6) {
-          c.drawLine(Offset(xx, y), Offset(xx + 3, y), p);
-        }
-        _text(
-          c,
-          '60 km/h : neige travaillée par le vent',
-          Offset(left + 4, y - 6),
-          size: 8.5,
-          color: Colors.black54,
-          center: false,
-        );
-      }
-    } else {
+    if (_windFirst) {
       // Plus forte rafale de chaque jour.
       var a = 0;
       for (var i = 1; i <= n; i++) {
@@ -1298,7 +1191,7 @@ class MeteogramPainter extends CustomPainter {
       );
       c.restore();
       // D'où vient le vent, en lettres.
-      if (!_snow && h[i].time.hour % 6 == 0) {
+      if (_windFirst && h[i].time.hour % 6 == 0) {
         _text(
           c,
           windDirectionName(d),

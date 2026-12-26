@@ -3,13 +3,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'spot_server.dart';
 
-/// Les deux modes de Spot, choisis sur l'écran d'accueil.
+/// Les modes de Spot, choisis dans le Menu. [name] est enregistré sur
+/// le téléphone : pour renommer un mode, ne changer que [label].
 enum SpotMode {
   neige('Neige'),
-  vent('Vent');
+  vent('Vent'),
+
+  /// La météo simplement : ni neige, ni balises de vent.
+  simple('Balade');
 
   const SpotMode(this.label);
   final String label;
+
+  /// Nom complet : « Spot Neige », « Spot Vent »…
+  String get title => 'Spot $label';
+
+  /// Données de neige (hauteur, cumuls, avalanches) : mode Neige seulement.
+  /// La neige qui tombe reste montrée partout.
+  bool get showsSnow => this == neige;
 }
 
 /// Clé gratuite de l'API Windy Webcams (https://api.windy.com/keys).
