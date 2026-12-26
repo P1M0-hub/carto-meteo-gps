@@ -15,7 +15,8 @@ import 'meteogram.dart';
 import 'om_cache.dart';
 import 'settings.dart';
 import 'snow.dart';
-import 'snow_type.dart';
+import 'snow_day.dart';
+import 'snow_type_sheet.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
 import 'webcam_view.dart';
@@ -195,7 +196,7 @@ class WeatherPage extends StatefulWidget {
   final double debugSnowDensity;
 
   /// Pour les aperçus : type de neige, avec [debugWeather].
-  final SnowType? debugSnowType;
+  final SnowTypeForecast? debugSnowType;
 
   /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
   final String? title;
@@ -231,19 +232,22 @@ const pointInfo = <(String, String)>[
   ),
   (
     'Type de neige',
-    'Estimation pour l\'heure actuelle, d\'après 7 jours de météo ECMWF '
-        '(9 km) :\n'
-        '• Poudreuse : au moins 10 cm tombés en 3 jours, sans dégel depuis, '
-        'vent moyen sous 30 km/h.\n'
+    'Estimation d\'après 7 jours de météo ECMWF (9 km), et évolution '
+        'd\'ici 17 h. Toucher la case donne les heures et le lendemain :\n'
+        '• Poudreuse : au moins 10 cm tombés en 3 jours, sans dégel ni vent '
+        'fort depuis.\n'
+        '• Travaillée par le vent : neige froide, avec au moins 3 heures de '
+        'rafales à 60 km/h ou plus en 3 jours.\n'
+        '• Vieille neige froide : aucun dégel en 7 jours, air resté sous '
+        '-2 °C.\n'
+        '• Tassée : il y a eu un réchauffement (-2 °C ou plus), mais pas '
+        'de dégel.\n'
         '• Béton : neige transformée (12 h de dégel ou 5 mm de pluie), '
         'regelée depuis 4 h ou plus.\n'
         '• Moquette : béton qui dégèle depuis 2 h au plus.\n'
         '• Soupe : dégel depuis 3 h ou plus, ou pluie récente.\n'
         '• Croûte : fine couche regelée après un dégel court, ou regel de '
         'moins de 4 h.\n'
-        '• Tassée : neige froide sans dégel depuis 7 jours et moins de 10 cm '
-        'de fraîche, ou neige fraîche soufflée par un vent de 30 km/h ou '
-        'plus.\n'
         'Neige damée ou trafolée : la météo ne permet pas de la reconnaître.',
   ),
   (
@@ -286,12 +290,12 @@ class _WeatherPageState extends State<WeatherPage> {
 
   /// Type de neige probable, null s'il manque des données ou si la demande a
   /// échoué (réseau, quota).
-  late Future<SnowType?> _snowType = _loadSnowType();
+  late Future<SnowTypeForecast?> _snowType = _loadSnowType();
 
-  Future<SnowType?> _loadSnowType() async {
+  Future<SnowTypeForecast?> _loadSnowType() async {
     if (widget.debugWeather != null) return widget.debugSnowType;
     try {
-      return await fetchSnowType(widget.point);
+      return await fetchSnowForecast(widget.point);
     } catch (_) {
       return null;
     }
@@ -540,6 +544,60 @@ class _WeatherPageState extends State<WeatherPage> {
     child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: tiles),
   );
 
+  /// Type de neige : évolution du jour. Touchée, la case donne les heures et
+  /// le lendemain.
+  Widget _snowTypeTile(BuildContext context, double depth) {
+    final t = Theme.of(context).textTheme;
+    final big = t.titleLarge?.copyWith(fontWeight: FontWeight.bold);
+    return Expanded(
+      child: FutureBuilder<SnowTypeForecast?>(
+        future: _snowType,
+        builder: (context, snap) {
+          const label = 'Type de neige';
+          if (depth < 0.05) {
+            return _tileBox(
+              context,
+              label,
+              Text('peu de neige', style: t.bodyMedium),
+            );
+          }
+          final f = snap.data;
+          if (f == null) {
+            final done = snap.connectionState == ConnectionState.done;
+            return _tileBox(
+              context,
+              label,
+              Text(done ? '—' : '…', style: done ? big : t.bodyMedium),
+            );
+          }
+          return _tileBox(
+            context,
+            label,
+            onTap: () => showSnowTypeSheet(context, f),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (f.summary.length <= 10)
+                  // « Poudreuse » tient en entier sur un petit écran.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(f.summary, style: big),
+                  )
+                else
+                  Text(
+                    f.summary,
+                    style: t.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                Text('estimation', style: t.bodySmall),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   /// Cumul de neige fraîche avec sa période.
   Widget _freshSnow(BuildContext context, String period, double cm) {
     final t = Theme.of(context).textTheme;
@@ -709,38 +767,14 @@ class _WeatherPageState extends State<WeatherPage> {
             ),
           ),
           const SizedBox(width: 8),
-          _tile(
-            context,
-            'Type de neige',
-            FutureBuilder<SnowType?>(
-              future: _snowType,
-              builder: (_, snap) {
-                if (n.snowDepth < 0.05) {
-                  return Text('peu de neige', style: t.bodyMedium);
-                }
-                if (snap.connectionState != ConnectionState.done) {
-                  return Text('…', style: t.bodyMedium);
-                }
-                final type = snap.data;
-                if (type == null) return Text('—', style: big);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // « Poudreuse » tient en entier sur un petit écran.
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(type.label, style: big),
-                    ),
-                    Text('estimation', style: t.bodySmall),
-                  ],
-                );
-              },
-            ),
-          ),
+          _snowTypeTile(context, n.snowDepth),
           const SizedBox(width: 8),
           _avalancheTile(context),
         ]),
+        if (n.snowDepth >= 0.05) ...[
+          const SizedBox(height: 6),
+          Text(snowAspectNote, style: t.bodySmall),
+        ],
         const SizedBox(height: 14),
         Text(
           'Météogramme ${(w.hours.length / 24).round()} jours',

@@ -1,6 +1,6 @@
 import 'package:carto_meteo_gps/src/om_cache.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
-import 'package:carto_meteo_gps/src/snow_type.dart';
+import 'package:carto_meteo_gps/src/snow_day.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,19 +24,20 @@ void main() {
     ('variable refusée', 400, '{"error":true,"reason":"invalid"}'),
     ('variable absente', 200, '{"hourly":{"time":["2026-12-26T10:00"]}}'),
   ]) {
-    test(
-      '$name : erreur ou valeur inconnue, jamais de faux résultat',
-      () async {
-        final c = MockClient((_) async => http.Response(body, code));
-        await expectLater(fetchSnowType(p, client: c), throwsException);
-        omCacheReset();
-        final d = await fetchSnowDensity(
-          p,
-          client: c,
-        ).catchError((Object _) => double.nan);
-        expect(d.isNaN, isTrue);
-      },
-    );
+    test('$name : valeur inconnue, jamais de faux résultat', () async {
+      final c = MockClient((_) async => http.Response(body, code));
+      final f = await fetchSnowForecast(
+        p,
+        client: c,
+      ).catchError((Object _) => null);
+      expect(f, isNull);
+      omCacheReset();
+      final d = await fetchSnowDensity(
+        p,
+        client: c,
+      ).catchError((Object _) => double.nan);
+      expect(d.isNaN, isTrue);
+    });
   }
 
   testWidgets('la fiche affiche « — » et le bouton « i »', (tester) async {
