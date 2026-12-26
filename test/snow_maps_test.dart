@@ -129,18 +129,6 @@ void main() {
       'hauteur': 1,
       'etendue': extent,
       'valable': DateTime.now().toUtc().toIso8601String(),
-      'tranches': [
-        {
-          'bas': 1000,
-          'haut': 2000,
-          'zones': {'CH-1111': 40},
-        },
-        {
-          'bas': 2000,
-          'haut': 3000,
-          'zones': {'CH-1111': 85},
-        },
-      ],
       'skiabilite': {
         'tranches': [
           {
@@ -175,21 +163,21 @@ void main() {
     final r = parseAlpsSnow(
       Uint8List.fromList(gzip.encode([...utf8.encode('$head\n'), 0, 9, 0])),
     );
-    expect(
-      [for (final b in r.bands) b.label],
-      ['1000 à 2000 m', '2000 à 3000 m'],
-    );
-    expect(r.bands.last.values, {'CH-1111': 85});
     expect(r.stations, 3);
     expect(r.skiBands.first.steps, [5, 10, 20, 30, 40]);
-    expect(r.ski['CH-1111']!.index, 1);
+    expect(r.ski['CH-1111']!.note, 1.5);
     expect(r.ski['CH-1111']!.depths, [0, 40]);
-    expect(r.ski['CH-2222']!.index, isNull);
+    expect(r.ski['CH-2222']!.note, isNull);
+    expect(skiNote(1.5), '1,5');
+    expect(skiNote(8 / 3), '2,7');
+    expect(skiNote(3), '3');
+    expect(skiColor(2), skiColors[2]);
+    expect(skiColor(5), skiColors[5]);
+    expect(skiColor(2.5), isNot(anyOf(skiColors[2], skiColors[3])));
     expect(r.ski['CH-2222']!.indices, [0, null]);
     expect(r.bulletins, {'FR-03'});
     expect(r.credits, 'MétéoSuisse, SLF, Météo-France');
     // L'ancien fichier, sans zones, reste lisible.
-    expect(parseAlpsSnow(alpsFile()).bands, isEmpty);
     expect(parseAlpsSnow(alpsFile()).ski, isEmpty);
 
     final zones = parseSnowZones(
@@ -418,11 +406,11 @@ void main() {
     expect(find.text(zoom), findsNothing);
     final p = await SharedPreferences.getInstance();
     expect(p.getString('snowSource'), 'hauteur');
-    expect(find.byType(SnowZonesLegend), findsNothing);
-    await tester.tap(find.widgetWithText(FilterChip, 'Neige par zone'));
+    expect(find.byType(SkiLegend), findsNothing);
+    await tester.tap(find.widgetWithText(FilterChip, 'Skiabilité'));
     await settle();
     expect(p.getString('snowSource'), 'zones');
-    expect(find.byType(SnowZonesLegend), findsOneWidget);
+    expect(find.byType(SkiLegend), findsOneWidget);
 
     // Le bouton « i » explique la vue affichée.
     await tester.tap(find.byIcon(Icons.info_outline));

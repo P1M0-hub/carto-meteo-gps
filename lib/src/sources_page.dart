@@ -88,11 +88,11 @@ class SourcesPage extends StatelessWidget {
       '1 km ; cartes du SLF : 250 m et 1 km',
     ],
     [
-      'Neige par zone',
-      'Hauteur moyenne dans chaque zone de bulletin d\'avalanche et indice de '
-          'skiabilité de 0 à 5, d\'après ICON-CH1, corrigé près des stations et '
-          'des relevés du SLF, et d\'après les bulletins en France. Ailleurs, '
-          'sans mesure. Zone vide : pas assez de terrain à cette altitude',
+      'Skiabilité',
+      'Note de 0 à 5 par zone de bulletin d\'avalanche, selon la hauteur '
+          'moyenne de neige d\'ICON-CH1, corrigée près des stations et des '
+          'relevés du SLF, et d\'après les bulletins en France. Ailleurs, sans '
+          'mesure',
       'MétéoSuisse ; SLF ; Météo-France ; contours EAWS',
       'par zone',
     ],

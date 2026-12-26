@@ -56,33 +56,32 @@ InfoSections snowInfo(SnowView view) => switch (view) {
   SnowView.zones => const [
     (
       'Ce que montre la carte',
-      'Le chiffre est la hauteur moyenne de neige, en cm, de chaque zone de '
-          'bulletin d\'avalanche, dans la tranche d\'altitude choisie. Touchez '
-          'une zone pour lire toutes ses valeurs.',
+      'Une note de 0 (rouge) à 5 (bleu foncé) par zone de bulletin '
+          'd\'avalanche, selon l\'épaisseur totale de neige. Touchez une zone '
+          'pour lire les hauteurs moyennes par altitude.',
     ),
     (
-      'Calcul',
-      'Chaque palier de 250 m compte autant dans la moyenne, pour comparer '
+      'Note',
+      'Chaque tranche d\'altitude gagne un point par palier atteint :\n'
+          '• de 500 à 1000 m : 5, 10, 20, 30 et 40 cm ;\n'
+          '• de 1000 à 2000 m : 10, 20, 40, 60 et 80 cm ;\n'
+          '• de 2000 à 3000 m : 15, 30, 60, 90 et 120 cm.\n'
+          'La note de la zone est la moyenne de ses tranches. Sans neige nulle '
+          'part : pas de couleur.',
+    ),
+    (
+      'Hauteurs',
+      'Chaque pas de 250 m compte autant dans la moyenne, pour comparer '
           'des zones au relief différent. La France est recalée sur les '
           'bulletins d\'avalanche, la Suisse sur les stations de mesure.',
     ),
     (
-      'Skiabilité',
-      'Indice de 0 (rouge) à 5 (bleu foncé), selon l\'épaisseur totale de neige. '
-          'Il monte d\'un point à chaque palier atteint :\n'
-          '• de 500 à 1000 m : 5, 10, 20, 30 et 40 cm ;\n'
-          '• de 1000 à 2000 m : 10, 20, 40, 60 et 80 cm ;\n'
-          '• de 2000 à 3000 m : 15, 30, 60, 90 et 120 cm.\n'
-          'La couleur de la zone est la moyenne de ces tranches. Sans neige '
-          'nulle part : pas de couleur. Cet indice ne dit rien de la qualité '
-          'de la neige ni du danger d\'avalanche.',
-    ),
-    (
       'Limites',
-      'Une moyenne cache de forts écarts selon le versant et le vent. '
+      'La note ne dit rien de la qualité de la neige ni du danger '
+          'd\'avalanche. Une moyenne cache de forts écarts selon le versant et '
+          'le vent. '
           'L\'Italie, l\'Autriche, l\'Allemagne et la Slovénie ne sont presque '
-          'pas corrigées : la fiche de la zone indique « sans mesure ». Zone '
-          'vide : pas assez de terrain à cette altitude.',
+          'pas corrigées : la fiche de la zone indique « sans mesure ».',
     ),
     (
       'Sources',

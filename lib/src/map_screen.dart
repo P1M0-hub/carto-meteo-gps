@@ -106,8 +106,6 @@ class _MapScreenState extends State<MapScreen> {
   };
   SnowView _snowView = SnowView.satellite;
 
-  /// Neige par zone : rang de la tranche d'altitude colorée.
-  int _zoneBand = 1;
   final _afterMove = TileUpdateTransformers.debounce(
     const Duration(milliseconds: 400),
   );
@@ -492,7 +490,6 @@ class _MapScreenState extends State<MapScreen> {
       }
       _dailyModel = modelById(p.getString('dailyModel') ?? 'best_match');
       _snowView = SnowView.of(p.getString('snowSource'));
-      _zoneBand = p.getInt('snowZoneBand') ?? 1;
       _slfOn = slfAvailable && (p.getBool('slfStations') ?? true);
       _slopes =
           _fluxIds.contains('slopes') && (p.getBool('slopes_$_m') ?? false);
@@ -568,7 +565,6 @@ class _MapScreenState extends State<MapScreen> {
     await p.setStringList('shownLayers', _shownLayerIds.toList());
     await p.setString('dailyModel', _dailyModel.id);
     await p.setString('snowSource', _snowView.id);
-    await p.setInt('snowZoneBand', _zoneBand);
     await p.setBool('slfStations', _slfOn);
     await p.setBool('slopes_$_m', _slopes);
     for (final e in _opacity.entries) {
@@ -667,25 +663,14 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  /// La skiabilité se choisit après les tranches d'altitude.
-  bool _showsSki(SnowRaster? map) =>
-      map != null && map.ski.isNotEmpty && _zoneBand >= map.bands.length;
-
-  ZoneBand? _shownBand(SnowRaster map) => map.bands.isEmpty
-      ? null
-      : map.bands[_zoneBand.clamp(0, map.bands.length - 1)];
-
-  /// Zone colorée sous [p], quand la neige par zone est affichée.
+  /// Zone colorée sous [p], quand la skiabilité est affichée.
   SnowZone? _zoneAt(LatLng p) {
     if (_wField != WeatherField.snowDepth || _snowView != SnowView.zones) {
       return null;
     }
-    final bands = _snowMaps.alps?.bands ?? const <ZoneBand>[];
     final ski = _snowMaps.alps?.ski ?? const <String, SkiZone>{};
     for (final z in _snowMaps.zones ?? const <SnowZone>[]) {
-      if ((ski.containsKey(z.id) ||
-              bands.any((b) => b.values.containsKey(z.id))) &&
-          z.contains(p)) {
+      if (ski.containsKey(z.id) && z.contains(p)) {
         return z;
       }
     }
@@ -694,7 +679,8 @@ class _MapScreenState extends State<MapScreen> {
 
   void _showSnowZone(SnowZone zone, LatLng p) {
     final map = _snowMaps.alps!;
-    final ski = map.ski[zone.id];
+    final ski = map.ski[zone.id]!;
+    final note = ski.note;
     final at = DateFormat('EEE d MMM à HH:mm', 'fr_FR').format(map.validAt);
     showModalBottomSheet<void>(
       context: context,
@@ -707,64 +693,51 @@ class _MapScreenState extends State<MapScreen> {
             children: [
               Text(zone.name, style: Theme.of(ctx).textTheme.titleMedium),
               const SizedBox(height: 4),
-              if (ski != null) ...[
-                Row(
-                  children: [
-                    if (ski.index != null) ...[
-                      Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          color: skiColors[ski.index!],
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: Text(
-                        ski.index == null
-                            ? 'Skiabilité : pas de neige'
-                            : 'Skiabilité : ${ski.index} sur 5'
-                                  '${ski.origin == 'modele' ? ' (sans mesure)' : ''}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
+              Row(
+                children: [
+                  if (note != null) ...[
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: skiColor(note),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
+                    const SizedBox(width: 8),
                   ],
-                ),
-                const SizedBox(height: 8),
-              ],
-              const Text('Hauteur moyenne de neige, selon l\'altitude :'),
-              const SizedBox(height: 4),
-              if (ski != null)
-                for (var i = map.skiBands.length - 1; i >= 0; i--)
-                  Text(
-                    'De ${map.skiBands[i].low} à ${map.skiBands[i].high} m : '
-                    '${ski.depths[i] == null ? 'pas assez de terrain' : '${ski.depths[i]} cm, indice ${ski.indices[i]}'}',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  )
-              else
-                for (final b in map.bands.reversed)
-                  Text(
-                    'De ${b.label} : '
-                    '${b.values[zone.id] == null ? 'pas assez de terrain' : '${b.values[zone.id]} cm'}',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      note == null
+                          ? 'Skiabilité : pas de neige'
+                          : 'Skiabilité : ${skiNote(note)} sur 5'
+                                '${ski.origin == 'modele' ? ' (sans mesure)' : ''}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text('Hauteur moyenne de neige, selon l\'altitude :'),
+              const SizedBox(height: 4),
+              for (var i = map.skiBands.length - 1; i >= 0; i--)
+                Text(
+                  'De ${map.skiBands[i].low} à ${map.skiBands[i].high} m : '
+                  '${ski.depths[i] == null ? 'pas assez de terrain' : '${ski.depths[i]} cm, note ${ski.indices[i]}'}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               const SizedBox(height: 4),
               Text(
                 map.bulletins.contains(zone.id)
                     ? 'D\'après les épaisseurs du dernier bulletin de '
                           'Météo-France (moyenne des versants nord et sud).'
-                    : ski?.origin == 'stations'
+                    : ski.origin == 'stations'
                     ? 'Modèle MétéoSuisse, $at, corrigé par les stations du '
                           'SLF proches.'
                     : 'Estimation du modèle MétéoSuisse, $at, sans mesure '
@@ -922,7 +895,7 @@ class _MapScreenState extends State<MapScreen> {
       alpsOnly: _satelliteOn || zones,
     );
     // Carte gardée d'avant l'arrivée des zones : on la relit une fois.
-    if (zones && !force && _snowMaps.alps?.bands.isEmpty == true) {
+    if (zones && !force && _snowMaps.alps?.ski.isEmpty == true) {
       checked = await _snowMaps.load(kind, force: true, alpsOnly: true);
     }
     // Les mentions de source, hors du bandeau, dépendent de la carte lue.
@@ -3977,17 +3950,62 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  /// Bouton du bandeau de la neige. [colors] : fond en dégradé, aux couleurs de
+  /// la carte ; un contour blanc montre alors le choix.
   Widget _snowChip(
     String label,
     bool selected,
-    ValueChanged<bool> onSelected,
-  ) => FilterChip(
-    visualDensity: VisualDensity.compact,
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    label: Text(label, style: const TextStyle(fontSize: 12)),
-    selected: selected,
-    onSelected: onSelected,
-  );
+    ValueChanged<bool> onSelected, {
+    List<Color>? colors,
+    Widget? leading,
+  }) {
+    final text = Text(
+      label,
+      style: TextStyle(
+        fontSize: 12,
+        color: colors == null ? null : Colors.white,
+        fontWeight: colors == null ? null : FontWeight.bold,
+        shadows: colors == null
+            ? null
+            : const [Shadow(blurRadius: 3), Shadow(blurRadius: 3)],
+      ),
+    );
+    final chip = FilterChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      color: colors == null
+          ? null
+          : const WidgetStatePropertyAll(Colors.transparent),
+      checkmarkColor: colors == null ? null : Colors.white,
+      side: colors == null
+          ? null
+          : BorderSide(
+              color: selected ? Colors.white : Colors.transparent,
+              width: 2,
+            ),
+      label: leading == null
+          ? text
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [leading, const SizedBox(width: 6), text],
+            ),
+      selected: selected,
+      onSelected: onSelected,
+    );
+    return colors == null
+        ? chip
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              gradient: LinearGradient(colors: colors),
+            ),
+            // La puce peint sinon un fond opaque sur le dégradé.
+            child: Theme(
+              data: Theme.of(context).copyWith(canvasColor: Colors.transparent),
+              child: chip,
+            ),
+          );
+  }
 
   void _setSnowView(SnowView v) {
     if (v == _snowView) return;
@@ -4038,41 +4056,28 @@ class _MapScreenState extends State<MapScreen> {
                   if (v != SnowView.relative ||
                       _snowMaps.slfAllowed ||
                       v == _snowView)
-                    _snowChip(v.label, v == _snowView, (_) => _setSnowView(v)),
+                    _snowChip(
+                      v.label,
+                      v == _snowView,
+                      (_) => _setSnowView(v),
+                      colors: switch (v) {
+                        SnowView.zones => skiColors,
+                        SnowView.satellite => const [
+                          satelliteSnowColor,
+                          satelliteSnowColor,
+                        ],
+                        _ => null,
+                      },
+                    ),
                 if (slfAvailable)
                   _snowChip('Stations SLF', _slfOn, (v) {
                     setState(() => _slfOn = v);
                     _savePrefs();
                     if (v) _loadSlf();
-                  }),
+                  }, leading: const SwissFlag()),
               ],
             ),
           ),
-          if (_snowView == SnowView.zones)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Wrap(
-                spacing: 6,
-                children: [
-                  for (final (i, b)
-                      in (_snowMaps.alps?.bands ?? const <ZoneBand>[]).indexed)
-                    _snowChip(
-                      b.label,
-                      !_showsSki(_snowMaps.alps) &&
-                          b == _shownBand(_snowMaps.alps!),
-                      (_) {
-                        setState(() => _zoneBand = i);
-                        _savePrefs();
-                      },
-                    ),
-                  if (_snowMaps.alps case final a? when a.ski.isNotEmpty)
-                    _snowChip('Skiabilité', _showsSki(a), (_) {
-                      setState(() => _zoneBand = a.bands.length);
-                      _savePrefs();
-                    }),
-                ],
-              ),
-            ),
           Row(
             children: [
               if (zoomIn) ...[
@@ -4109,10 +4114,7 @@ class _MapScreenState extends State<MapScreen> {
       child: switch (_snowView) {
         SnowView.satellite => const SatelliteSnowLegend(),
         SnowView.relative => const RelativeSnowLegend(),
-        SnowView.zones =>
-          _showsSki(_snowMaps.alps)
-              ? const SkiLegend()
-              : const SnowZonesLegend(),
+        SnowView.zones => const SkiLegend(),
         SnowView.depth => const WeatherLegend(field: WeatherField.snowDepth),
       },
     );
@@ -4155,13 +4157,10 @@ class _MapScreenState extends State<MapScreen> {
     final at = DateFormat('EEE d MMM à HH:mm', 'fr_FR').format(r.validAt);
     if (_snowView == SnowView.zones) {
       return (
-        r.bands.isEmpty
-            ? 'Pas de moyenne par zone pour l\'instant.'
-            : _showsSki(r)
-            ? 'Indice de 0 à 5 selon l\'épaisseur de neige. $at. Touchez une '
-                  'zone pour le détail.'
-            : 'Hauteur moyenne de neige (cm) de chaque zone. $at, estimation '
-                  'du modèle corrigée en partie.',
+        r.ski.isEmpty
+            ? 'Pas de skiabilité pour l\'instant.'
+            : 'Note de 0 à 5 selon l\'épaisseur de neige. $at. Touchez une '
+                  'zone pour les hauteurs par altitude.',
         false,
         _snowMaps.failed,
       );
@@ -4384,13 +4383,7 @@ class _MapScreenState extends State<MapScreen> {
                               ? const SizedBox.shrink()
                               : SnowZonesLayer(
                                   zones: zones,
-                                  ski: _showsSki(a),
-                                  values: _showsSki(a)
-                                      ? {
-                                          for (final e in a.ski.entries)
-                                            e.key: ?e.value.index,
-                                        }
-                                      : _shownBand(a)?.values ?? const {},
+                                  ski: a.ski,
                                   opacity: _op(WeatherField.snowDepth.name),
                                 );
                         }

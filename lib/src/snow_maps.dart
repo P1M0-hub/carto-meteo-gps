@@ -64,20 +64,6 @@ const relativeSnowScale = <(double, Color)>[
   (170, Color(0xFF386094)),
 ];
 
-/// Hauteur moyenne des zones dans une tranche d'altitude. Chaque pas de 250 m
-/// compte autant : les zones restent comparables, quel que soit leur terrain.
-class ZoneBand {
-  const ZoneBand(this.low, this.high, this.values);
-
-  /// Altitudes (m).
-  final int low, high;
-
-  /// Hauteur moyenne (cm) par zone ; absente sans assez de terrain.
-  final Map<String, int> values;
-
-  String get label => '$low à $high m';
-}
-
 /// Tranche d'altitude de la skiabilité.
 class SkiBand {
   const SkiBand(this.low, this.high, this.steps);
@@ -92,10 +78,15 @@ class SkiBand {
 /// Skiabilité d'une zone (voir `skiabilite` dans neige/preparer.py de
 /// spot-versions).
 class SkiZone {
-  const SkiZone(this.index, this.origin, this.depths, this.indices);
+  const SkiZone(this.origin, this.depths, this.indices);
 
-  /// De 0 à 5 ; nul si la zone n'a pas de neige.
-  final int? index;
+  /// Note de 0 à 5 : la moyenne des [indices]. Nulle si la zone n'a pas de
+  /// neige.
+  double? get note {
+    if (depths.every((d) => (d ?? 0) == 0)) return null;
+    final known = indices.nonNulls;
+    return known.reduce((a, b) => a + b) / known.length;
+  }
 
   /// `bulletin`, `stations`, ou `modele` sans mesure proche.
   final String origin;
@@ -104,7 +95,7 @@ class SkiZone {
   final List<int?> depths, indices;
 }
 
-/// Couleurs de la skiabilité, de l'indice 0 à l'indice 5.
+/// Couleurs de la skiabilité aux notes 0, 1, 2, 3, 4 et 5.
 const skiColors = [
   Color(0xFFC62828),
   Color(0xFFF57C00),
@@ -113,6 +104,20 @@ const skiColors = [
   Color(0xFF4393D6),
   Color(0xFF123F7C),
 ];
+
+/// Couleur d'une note : dégradé continu entre [skiColors].
+Color skiColor(double note) {
+  final i = note.floor().clamp(0, skiColors.length - 2);
+  return Color.lerp(skiColors[i], skiColors[i + 1], note - i)!;
+}
+
+/// « 2,7 », mais « 3 » pour une note entière.
+String skiNote(double note) {
+  final s = note.toStringAsFixed(1);
+  return s.endsWith('.0')
+      ? s.substring(0, s.length - 2)
+      : s.replaceAll('.', ',');
+}
 
 /// Une carte en Web Mercator, ligne par ligne du nord au sud.
 class SnowRaster {
@@ -125,7 +130,6 @@ class SnowRaster {
     required this.mask,
     this.coverage,
     this.slfAllowed = false,
-    this.bands = const [],
     this.skiBands = const [],
     this.ski = const {},
     this.stations = 0,
@@ -152,16 +156,12 @@ class SnowRaster {
   /// Les cartes du SLF peuvent être affichées (fichier des Alpes seulement).
   final bool slfAllowed;
 
-  /// Moyennes par zone de bulletin d'avalanche, de la tranche basse à la
-  /// haute (fichier des Alpes seulement).
-  final List<ZoneBand> bands;
-
   /// Skiabilité par zone et ses tranches d'altitude, de bas en haut ; vides
   /// avec un ancien fichier.
   final List<SkiBand> skiBands;
   final Map<String, SkiZone> ski;
 
-  /// Nombre de stations du SLF qui ont servi à corriger [bands].
+  /// Nombre de stations du SLF qui ont servi à corriger les zones.
   final int stations;
 
   /// Massifs français dont la neige est recalée sur le bulletin de
@@ -200,13 +200,6 @@ SnowRaster parseAlpsSnow(Uint8List data) {
     values: values,
     mask: mask,
     slfAllowed: head['cartes_slf'] == true,
-    bands: [
-      for (final t in ((head['tranches'] as List?) ?? const []).cast<Map>())
-        ZoneBand(t['bas'] as int, t['haut'] as int, {
-          for (final e in (t['zones'] as Map).entries)
-            e.key as String: (e.value as num).round(),
-        }),
-    ],
     skiBands: [
       for (final t in ((ski['tranches'] as List?) ?? const []).cast<Map>())
         SkiBand(
@@ -218,7 +211,6 @@ SnowRaster parseAlpsSnow(Uint8List data) {
     ski: {
       for (final e in ((ski['zones'] as Map?) ?? const {}).entries)
         e.key as String: SkiZone(
-          (e.value as Map)['indice'] as int?,
           (e.value as Map)['origine'] as String,
           ((e.value as Map)['cm'] as List).cast<int?>(),
           ((e.value as Map)['indices'] as List).cast<int?>(),
@@ -505,29 +497,21 @@ List<SnowZone> parseSnowZones(Uint8List data) {
   ];
 }
 
-/// Zones colorées selon leur hauteur moyenne, ou leur skiabilité ; contour seul
-/// sans valeur.
+/// Zones colorées selon leur skiabilité ; contour seul sans neige.
 class SnowZonesLayer extends StatelessWidget {
   const SnowZonesLayer({
     super.key,
     required this.zones,
-    required this.values,
+    required this.ski,
     required this.opacity,
-    this.ski = false,
   });
 
   final List<SnowZone> zones;
-  final Map<String, int> values;
-
-  /// [values] : indices de skiabilité au lieu de centimètres.
-  final bool ski;
+  final Map<String, SkiZone> ski;
   final double opacity;
 
   @override
   Widget build(BuildContext context) {
-    final scale = ski
-        ? [for (final (i, c) in skiColors.indexed) (i.toDouble(), c)]
-        : scaleFor(WeatherField.snowDepth);
     return PolygonLayer(
       polygons: [
         for (final z in zones)
@@ -535,11 +519,17 @@ class SnowZonesLayer extends StatelessWidget {
             Polygon(
               points: rings.first,
               holePointsList: rings.length > 1 ? rings.sublist(1) : null,
-              color: _colorOf(scale, values[z.id])?.withValues(alpha: opacity),
+              color: switch (ski[z.id]?.note) {
+                final note? => skiColor(note).withValues(alpha: opacity),
+                null => null,
+              },
               borderColor: Colors.black45,
               borderStrokeWidth: 0.8,
               // Un seul nombre par zone, écrit s'il tient dedans.
-              label: i == 0 && values[z.id] != null ? '${values[z.id]}' : null,
+              label: switch (ski[z.id]?.note) {
+                final note? when i == 0 => skiNote(note),
+                _ => null,
+              },
               labelStyle: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -550,15 +540,6 @@ class SnowZonesLayer extends StatelessWidget {
       ],
     );
   }
-}
-
-Color? _colorOf(List<(double, Color)> scale, int? cm) {
-  if (cm == null) return null;
-  Color? out;
-  for (final (from, color) in scale) {
-    if (cm >= from) out = color;
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1108,30 +1089,40 @@ class _SnowMapImage extends ImageProvider<_SnowMapImage> {
   int get hashCode => Object.hash(maps, kind, z, x, y, generation, day);
 }
 
-/// Légende de la neige par zone : le chiffre est une moyenne.
-class SnowZonesLegend extends StatelessWidget {
-  const SnowZonesLegend({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = scaleFor(WeatherField.snowDepth);
-    return LegendBar(
-      colors: [for (final (_, c) in scale) c],
-      labels: [for (final (v, _) in scale) legendNumber(v)],
-      unit: 'cm en moyenne',
-    );
-  }
-}
-
-/// Légende de la skiabilité.
+/// Légende de la skiabilité : une échelle continue de 0 à 5.
 class SkiLegend extends StatelessWidget {
   const SkiLegend({super.key});
 
+  static const _width = 180.0;
+
   @override
-  Widget build(BuildContext context) => LegendBar(
-    colors: skiColors,
-    labels: [for (var i = 0; i < skiColors.length; i++) '$i'],
-    unit: 'indice',
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Column(
+        children: [
+          Container(
+            width: _width,
+            height: 10,
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: skiColors),
+            ),
+          ),
+          SizedBox(
+            width: _width + 8,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (var i = 0; i < skiColors.length; i++)
+                  Text('$i', style: const TextStyle(fontSize: 10)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ],
   );
 }
 

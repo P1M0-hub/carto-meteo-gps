@@ -412,7 +412,7 @@ Future<List<Webcam>> fetchWebcams({
 
 enum SnowView {
   depth('hauteur', 'Hauteur de neige'),
-  zones('zones', 'Neige par zone'),
+  zones('zones', 'Skiabilité'),
   relative('relative', 'Hauteur relative'),
   satellite('copernicus', 'Vue satellite Copernicus');
 
