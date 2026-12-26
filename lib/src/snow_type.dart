@@ -141,22 +141,24 @@ List<SnowHour> parseSnowHours(Map<String, dynamic> j) {
 
 /// Type de neige probable en [p], null si aucun signal n'est net. Demande à
 /// part de celle du météogramme (un appel), au modèle ECMWF à 9 km : ceux de
-/// Météo-France ne donnent pas la température de la surface.
-Future<SnowType?> fetchSnowType(LatLng p, {http.Client? client}) async =>
-    snowTypeAt(
-      parseSnowHours(
-        (await omFetch(
-          points: [p],
-          params: const {
-            'hourly':
-                'surface_temperature,temperature_2m,snowfall,rain,'
-                'wind_speed_10m',
-            'timezone': 'auto',
-            'past_days': '$snowTypeDays',
-            'forecast_days': '2',
-          },
-          models: const ['ecmwf_ifs'],
-          client: client,
-        )).first,
-      ),
-    );
+/// Météo-France ne donnent pas la température de la surface. Erreur si le
+/// modèle ne la donne pas en [p].
+Future<SnowType?> fetchSnowType(LatLng p, {http.Client? client}) async {
+  final j = (await omFetch(
+    points: [p],
+    params: const {
+      'hourly':
+          'surface_temperature,temperature_2m,snowfall,rain,wind_speed_10m',
+      'timezone': 'auto',
+      'past_days': '$snowTypeDays',
+      'forecast_days': '2',
+    },
+    models: const ['ecmwf_ifs'],
+    client: client,
+  )).first;
+  final hours = parseSnowHours(j);
+  if (hours.every((x) => x.surface.isNaN)) {
+    throw Exception('Température de la surface absente.');
+  }
+  return snowTypeAt(hours);
+}

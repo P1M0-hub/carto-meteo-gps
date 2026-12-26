@@ -107,7 +107,7 @@ void main() {
             avalanche: ava,
             debugWeather: w,
             debugSnowDensity: 280,
-            debugSnowType: SnowType.poudreuse,
+            debugSnowType: (ok: true, type: SnowType.poudreuse),
           ),
         ),
       ),
@@ -128,6 +128,17 @@ void main() {
         final img = await b.toImage(pixelRatio: 1);
         final png = await img.toByteData(format: ui.ImageByteFormat.png);
         File(out).writeAsBytesSync(png!.buffer.asUint8List());
+      });
+      await tester.tap(find.byIcon(Icons.info_outline));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.runAsync(() async {
+        final b =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final img = await b.toImage(pixelRatio: 1);
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        File(out.replaceFirst('.png', '-i.png'))
+            .writeAsBytesSync(png!.buffer.asUint8List());
       });
     }
   }, skip: out == null);

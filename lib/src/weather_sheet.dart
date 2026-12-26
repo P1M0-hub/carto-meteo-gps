@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'avalanche_sheet.dart';
 import 'favorites.dart';
 import 'geocoding.dart';
+import 'info_button.dart';
 import 'meteo3d.dart';
 import 'place_actions.dart';
 import 'radar_point.dart';
@@ -183,7 +184,7 @@ class WeatherPage extends StatefulWidget {
     this.avalanche,
     this.debugWeather,
     this.debugSnowDensity = double.nan,
-    this.debugSnowType,
+    this.debugSnowType = (ok: false, type: null),
   });
   final LatLng point;
 
@@ -194,7 +195,7 @@ class WeatherPage extends StatefulWidget {
   final double debugSnowDensity;
 
   /// Pour les aperçus : type de neige, avec [debugWeather].
-  final SnowType? debugSnowType;
+  final ({bool ok, SnowType? type}) debugSnowType;
 
   /// Nom du lieu (ville cherchée), affiché à la place des coordonnées.
   final String? title;
@@ -205,6 +206,66 @@ class WeatherPage extends StatefulWidget {
   @override
   State<WeatherPage> createState() => _WeatherPageState();
 }
+
+/// Explications du bouton « i » de la fiche d'un point.
+const pointInfo = <(String, String)>[
+  (
+    'Hauteur de neige',
+    'Neige au sol prévue maintenant par le premier modèle choisi qui la donne '
+        '(1 à 9 km de maille). C\'est un calcul, pas une mesure : l\'écart avec '
+        'le terrain peut être important.',
+  ),
+  (
+    'Neige fraîche',
+    'Total des chutes prévues par les modèles sur les 72 heures passées et '
+        'sur les 72 heures à venir, sans tenir compte du tassement ni de la '
+        'fonte.',
+  ),
+  (
+    'Eau dans la neige',
+    'Eau obtenue si toute la neige au sol fondait : 1 mm = 1 litre par m². '
+        'Calcul : hauteur de neige × densité donnée par le modèle ECMWF '
+        '(25 km).\n'
+        'Échelle de Spot : faible sous 100 mm, modérée jusqu\'à 250, '
+        'importante jusqu\'à 500, très importante au-delà.',
+  ),
+  (
+    'Type de neige',
+    'Estimation pour l\'heure actuelle, d\'après 7 jours de météo ECMWF '
+        '(9 km) :\n'
+        '• Poudreuse : au moins 10 cm tombés en 3 jours, sans dégel depuis, '
+        'vent moyen sous 30 km/h.\n'
+        '• Béton : neige transformée (12 h de dégel ou 5 mm de pluie), '
+        'regelée depuis 4 h ou plus.\n'
+        '• Moquette : béton qui dégèle depuis 2 h au plus.\n'
+        '• Soupe : dégel depuis 3 h ou plus, ou pluie récente.\n'
+        '• Croûte : fine couche regelée après un dégel court, ou regel de '
+        'moins de 4 h.\n'
+        '• Indéterminé : aucun signal net.\n'
+        'Neige damée ou trafolée : la météo ne permet pas de la reconnaître.',
+  ),
+  (
+    'Limites',
+    'L\'orientation et l\'ombre des pentes sont ignorées : une face sud dégèle '
+        'bien avant une face nord. Les crêtes soufflées et les combes ne sont '
+        'pas vues non plus.\n'
+        'Ces cases ne disent rien du danger d\'avalanche : consultez le '
+        'bulletin officiel.\n'
+        '« — » : donnée absente, réseau coupé ou limite d\'appels atteinte.',
+  ),
+  (
+    'Vent et avalanche',
+    'Vent moyen et rafales à 10 m, prévus par le modèle choisi. Danger '
+        'd\'avalanche : bulletins officiels ; toucher la case ouvre le '
+        'bulletin du massif.',
+  ),
+  (
+    'Sources',
+    'Open-Meteo.com (CC BY 4.0) : Météo-France, MétéoSuisse, ECMWF et les '
+        'autres modèles affichés sous le météogramme. Bulletins : '
+        'Météo-France, SLF et services membres de l\'EAWS.',
+  ),
+];
 
 /// Bulletins d'avalanche gardés pour les fiches suivantes.
 Future<AvalancheData>? _avalancheFuture;
@@ -221,12 +282,18 @@ class _WeatherPageState extends State<WeatherPage> {
       ? Future.value(widget.debugSnowDensity)
       : fetchSnowDensity(widget.point).catchError((Object _) => double.nan);
 
-  /// Type de neige probable : null sans signal net, erreur si indisponible.
-  late Future<SnowType?> _snowType = _loadSnowType();
+  /// Type de neige probable : [ok] est faux si la demande a échoué (réseau,
+  /// quota), [type] est null sans signal net.
+  late Future<({bool ok, SnowType? type})> _snowType = _loadSnowType();
 
-  Future<SnowType?> _loadSnowType() => widget.debugWeather != null
-      ? Future.value(widget.debugSnowType)
-      : fetchSnowType(widget.point);
+  Future<({bool ok, SnowType? type})> _loadSnowType() async {
+    if (widget.debugWeather != null) return widget.debugSnowType;
+    try {
+      return (ok: true, type: await fetchSnowType(widget.point));
+    } catch (_) {
+      return (ok: false, type: null);
+    }
+  }
 
   late final Future<String?> _name = widget.title != null
       ? Future.value(widget.title)
@@ -570,12 +637,19 @@ class _WeatherPageState extends State<WeatherPage> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (w.elevation != null)
-          Text(
-            'Altitude du modèle : ${w.elevation!.round()} m',
-            style: t.bodySmall,
-          ),
-        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                w.elevation == null
+                    ? ''
+                    : 'Altitude du modèle : ${w.elevation!.round()} m',
+                style: t.bodySmall,
+              ),
+            ),
+            const InfoButton(title: 'Neige et vent', sections: pointInfo),
+          ],
+        ),
         _tileRow([
           _tile(
             context,
@@ -636,7 +710,7 @@ class _WeatherPageState extends State<WeatherPage> {
           _tile(
             context,
             'Type de neige',
-            FutureBuilder<SnowType?>(
+            FutureBuilder<({bool ok, SnowType? type})>(
               future: _snowType,
               builder: (_, snap) {
                 if (n.snowDepth < 0.05) {
@@ -645,10 +719,9 @@ class _WeatherPageState extends State<WeatherPage> {
                 if (snap.connectionState != ConnectionState.done) {
                   return Text('…', style: t.bodyMedium);
                 }
-                if (snap.hasError) {
-                  return Text('indisponible', style: t.bodyMedium);
-                }
-                final type = snap.data;
+                final res = snap.data;
+                if (res == null || !res.ok) return Text('—', style: big);
+                final type = res.type;
                 if (type == null) {
                   return Text('indéterminé', style: t.bodyMedium);
                 }
