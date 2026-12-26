@@ -1,10 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:http/http.dart' as http;
-import 'package:latlong2/latlong.dart';
-
-import 'om_cache.dart';
-
 /// Type de neige probable en un point, d'après la météo des 7 derniers
 /// jours. Mêmes noms que dans la saisie des sorties (`sortieNeiges`) ;
 /// « Damé » et « Trafolée » dépendent des dameuses et des skieurs : la météo
@@ -162,28 +157,4 @@ List<SnowHour> parseSnowHours(Map<String, dynamic> j) {
         gust: at('wind_gusts_10m', i),
       ),
   ];
-}
-
-/// Type de neige probable en [p], null s'il manque des données. Demande à
-/// part de celle du météogramme (un appel), au modèle ECMWF à 9 km : ceux de
-/// Météo-France ne donnent pas la température de la surface. Erreur si le
-/// modèle ne la donne pas en [p].
-Future<SnowType?> fetchSnowType(LatLng p, {http.Client? client}) async {
-  final j = (await omFetch(
-    points: [p],
-    params: const {
-      'hourly':
-          'surface_temperature,temperature_2m,snowfall,rain,wind_gusts_10m',
-      'timezone': 'auto',
-      'past_days': '$snowTypeDays',
-      'forecast_days': '2',
-    },
-    models: const ['ecmwf_ifs'],
-    client: client,
-  )).first;
-  final hours = parseSnowHours(j);
-  if (hours.every((x) => x.surface.isNaN)) {
-    throw Exception('Température de la surface absente.');
-  }
-  return snowTypeAt(hours);
 }
