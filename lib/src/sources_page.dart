@@ -50,10 +50,19 @@ class SourcesPage extends StatelessWidget {
       '1 à 9 km',
     ],
     [
-      'Ensoleillement, neige fraîche',
+      'Ensoleillement',
       'Modèle choisi dans le bandeau (Automatique par défaut)',
       'voir « Modèles météo »',
       'variable',
+    ],
+    [
+      'Neige fraîche',
+      'Modèles ICON-CH1 (aujourd\'hui) et ICON-CH2 (4 jours suivants), Alpes '
+          'seulement. 1 cm de neige par mm d\'eau : la neige froide et légère '
+          'peut donner davantage. Jours passés : prévision gardée, pas une '
+          'mesure',
+      'MétéoSuisse',
+      '1 à 2 km',
     ],
     [
       'Hauteur de neige',
@@ -65,9 +74,9 @@ class SourcesPage extends StatelessWidget {
     ],
     [
       'Neige par zone',
-      'Hauteur moyenne entre 2000 et 2500 m dans chaque zone de bulletin '
-          'd\'avalanche, d\'après ICON-CH1, corrigée près des stations du '
-          'SLF. Zone vide : pas assez de terrain à cette altitude',
+      'Hauteur moyenne dans chaque zone de bulletin d\'avalanche, de 1000 '
+          'à 2000 m et de 2000 à 3000 m, d\'après ICON-CH1, corrigée près '
+          'des stations du SLF. Souvent trop haute sous 2000 m. Zone vide : pas assez de terrain à cette altitude',
       'MétéoSuisse ; SLF ; contours EAWS',
       'par zone',
     ],
@@ -167,7 +176,7 @@ class SourcesPage extends StatelessWidget {
     [
       'Neige fraîche',
       '24 h (cumul du jour)',
-      '2 jours passés, 5 jours à venir',
+      '2 jours passés, aujourd\'hui, 4 jours à venir',
     ],
     ['Stations SLF', '24 h (mesure du jour)', '7 derniers jours'],
     [

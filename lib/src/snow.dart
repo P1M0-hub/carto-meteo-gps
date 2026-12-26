@@ -437,26 +437,14 @@ const sunshineModel = WeatherModel(
   'Meilleur modèle disponible',
 );
 
+/// Grille journalière : part du jour ensoleillée (%).
 Future<WeatherGrid> fetchSunshineGrid({
   required LatLng southWest,
   required LatLng northEast,
-}) => fetchDailyGrid(
-  southWest: southWest,
-  northEast: northEast,
-  field: WeatherField.sunshine,
-);
-
-/// Grille journalière : ensoleillement (%) ou neige fraîche (cm/jour, avec
-/// les 2 jours passés).
-Future<WeatherGrid> fetchDailyGrid({
-  required LatLng southWest,
-  required LatLng northEast,
-  required WeatherField field,
   WeatherModel? model,
   int cols = 12,
   int rows = 10,
 }) async {
-  final sun = field == WeatherField.sunshine;
   final m = model ?? sunshineModel;
   final g = gridLattice(southWest, northEast, cols: cols, rows: rows);
   final centers = g.centers;
@@ -465,10 +453,9 @@ Future<WeatherGrid> fetchDailyGrid({
   final list = await omFetch(
     points: centers,
     params: {
-      'daily': sun ? 'sunshine_duration,daylight_duration' : 'snowfall_sum',
+      'daily': 'sunshine_duration,daylight_duration',
       'timezone': 'Europe/Paris',
-      'forecast_days': sun ? '7' : '5',
-      if (!sun) 'past_days': '2',
+      'forecast_days': '7',
     },
     models: models,
   );
@@ -478,33 +465,24 @@ Future<WeatherGrid> fetchDailyGrid({
     final d = (list[n]['daily'] as Map?)?.cast<String, dynamic>() ?? const {};
     final t = (d['time'] as List?)?.cast<String>() ?? const [];
     times ??= [for (final s in t) DateTime.parse(s)];
-    if (sun) {
-      final sd = pickSeries(d, 'sunshine_duration', models);
-      final day = pickSeries(d, 'daylight_duration', models);
-      cells.add(
-        GridCell(centers[n], [
-          for (var k = 0; k < t.length; k++)
-            if (k < sd.length && k < day.length && !sd[k].isNaN && day[k] > 0)
-              math.min(100.0, sd[k] / day[k] * 100)
-            else
-              double.nan,
-        ], const []),
-      );
-    } else {
-      final sf = pickSeries(d, 'snowfall_sum', models);
-      cells.add(
-        GridCell(centers[n], [
-          for (var k = 0; k < t.length; k++) k < sf.length ? sf[k] : double.nan,
-        ], const []),
-      );
-    }
+    final sd = pickSeries(d, 'sunshine_duration', models);
+    final day = pickSeries(d, 'daylight_duration', models);
+    cells.add(
+      GridCell(centers[n], [
+        for (var k = 0; k < t.length; k++)
+          if (k < sd.length && k < day.length && !sd[k].isNaN && day[k] > 0)
+            math.min(100.0, sd[k] / day[k] * 100)
+          else
+            double.nan,
+      ], const []),
+    );
   }
   var last = (times ?? const []).length;
   while (last > 0 && cells.every((c) => c.values[last - 1].isNaN)) {
     last--;
   }
   return WeatherGrid(
-    field: field,
+    field: WeatherField.sunshine,
     model: m,
     times: (times ?? const <DateTime>[]).sublist(0, last),
     cells: [
