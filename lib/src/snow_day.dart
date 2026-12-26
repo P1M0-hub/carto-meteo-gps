@@ -33,8 +33,13 @@ List<SnowSpan> snowDay(
 }) {
   final raw = <SnowSpan>[];
   void add(List<SnowSpan> out, SnowSpan s) {
-    if (out.isNotEmpty && out.last.type == s.type) {
-      out.last = SnowSpan(s.type, out.last.from, s.to);
+    // Une poudre ne baisse pas de niveau dans la journée parce qu'une chute
+    // sort des 3 derniers jours : seul un nouveau niveau plus haut compte.
+    final rank = powderRank(s.type);
+    if (out.isNotEmpty &&
+        (out.last.type == s.type ||
+            (rank > 0 && rank <= powderRank(out.last.type)))) {
+      out.last = SnowSpan(out.last.type, out.last.from, s.to);
     } else {
       out.add(s);
     }

@@ -60,6 +60,21 @@ void main() {
     );
   });
 
+  test('la poudre ne baisse pas de niveau quand une chute vieillit', () {
+    // 12 cm il y a 3 jours à 11 h, puis 12 cm hier.
+    final hours = [
+      for (var i = 0; i < 9 * 24; i++)
+        SnowHour(
+          time: DateTime(2027, 1, 10, i),
+          surface: -10,
+          temperature: -9,
+          snowfall: i == 4 * 24 + 11 || i == 6 * 24 + 12 ? 12 : 0,
+        ),
+    ];
+    final day = snowDay(hours, DateTime(2027, 1, 17));
+    expect(describeSnowDay(day), 'Super powder');
+  });
+
   test('données absentes : null', () {
     expect(parseSnowForecast(const {}), isNull);
   });
