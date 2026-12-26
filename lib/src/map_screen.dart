@@ -710,8 +710,11 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               const SizedBox(height: 4),
               Text(
-                'Estimation du modèle MétéoSuisse, $at. Souvent trop haute '
-                'sous 2000 m.',
+                map.bulletins.contains(zone.id)
+                    ? 'D\'après les épaisseurs du dernier bulletin de '
+                          'Météo-France (moyenne des versants nord et sud).'
+                    : 'Estimation du modèle MétéoSuisse, $at. Souvent trop '
+                          'haute sous 2000 m.',
                 style: const TextStyle(fontSize: 12),
               ),
               TextButton.icon(
@@ -3947,10 +3950,7 @@ class _MapScreenState extends State<MapScreen> {
       source: switch (_snowView) {
         SnowView.satellite => 'Neige ou sol nu',
         SnowView.relative => 'SLF',
-        SnowView.zones =>
-          (_snowMaps.alps?.stations ?? 0) > 0
-              ? 'MétéoSuisse, SLF'
-              : 'MétéoSuisse',
+        SnowView.zones => _snowMaps.alps?.credits ?? 'MétéoSuisse',
         SnowView.depth =>
           _snowMaps.slfDepth == null ? 'MétéoSuisse' : 'SLF, MétéoSuisse',
       },
@@ -4036,7 +4036,8 @@ class _MapScreenState extends State<MapScreen> {
       child: switch (_snowView) {
         SnowView.satellite => const SatelliteSnowLegend(),
         SnowView.relative => const RelativeSnowLegend(),
-        SnowView.depth || SnowView.zones => const SnowZonesLegend(),
+        SnowView.zones => const SnowZonesLegend(),
+        SnowView.depth => const WeatherLegend(field: WeatherField.snowDepth),
       },
     );
   }
@@ -4083,6 +4084,7 @@ class _MapScreenState extends State<MapScreen> {
             : 'Chiffre : hauteur moyenne de neige (cm) de la zone, de '
                   '${_shownBand(r)!.label} d\'altitude. $at, estimation du modèle'
                   '${r.stations > 0 ? ', corrigée en Suisse par les stations' : ''}'
+                  '${r.bulletins.isEmpty ? '' : ', en France par les bulletins'}'
                   '. Zone vide : pas assez de terrain à cette altitude.',
         false,
         _snowMaps.failed,
@@ -4092,7 +4094,8 @@ class _MapScreenState extends State<MapScreen> {
       relative
           ? 'Suisse, $at. 100 % = moyenne 1991-2020 du même jour.'
           : _snowMaps.slfDepth == null
-          ? 'Alpes, $at : estimation du modèle.'
+          ? 'Alpes, $at : estimation du modèle'
+                '${r.bulletins.isEmpty ? '' : ', corrigée en France par les bulletins'}.'
           : 'Suisse, $at. Ailleurs, estimation du modèle.',
       false,
       _snowMaps.failed,
@@ -4169,13 +4172,16 @@ class _MapScreenState extends State<MapScreen> {
     } else if (_wField == WeatherField.freshSnow) {
       parts.add('Neige fraîche : MétéoSuisse');
     } else if (_wField == WeatherField.snowDepth) {
-      parts.add(
-        _snowMaps.slfAllowed ||
-                _snowView == SnowView.zones &&
-                    (_snowMaps.alps?.stations ?? 0) > 0
-            ? '$snowMapsAttribution, SLF'
-            : snowMapsAttribution,
-      );
+      parts.add(switch (_snowMaps.alps) {
+        // La carte en couleur n'utilise pas les stations du SLF.
+        final a? when _snowView == SnowView.zones =>
+          'Hauteur de neige : ${a.credits}',
+        final a? =>
+          '$snowMapsAttribution'
+              '${_snowMaps.slfAllowed ? ', SLF' : ''}'
+              '${a.bulletins.isEmpty ? '' : ', Météo-France'}',
+        null => snowMapsAttribution,
+      });
     } else if (_wField != null) {
       parts.add('Météo : Open-Meteo.com');
     }

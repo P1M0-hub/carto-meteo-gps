@@ -142,6 +142,7 @@ void main() {
         },
       ],
       'stations': 3,
+      'bulletins': ['FR-03'],
     });
     final r = parseAlpsSnow(
       Uint8List.fromList(gzip.encode([...utf8.encode('$head\n'), 0, 9, 0])),
@@ -152,6 +153,8 @@ void main() {
     );
     expect(r.bands.last.values, {'CH-1111': 85});
     expect(r.stations, 3);
+    expect(r.bulletins, {'FR-03'});
+    expect(r.credits, 'MétéoSuisse, SLF, Météo-France');
     // L'ancien fichier, sans zones, reste lisible.
     expect(parseAlpsSnow(alpsFile()).bands, isEmpty);
 
@@ -381,9 +384,11 @@ void main() {
     expect(find.text(zoom), findsNothing);
     final p = await SharedPreferences.getInstance();
     expect(p.getString('snowSource'), 'hauteur');
+    expect(find.byType(SnowZonesLegend), findsNothing);
     await tester.tap(find.widgetWithText(FilterChip, 'Neige par zone'));
     await settle();
     expect(p.getString('snowSource'), 'zones');
+    expect(find.byType(SnowZonesLegend), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   });

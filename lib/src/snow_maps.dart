@@ -31,6 +31,9 @@ import 'weather_layers.dart' show LegendBar, legendNumber, scaleFor;
 /// Neige fraîche par jour : même principe, avec un second fichier (modèles
 /// ICON-CH1 et CH2 de MétéoSuisse).
 ///
+/// En France, la hauteur est recalée chaque matin sur les épaisseurs des
+/// bulletins d'avalanche ([SnowRaster.bulletins]).
+///
 /// Un relief embarqué (assets/neige/relief.webp) affine le modèle selon
 /// l'altitude et ombre les couleurs. Le fichier des Alpes donne aussi la
 /// hauteur moyenne de chaque zone de bulletin d'avalanche ; les contours sont
@@ -88,6 +91,7 @@ class SnowRaster {
     this.slfAllowed = false,
     this.bands = const [],
     this.stations = 0,
+    this.bulletins = const {},
   });
 
   final int width, height;
@@ -116,6 +120,17 @@ class SnowRaster {
 
   /// Nombre de stations du SLF qui ont servi à corriger [bands].
   final int stations;
+
+  /// Massifs français dont la neige est recalée sur le bulletin de
+  /// Météo-France.
+  final Set<String> bulletins;
+
+  /// Sources des corrections, à citer avec MétéoSuisse.
+  String get credits => [
+    'MétéoSuisse',
+    if (stations > 0) 'SLF',
+    if (bulletins.isNotEmpty) 'Météo-France',
+  ].join(', ');
 }
 
 /// Lit le fichier des Alpes (voir neige/preparer.py dans spot-versions).
@@ -149,6 +164,9 @@ SnowRaster parseAlpsSnow(Uint8List data) {
         }),
     ],
     stations: (head['stations'] as int?) ?? 0,
+    bulletins: {
+      for (final m in (head['bulletins'] as List?) ?? const []) m as String,
+    },
   );
 }
 

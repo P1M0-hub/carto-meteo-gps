@@ -67,17 +67,19 @@ class SourcesPage extends StatelessWidget {
     [
       'Hauteur de neige',
       'Modèle ICON-CH1 : estimation, souvent trop haute sous 2000 m, '
-          'affinée avec le relief pour la lisibilité. En Suisse, cartes du '
+          'affinée avec le relief pour la lisibilité. En France, recalée sur '
+          'les épaisseurs des bulletins d\'avalanche. En Suisse, cartes du '
           'SLF (hauteur, et hauteur relative à la moyenne 1991-2020) quand elles sont disponibles',
-      'MétéoSuisse ; SLF',
+      'MétéoSuisse ; Météo-France (via Camptocamp) ; SLF',
       '1 km ; cartes du SLF : 250 m et 1 km',
     ],
     [
       'Neige par zone',
       'Hauteur moyenne dans chaque zone de bulletin d\'avalanche, de 1000 '
           'à 2000 m et de 2000 à 3000 m, d\'après ICON-CH1, corrigée près '
-          'des stations du SLF. Souvent trop haute sous 2000 m. Zone vide : pas assez de terrain à cette altitude',
-      'MétéoSuisse ; SLF ; contours EAWS',
+          'des stations du SLF, et d\'après les bulletins en France. Hors de '
+          'France, souvent trop haute sous 2000 m. Zone vide : pas assez de terrain à cette altitude',
+      'MétéoSuisse ; SLF ; Météo-France ; contours EAWS',
       'par zone',
     ],
     [
