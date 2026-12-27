@@ -33,10 +33,11 @@ void main() {
 
   test('Neige fraîche à venir : cumul des 72 prochaines heures', () {
     expect(_forecast(now, 110).freshSnowNext3d(now: now), 72);
-    // Sans neige fraîche du modèle : déduite des précipitations.
+    // Sans neige fraîche du modèle : déduite des précipitations
+    // (0,7 mm d'eau par heure, 0,7 cm par mm).
     expect(
       _forecast(now, 110, snowfall: false).freshSnowNext3d(now: now),
-      closeTo(72, 1e-6),
+      closeTo(72 * 0.7 * 0.7, 1e-6),
     );
     // Prévision trop courte : inconnue plutôt que sous-estimée.
     expect(_forecast(now, 30).freshSnowNext3d(now: now).isNaN, isTrue);

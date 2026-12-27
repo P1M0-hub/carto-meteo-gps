@@ -984,7 +984,7 @@ class MeteogramPainter extends CustomPainter {
         if (!w.snowfall.isNaN) {
           cm += w.snowfall;
         } else if (!w.snowWater.isNaN) {
-          cm += w.snowWater / 0.7;
+          cm += w.snowWater * snowCmPerMm;
         }
       }
       if (cm >= 0.5 && i - a >= 5) {

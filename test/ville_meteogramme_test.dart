@@ -49,8 +49,9 @@ void main() {
   });
 
   test('pluie ou neige', () {
-    // Neige fraîche du modèle : 1 cm ≈ 0,7 mm d'eau.
-    expect(_h(t0, p: 1.4, snowfall: 1).snowShare, closeTo(0.5, 1e-9));
+    // Neige fraîche du modèle : 1 mm d'eau donne 0,7 cm de neige.
+    expect(_h(t0, p: 1, snowfall: 0.7).snowShare, closeTo(1, 1e-9));
+    expect(_h(t0, p: 2, snowfall: 0.7).snowShare, closeTo(0.5, 1e-9));
     expect(_h(t0, p: 1, snowfall: 0).snowShare, 0);
     // Sans neige fraîche : code météo, puis température.
     expect(_h(t0, p: 1, code: 73).snowShare, 1);
@@ -58,6 +59,28 @@ void main() {
     expect(_h(t0, p: 1, t2m: -1).snowShare, 1);
     expect(_h(t0, p: 1, t2m: 1).snowShare, closeTo(0.5, 1e-9));
     expect(_h(t0, p: 0, t2m: -5).snowShare, 0);
+  });
+
+  test('part de neige : précipitations et neige du même modèle', () {
+    // a (AROME HD) donne les précipitations sans la neige ; b donne les deux.
+    final s = snowShareSeries({
+      'precipitation_a': [2.0, 2.0, 2.0, 0.0],
+      'temperature_2m_a': [-5.0, -5.0, 6.0, -5.0],
+      'precipitation_b': [0.5, 0.0, 0.0, 1.0],
+      'snowfall_b': [0.35, 0.0, 0.0, 0.7],
+    }, ['a', 'b']);
+    expect(s[0], closeTo(1, 1e-9)); // part de b, pas 0,35 cm pour 2 mm
+    expect(s[1], 1); // b est sec : température
+    expect(s[2], 0);
+    expect(s[3], 0); // rien ne tombe
+    // Un seul modèle : noms sans suffixe.
+    expect(
+      snowShareSeries({
+        'precipitation': [1.0],
+        'snowfall': [0.35],
+      }, ['a']).single,
+      closeTo(0.5, 1e-9),
+    );
   });
 
   test('5 jours : modèle court complété par Open-Meteo auto', () {

@@ -65,7 +65,7 @@ void main() {
             windGusts: 35 + 12 * math.sin(i / 8),
             freezingLevel: 1200,
             snowDepth: 0.85,
-            snowfall: rain < 0.1 ? 0 : rain / 0.7,
+            snowfall: rain < 0.1 ? 0 : rain * 0.7,
             isDay: day,
             sunshine: day && rain < 0.2 ? 50 : 0,
             cloudLevels: [

@@ -343,6 +343,7 @@ class HourlyWeather {
     this.sunshine = double.nan,
     this.cloudLevels = const [],
     this.snowfall = double.nan,
+    this.modelSnowShare = double.nan,
     this.rain = double.nan,
     this.showers = double.nan,
     this.fromFallback = false,
@@ -373,6 +374,10 @@ class HourlyWeather {
   /// Neige tombée dans l'heure (cm de neige fraîche), si le modèle la donne.
   final double snowfall;
 
+  /// Part de neige déjà calculée (prévision compilée de plusieurs modèles),
+  /// NaN si elle se déduit de [snowfall] et [precipitation].
+  final double modelSnowShare;
+
   /// Pluie continue et averses de l'heure (mm), si le modèle les sépare.
   final double rain;
   final double showers;
@@ -387,19 +392,19 @@ class HourlyWeather {
   bool get hasData => !temperature.isNaN;
 
   /// Part des précipitations de l'heure tombée en neige (0 à 1).
-  /// D'après la neige fraîche du modèle (1 cm ≈ 0,7 mm d'eau) ; à défaut,
+  /// D'après la neige fraîche du modèle ([snowCmPerMm]) ; à défaut,
   /// d'après le code météo, puis la température.
   double get snowShare {
     final p = precipitation;
     if (p.isNaN || p <= 0) return 0;
-    if (!snowfall.isNaN) return math.min(1, snowfall * 0.7 / p);
+    if (!modelSnowShare.isNaN) return modelSnowShare;
+    if (!snowfall.isNaN) return precipSnowShare(p, snowfall);
     final c = weatherCode;
     if (c != null) {
       if ((c >= 71 && c <= 77) || c == 85 || c == 86) return 1;
       if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95) return 0;
     }
-    if (temperature.isNaN) return 0;
-    return temperature <= 0 ? 1 : (temperature >= 2 ? 0 : 1 - temperature / 2);
+    return snowShareFromTemperature(temperature);
   }
 
   /// Précipitations de l'heure tombées en neige (mm d'eau).
@@ -440,6 +445,7 @@ class HourlyWeather {
     sunshine: sunshine,
     cloudLevels: cloudLevels,
     snowfall: snowfall,
+    modelSnowShare: modelSnowShare,
     rain: rain,
     showers: showers,
     fromFallback: fromFallback ?? this.fromFallback,
@@ -507,7 +513,7 @@ class PointWeather {
 
   /// Neige fraîche prévue sur les 72 prochaines heures (cm), NaN si la
   /// prévision couvre moins de 2 jours. Sans neige fraîche du modèle, elle
-  /// est déduite des précipitations (0,7 mm d'eau par cm).
+  /// est déduite des précipitations ([snowCmPerMm]).
   double freshSnowNext3d({DateTime? now}) {
     final t0 = now ?? DateTime.now();
     final end = t0.add(const Duration(hours: 72));
@@ -515,7 +521,7 @@ class PointWeather {
     var n = 0;
     for (final x in hours) {
       if (!x.time.isAfter(t0) || x.time.isAfter(end)) continue;
-      final v = x.snowfall.isNaN ? x.snowWater / 0.7 : x.snowfall;
+      final v = x.snowfall.isNaN ? x.snowWater * snowCmPerMm : x.snowfall;
       if (v.isNaN) continue;
       cm += v;
       n++;
@@ -860,6 +866,14 @@ PointWeather mergeChain(WeatherModel model, List<PointWeather> ws) {
             .map((x) => x.cloudLevels)
             .firstWhere((l) => l.any((v) => !v.isNaN), orElse: () => const []),
         snowfall: f((x) => x.snowfall),
+        // Neige et précipitations du même modèle : AROME HD donne les
+        // précipitations sans la neige, et celle d'un autre modèle ne
+        // correspond pas à la même quantité d'eau.
+        modelSnowShare: f(
+          (x) => x.precipitation > 0 && !x.snowfall.isNaN
+              ? x.snowShare
+              : double.nan,
+        ),
         // Pluie et averses du même modèle que les précipitations.
         rain: xs
             .firstWhere((x) => !x.precipitation.isNaN, orElse: () => src)
@@ -1050,7 +1064,7 @@ class WeatherGrid {
 
 String _varFor(WeatherField f) => switch (f) {
   WeatherField.temperature => 'temperature_2m',
-  WeatherField.precipitation => 'precipitation,snowfall',
+  WeatherField.precipitation => 'precipitation,snowfall,temperature_2m',
   WeatherField.cloudCover =>
     'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high',
   WeatherField.snowDepth => 'snow_depth',
@@ -1169,13 +1183,13 @@ Future<WeatherGrid> fetchWeatherGrid({
     if (field == WeatherField.snowDepth) {
       values = values.map((v) => v * 100).toList(); // m -> cm
     }
-    final snow = field == WeatherField.precipitation
-        ? pickSeries(h, 'snowfall', models)
+    final share = field == WeatherField.precipitation
+        ? snowShareSeries(h, models)
         : const <double>[];
     final layers = field == WeatherField.precipitation
         ? [
-            // Part tombée en neige (0 à 1) : 1 cm de neige ≈ 0,7 mm d'eau.
-            [for (final k in keep) precipSnowShare(at(raw, k), at(snow, k))],
+            // Part tombée en neige (0 à 1).
+            [for (final k in keep) at(share, k)],
           ]
         : field == WeatherField.thunder
         ? [
@@ -1223,12 +1237,47 @@ Future<WeatherGrid> fetchWeatherGrid({
   );
 }
 
+/// Neige fraîche d'Open-Meteo : 1 mm d'eau donne 0,7 cm de neige (7 cm pour
+/// 10 mm).
+const snowCmPerMm = 0.7;
+
+/// Part de neige d'après la température (°C) : tout en neige jusqu'à 0 °C,
+/// tout en pluie à partir de 2 °C. 0 si elle est inconnue.
+double snowShareFromTemperature(double t) =>
+    t.isNaN ? 0 : ((2 - t) / 2).clamp(0.0, 1.0);
+
+/// Part de neige de chaque heure : celle du premier modèle qui donne à la fois
+/// des précipitations et la neige (les deux doivent venir du même modèle), à
+/// défaut d'après la température.
+List<double> snowShareSeries(Map<String, dynamic> h, List<String> models) {
+  final mm = pickSeries(h, 'precipitation', models);
+  final temp = pickSeries(h, 'temperature_2m', models);
+  double at(List? l, int k) => l != null && k < l.length ? _d(l[k]) : double.nan;
+  final byModel = [
+    for (final s in models.length == 1 ? [''] : [for (final m in models) '_$m'])
+      (h['precipitation$s'] as List?, h['snowfall$s'] as List?),
+  ];
+  return [
+    for (var k = 0; k < mm.length; k++)
+      if (!(mm[k] > 0))
+        0
+      else
+        _first([
+          for (final (p, s) in byModel)
+            at(p, k) > 0 && !at(s, k).isNaN
+                ? precipSnowShare(at(p, k), at(s, k))
+                : double.nan,
+          snowShareFromTemperature(at(temp, k)),
+        ]),
+  ];
+}
+
 /// Part des précipitations [mm] tombée en neige, d'après la neige
-/// fraîche [snowCm] du modèle (1 cm ≈ 0,7 mm d'eau). 0 si rien ne tombe ou
+/// fraîche [snowCm] du même modèle ([snowCmPerMm]). 0 si rien ne tombe ou
 /// si le modèle ne donne pas la neige.
 double precipSnowShare(double mm, double snowCm) {
   if (mm.isNaN || mm <= 0 || snowCm.isNaN || snowCm <= 0) return 0;
-  return math.min(1, snowCm * 0.7 / mm);
+  return math.min(1, snowCm / snowCmPerMm / mm);
 }
 
 /// Codes météo WMO -> (emoji, libellé).
