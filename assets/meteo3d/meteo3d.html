@@ -207,7 +207,7 @@ const hhmm = t => new Date(t).toLocaleTimeString('fr-FR', {hour: '2-digit', minu
 const dayMonth = t => new Date(t).toLocaleDateString('fr-FR', {day: 'numeric', month: 'long'});
 function setSitu(k, html) { situ[k] = html; showSitu(); }
 function showSitu() {
-  if ($('situ')) $('situ').innerHTML = [['forecast', 'Prévision'], ['cloud', 'Nuages'], ['radar', 'Radar'], ...(GROUND_SNOW ? [['snow', 'Neige au sol']] : [])]
+  if ($('situ')) $('situ').innerHTML = [['forecast', 'Prévision'], ['cloud', 'Nuages'], ['radar', 'Radar'], ['line', 'Limite pluie-neige'], ...(GROUND_SNOW ? [['snow', 'Neige au sol']] : [])]
     .filter(([k]) => situ[k]).map(([k, n]) => `<div><b>${n} :</b> ${situ[k]}</div>`).join('');
 }
 function forecastName() {
@@ -1001,20 +1001,71 @@ function cloudSitu(cl) {
   return `position : grille de la prévision ; ${height}` + (h === D.now ? (satNote ? ' · ' + satNote : '') : ' · satellite pour l\'heure actuelle seulement');
 }
 
+// Limite pluie-neige : la neige fond entre 0 et 2 °C. Renvoie zAt(f), altitude
+// où un flocon devient goutte (f de 0 à 1 : seuil de 0 à 2 °C), d'après le
+// profil de température au centre. Le profil est décalé (1,5 °C au plus) pour
+// suivre la part de neige des modèles aux points où il tombe quelque chose :
+// une forte chute peut tenir en neige au-dessus de 0 °C. zAt(f, drop) : limite
+// abaissée de drop mètres par isothermie ; les modèles en rendent déjà une
+// partie, on garde donc la plus basse des deux, sans les additionner.
+function snowLine(P) {
+  let sum = 0, n = 0;
+  for (const g of D.grid) {
+    const s = g.hourly.snow_share[h], t = g.hourly.temperature_2m[h];
+    if (!(g.hourly.precipitation[h] > 0) || s == null || t == null) continue;
+    sum += s >= 0.95 ? Math.max(0, t) : s <= 0.05 ? Math.min(0, t - 2) : t - (2 - 2*s); n++;
+  }
+  const off = n ? Math.max(-1.5, Math.min(1.5, sum/n)) : 0;
+  // de haut en bas : sous une couche douce, la pluie reste pluie
+  const scan = o => Array.from({length: 21}, (_, k) => { let z = 6000; while (z > 0 && P.T(z) - o <= k/10) z -= 20; return z; });
+  const zs = scan(off), raw = scan(0);
+  return (f, drop = 0) => { const k = Math.round(f*20); return drop > 0 ? Math.max(0, Math.min(zs[k], raw[k] - drop)) : zs[k]; };
+}
+
+// Isothermie (refroidissement par les précipitations) : la fonte des flocons
+// prend sa chaleur à l'air et abaisse la limite pluie-neige. Il faut plus de
+// 2 mm/h et peu de vent (plein effet jusqu'à 5 km/h, nul dès 20) ; l'effet
+// grandit avec les heures qui se suivent et dans les vallées étroites.
+// Bilan de chaleur : fondre M mm refroidit à 0 °C l'air sous l'isotherme sur
+// environ 305*sqrt(M) mètres (fusion 334 kJ/kg, -6,5 °C/km) ; 150 m de fonte
+// ordinaire sont déjà dans la limite. Au plus 1000 m. Estimation.
+function isothermy() {
+  const melt = sampler(g => {
+    let m = 0;
+    for (let k = h; k >= 0; k--) {
+      const p = g.hourly.precipitation[k] ?? 0; if (p <= 2) break;
+      m += p*Math.max(0, Math.min(1, (20 - (g.hourly.wind_speed_10m[k] ?? 20))/15));
+    }
+    return m;
+  });
+  const drops = new Map();
+  for (const c of cells) {
+    const m = melt(c.x/R, c.y/R); if (m <= 0) { drops.set(c, 0); continue; }
+    // vallée étroite : le relief à moins de 3 km est en moyenne bien plus haut
+    const near = cells.filter(o => (o.x - c.x)**2 + (o.y - c.y)**2 <= 9e6);
+    const narrow = Math.max(0, Math.min(1, (near.reduce((a, o) => a + o.e, 0)/near.length - c.e)/400));
+    drops.set(c, Math.max(0, Math.min(1000, (0.5 + 0.5*narrow)*305*Math.sqrt(m) - 150)));
+  }
+  return drops;
+}
+
 // Pluie (traits) ou neige (flocons) qui tombe de la base des nuages jusqu'au sol,
-// d'autant plus dense que les précipitations sont fortes.
-function fallingPrecip(base) {
+// d'autant plus dense que les précipitations sont fortes : flocons au-dessus de
+// la limite pluie-neige, gouttes au-dessous.
+function fallingPrecip(base, line, drops) {
   if (!cells || !on.rain) return [];
-  const mm = sampler(g => g.hourly.precipitation[h] ?? 0), sn = sampler(share), out = [];
+  const mm = sampler(g => g.hourly.precipitation[h] ?? 0), out = [];
   const max = Math.max(...D.grid.map(g => g.hourly.precipitation[h] ?? 0));
   if (max < 0.2) return out;
   const n = Math.min(4500, Math.round(700 + max*450)), top0 = base ?? 2500;
-  const elevAt = (x, y) => { let best = cells[0], d = Infinity; for (const c of cells) { const q = (c.x-x)**2 + (c.y-y)**2; if (q < d) { d = q; best = c; } } return best.e; };
+  const cellAt = (x, y) => { let best = cells[0], d = Infinity; for (const c of cells) { const q = (c.x-x)**2 + (c.y-y)**2; if (q < d) { d = q; best = c; } } return best; };
   for (let i = 0; i < n*3 && out.length < n; i++) {
     const a = rnd(i, 71)*2*Math.PI, d = Math.sqrt(rnd(i, 73))*R, x = d*Math.cos(a), y = d*Math.sin(a);
     const v = mm(x/R, y/R); if (v < 0.2 || rnd(i, 75) > v/max) continue;
-    const e = elevAt(x, y), top = Math.max(top0, e + 300), snow = rnd(i, 77) < sn(x/R, y/R);
-    out.push([x, y, top, snow ? 2 : 1, top - e, rnd(i, 79)]);
+    const c = cellAt(x, y), e = c.e, top = Math.max(top0, e + 300), lim = Math.max(e, Math.min(top, line(rnd(i, 81), drops.get(c))));
+    // une particule par colonne, en neige ou en pluie selon la hauteur de chaque partie
+    const snow = rnd(i, 77) < (top - lim)/(top - e);
+    out.push([x, y, snow ? top : lim, snow ? 2 : 1, snow ? top - lim : lim - e, rnd(i, 79)]);
   }
   return out;
 }
@@ -1048,14 +1099,6 @@ function field(fn, draw) {
   x.putImageData(img,0,0); return cv.toDataURL();
 }
 
-// Part de neige à l'heure affichée, à défaut d'après la température (tout en
-// neige jusqu'à 0 °C, tout en pluie dès 2 °C). Le radar mesure la quantité,
-// pas le type : la part reste celle de la prévision.
-const share = g => {
-  if (!(g.hourly.precipitation[h] > 0)) return 0;
-  const s = g.hourly.snow_share[h], t = g.hourly.temperature_2m[h];
-  return s ?? (t == null ? 0 : Math.max(0, Math.min(1, (2 - t)/2)));
-};
 function sampler(fn) {
   const v = D.grid.map(fn);
   return (dx, dy) => {
@@ -1085,8 +1128,10 @@ function render() {
   map.getSource('arrows').setData({type:'FeatureCollection', features:arrows});
   // nuages en volume, niveau par niveau (altitude réelle des niveaux de pression)
   const pts = P.pts;
-  const cl = clouds(pts);
-  sky3d.set(on.cloud ? cl.parts : [], fallingPrecip(cl.base));
+  const cl = clouds(pts), line = snowLine(P), drops = cells ? isothermy() : new Map();
+  const mid0 = cells?.reduce((a, c) => c.x**2 + c.y**2 < a.x**2 + a.y**2 ? c : a), limit = line(0.5, drops.get(mid0)), lowered = Math.round((line(0.5) - limit)/50)*50;
+  sky3d.set(on.cloud ? cl.parts : [], fallingPrecip(cl.base, line, drops));
+  setSitu('line', limit <= 0 ? 'neige jusqu\'au niveau de la mer' : limit >= 5900 ? 'au-dessus de 5900 m' : `vers ${Math.round(limit/100)*100} m, estimée au centre d'après la température et les modèles` + (lowered > 0 ? ` ; abaissée d'environ ${lowered} m par isothermie` : ''));
   const cc = skyCover(), sp = sunPos(Date.parse(D.times[h] + ':00Z') - D.off*1000, center.lat, center.lon), night = nightOf(sp.el);
   sky3d.sun = sunFor(sp, cc);
   // étoiles : seulement la nuit bien avancée et, comme le soleil, sous 70 % de couverture
