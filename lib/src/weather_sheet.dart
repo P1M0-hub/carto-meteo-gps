@@ -1148,7 +1148,7 @@ List<_Day> _days(PointWeather w) {
       if (!e.snowfall.isNaN) {
         d.snowCm += e.snowfall;
       } else if (!e.snowWater.isNaN) {
-        d.snowCm += e.snowWater / 0.7;
+        d.snowCm += e.snowWater * snowCmPerMm;
       }
     }
     final codes = list
