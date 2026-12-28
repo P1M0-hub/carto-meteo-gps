@@ -548,6 +548,11 @@ function setBase() {
 }
 
 map.on('load', () => {
+  // Pas de brume sur le relief : quand le panneau prend une grande part de
+  // l'écran, MapLibre rapproche trop le fond de la scène et la brume couvrait
+  // tout le relief de blanc (écrans de moins de 820 px de haut environ).
+  const sky = Object.getPrototypeOf(map.style?.sky ?? {});
+  if (sky?.calculateFogBlendOpacity) sky.calculateFogBlendOpacity = () => 0;
   setBase();
   const co = bboxCoords();
   for (const id of ['snow']) map.addSource('img-'+id, {type:'image', url:blank.toDataURL(), coordinates:co});
