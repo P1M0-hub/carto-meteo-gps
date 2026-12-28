@@ -149,8 +149,7 @@ void main() {
     final last = t.newest!;
     final before = SatelliteTile(kept.pixels, kept.days, {
       for (final p in kept.seen)
-        if (!parseScenes('<Prefix>$p</Prefix>').single.day
-            .isAtSameMomentAs(last))
+        if (parseScenes('<Prefix>$p</Prefix>').single.day.isBefore(last))
           p,
     });
     final updated = (await composeSatelliteTile(11, 1063, 729, base: before))!;
