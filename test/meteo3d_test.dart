@@ -61,7 +61,16 @@ void main() {
     // Le mode Automatique complet n'est plus proposé.
     expect(
       [for (final s in meteo3dSources()) s['id']],
-      [for (final c in modelCountries) 'pimo_${c.code}', 'auto_light'],
+      [
+        for (final c in modelCountries) 'pimo_${c.code}',
+        'auto_light',
+        for (final m in weatherModels)
+          if (m.id != 'best_match') m.id,
+      ],
+    );
+    expect(
+      {for (final s in meteo3dSources()) s['group']},
+      {'Plusieurs modèles', 'Un seul modèle'},
     );
     expect(model3dAt(zermatt).id, 'pimo_ch');
     expect(model3dAt(triglav).id, 'auto_light');
@@ -86,5 +95,7 @@ void main() {
       final w = omWeight(variables: 13, models: m.requestModels.length);
       expect(81 * w, lessThan(500), reason: m.name);
     }
+    // Modèle seul : complété par best_match dans la page.
+    expect(81 * omWeight(variables: 13, models: 2), lessThan(500));
   });
 }

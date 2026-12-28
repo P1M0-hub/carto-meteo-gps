@@ -22,8 +22,13 @@ const _sunRadius = 245.0, _sunY = 1290.0;
 Path _rect(double l, double b, double r, double t) =>
     Path()..addRect(Rect.fromLTRB(l, b, r, t));
 
-Path _join(Path a, Path b) => Path.combine(PathOperation.union, a, b);
-Path _cut(Path a, Path b) => Path.combine(PathOperation.difference, a, b);
+Path _join(Path a, Path b) => _combine(PathOperation.union, a, b);
+Path _cut(Path a, Path b) => _combine(PathOperation.difference, a, b);
+
+/// Dans un navigateur, le tracé combiné perd sa règle de remplissage : sans la
+/// redire, les trous des lettres sont remplis.
+Path _combine(PathOperation op, Path a, Path b) =>
+    Path.combine(op, a, b)..fillType = PathFillType.evenOdd;
 
 /// Le rond du o et du p, son bord gauche en [x].
 Path _ring(double x) => Path()

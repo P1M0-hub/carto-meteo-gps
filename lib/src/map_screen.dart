@@ -3398,6 +3398,9 @@ class _MapScreenState extends State<MapScreen> {
   static const _barArrowWidth = 38.0;
   static const _barInset = 18.0;
 
+  /// Côté de la zone à toucher des boutons actualiser et masquer.
+  static const _bandButtonSize = 44.0;
+
   /// Hauteur de la ligne des crédits, tout en bas du bandeau.
   static const _attributionHeight = 14.0;
 
@@ -3410,17 +3413,9 @@ class _MapScreenState extends State<MapScreen> {
           title: pl.name,
           source: pl.detail,
           onClose: () => setState(() => _place = null),
-          child: TextButton.icon(
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-            ),
-            icon: const Icon(Icons.show_chart, size: 18),
-            label: const Text(
-              'Toucher le point bleu ouvre le météogramme',
-              style: TextStyle(fontSize: 12),
-            ),
-            onPressed: () => _showWeather(pl.point, title: pl.name),
+          child: PlaceButtons(
+            onGram: () => _showWeather(pl.point, title: pl.name),
+            on3d: meteo3dAvailable ? () => _show3d(pl) : null,
           ),
         ),
       if (_wField != null) _gridRow(),
@@ -3474,7 +3469,6 @@ class _MapScreenState extends State<MapScreen> {
           busy: _hutLoading,
           onClose: () => _setHuts(false),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 _hutList.isEmpty
@@ -3597,71 +3591,102 @@ class _MapScreenState extends State<MapScreen> {
     String? opacityId,
     (String, InfoSections)? info,
   }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: sources == null || onSource == null
-                  ? Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: title,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          TextSpan(
-                            text: '  ·  $source',
-                            style: const TextStyle(color: Colors.white60),
-                          ),
-                        ],
+    // De part et d'autre du titre, la même largeur : il reste centré, avec ou
+    // sans bouton.
+    Widget side(Widget? button) => SizedBox(
+      width: _bandButtonSize,
+      height: _bandButtonSize,
+      child: button,
+    );
+    return DefaultTextStyle.merge(
+      textAlign: TextAlign.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              side(
+                busy
+                    ? const Center(
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : onRefresh == null
+                    ? null
+                    : _roundBandButton(
+                        Icons.refresh,
+                        'Actualiser',
+                        onRefresh,
+                        filled: true,
                       ),
-                      style: const TextStyle(fontSize: 12.5),
+              ),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                    )
-                  : Row(
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Flexible(
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: sources == null || onSource == null
+                              ? Text(
+                                  source,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Colors.white60,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              : _sourceMenu(
+                                  source,
+                                  sources,
+                                  sourceValue,
+                                  onSource,
+                                ),
                         ),
-                        const SizedBox(width: 6),
-                        _sourceMenu(source, sources, sourceValue, onSource),
+                        if (opacityId != null) ...[
+                          const SizedBox(width: 8),
+                          _opacitySlider(opacityId),
+                        ],
+                        if (info != null)
+                          _bandIcon(
+                            Icons.info_outline,
+                            'Fonctionnement et sources',
+                            () => showInfo(
+                              context,
+                              title: info.$1,
+                              sections: info.$2,
+                            ),
+                          ),
                       ],
                     ),
-            ),
-            if (opacityId != null) _opacitySlider(opacityId),
-            if (busy)
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  ],
                 ),
-              )
-            else if (onRefresh != null)
-              _bandIcon(Icons.refresh, 'Actualiser', onRefresh),
-            if (info != null)
-              _bandIcon(
-                Icons.info_outline,
-                'Fonctionnement et sources',
-                () => showInfo(context, title: info.$1, sections: info.$2),
               ),
-            if (onClose != null) _bandIcon(Icons.close, 'Masquer', onClose),
-          ],
-        ),
-        ?extra,
-        SingleChildScrollView(scrollDirection: Axis.horizontal, child: child),
-      ],
+              side(
+                onClose == null
+                    ? null
+                    : _roundBandButton(Icons.close, 'Masquer', onClose),
+              ),
+            ],
+          ),
+          ?extra,
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: child),
+        ],
+      ),
     );
   }
 
@@ -3692,9 +3717,13 @@ class _MapScreenState extends State<MapScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Colors.white),
+          Flexible(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Colors.white),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white70),
         ],
@@ -3740,6 +3769,29 @@ class _MapScreenState extends State<MapScreen> {
     constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
     icon: Icon(i),
     onPressed: onTap,
+  );
+
+  /// Bouton bien visible au bout d'une ligne du bandeau : rond blanc plein
+  /// ([filled]) ou cercle à contour jaune, comme les flèches du temps.
+  static Widget _roundBandButton(
+    IconData icon,
+    String tip,
+    VoidCallback onTap, {
+    bool filled = false,
+  }) => IconButton(
+    tooltip: tip,
+    padding: EdgeInsets.zero,
+    onPressed: onTap,
+    icon: Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: filled ? Colors.white : null,
+        border: filled ? null : Border.all(color: spotYellow, width: 1.5),
+      ),
+      child: Icon(icon, size: 23, color: filled ? Colors.black : spotYellow),
+    ),
   );
 
   /// Flèche du temps dans un cercle, grisée au bout de la période.
@@ -3905,7 +3957,6 @@ class _MapScreenState extends State<MapScreen> {
       opacityId: f.name,
       onClose: () => _setField(null),
       extra: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_gridError != null)
             Text(
@@ -3959,7 +4010,6 @@ class _MapScreenState extends State<MapScreen> {
       info: ('Neige fraîche', freshSnowInfo),
       onClose: () => _setField(null),
       extra: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (f != null && f.days.length > 1) _timeBar(f.days, true, fmt),
           Text(text, style: const TextStyle(fontSize: 12)),
@@ -3997,6 +4047,9 @@ class _MapScreenState extends State<MapScreen> {
     final chip = FilterChip(
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      // Dans l'appli, boutons resserrés pour tenir sur deux lignes.
+      padding: kIsWeb ? null : const EdgeInsets.symmetric(horizontal: 4),
+      labelPadding: kIsWeb ? null : const EdgeInsets.symmetric(horizontal: 4),
       color: colors == null
           ? null
           : const WidgetStatePropertyAll(Colors.transparent),
@@ -4039,6 +4092,66 @@ class _MapScreenState extends State<MapScreen> {
     _reviewSatellite();
   }
 
+  /// Boutons de la hauteur de neige. Dans l'appli, deux lignes au plus : les
+  /// hauteurs et la skiabilité, puis le satellite et les stations, réduites
+  /// si l'écran est trop étroit.
+  Widget _snowChips() {
+    Widget view(SnowView v) => _snowChip(
+      v.label,
+      v == _snowView,
+      (_) => _setSnowView(v),
+      colors: switch (v) {
+        SnowView.zones => skiColors,
+        SnowView.satellite => const [satelliteSnowColor, satelliteSnowColor],
+        _ => null,
+      },
+    );
+    final lines = [
+      [
+        view(SnowView.depth),
+        view(SnowView.zones),
+        if (_snowMaps.slfAllowed || _snowView == SnowView.relative)
+          view(SnowView.relative),
+      ],
+      [
+        view(SnowView.satellite),
+        if (slfAvailable)
+          _snowChip('Stations SLF', _slfOn, (v) {
+            setState(() => _slfOn = v);
+            _savePrefs();
+            if (v) _loadSlf();
+          }, leading: const SwissFlag()),
+      ],
+    ];
+    if (kIsWeb) {
+      return Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
+        children: [for (final l in lines) ...l],
+      );
+    }
+    return Column(
+      children: [
+        for (final (i, l) in lines.indexed) ...[
+          if (i > 0) const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (k, chip) in l.indexed) ...[
+                  if (k > 0) const SizedBox(width: 6),
+                  chip,
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   /// Bandeau de la hauteur de neige : le choix de la vue, les stations, puis
   /// la date des données. La hauteur relative dépend des cartes du SLF, qui
   /// peuvent être coupées à distance.
@@ -4068,47 +4181,19 @@ class _MapScreenState extends State<MapScreen> {
       info: (_snowView.label, snowInfo(_snowView)),
       onClose: () => _setField(null),
       extra: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final v in SnowView.values)
-                  if (v != SnowView.relative ||
-                      _snowMaps.slfAllowed ||
-                      v == _snowView)
-                    _snowChip(
-                      v.label,
-                      v == _snowView,
-                      (_) => _setSnowView(v),
-                      colors: switch (v) {
-                        SnowView.zones => skiColors,
-                        SnowView.satellite => const [
-                          satelliteSnowColor,
-                          satelliteSnowColor,
-                        ],
-                        _ => null,
-                      },
-                    ),
-                if (slfAvailable)
-                  _snowChip('Stations SLF', _slfOn, (v) {
-                    setState(() => _slfOn = v);
-                    _savePrefs();
-                    if (v) _loadSlf();
-                  }, leading: const SwissFlag()),
-              ],
-            ),
+            child: _snowChips(),
           ),
           Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (zoomIn) ...[
                 const Icon(Icons.zoom_in, size: 18, color: Color(0xFFFFD54F)),
                 const SizedBox(width: 4),
               ],
-              Expanded(
+              Flexible(
                 child: Text(
                   text,
                   style: TextStyle(

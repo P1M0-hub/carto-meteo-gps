@@ -753,6 +753,12 @@ class _WeatherPageState extends State<WeatherPage> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // La météo jour par jour en premier (demande de François).
+        const SizedBox(height: 8),
+        Text('Jour par jour', style: t.titleSmall),
+        const SizedBox(height: 4),
+        for (final d in _days(w)) _dayRow(context, d),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
@@ -875,10 +881,6 @@ class _WeatherPageState extends State<WeatherPage> {
             );
           },
         ),
-        const SizedBox(height: 12),
-        Text('Jour par jour', style: t.titleSmall),
-        const SizedBox(height: 4),
-        for (final d in _days(w)) _dayRow(context, d),
         const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerRight,

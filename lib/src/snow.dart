@@ -414,7 +414,7 @@ enum SnowView {
   depth('hauteur', 'Hauteur de neige'),
   zones('zones', 'Skiabilité'),
   relative('relative', 'Hauteur relative'),
-  satellite('copernicus', 'Vue satellite Copernicus');
+  satellite('copernicus', 'Vue satellite');
 
   const SnowView(this.id, this.label);
 

@@ -33,16 +33,17 @@ section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glas
 #when{font-size:20px;font-weight:700;color:#fff;padding:0 4px}
 #rtag{display:none;margin-left:6px;font-size:12px;font-weight:700;color:#0a2540;background:#4dd0e1;border-radius:6px;padding:1px 6px;vertical-align:middle}#rtag.on{display:inline}#rtag.est{background:#ffb74d}
 #situ{font-size:13px;line-height:1.45;color:#d6e6f5;margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid #ffffff22}#situ div+div{margin-top:3px}#situ b{color:#fff;font-weight:600}#situ .ko{color:#ffb3c6}#situ i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 2px;vertical-align:middle}
-#srcrow{margin:2px 0 4px}#src{width:100%;font-size:15px;min-height:34px;background:#ffffff1f;color:#fff}#src option{color:#0a2540}#srcrow:has(#src:empty){display:none}
+#srcrow{display:flex;gap:8px;min-height:0;max-width:460px;margin:2px 0 4px;font-size:14px}#src{flex:1;font-size:15px;min-height:34px;background:#ffffff1f;color:#fff}#src option,#src optgroup{color:#0a2540}#srcrow:has(#src:empty){display:none}
 #radius{min-height:34px;flex:none}
 #banner{position:absolute;left:12px;right:68px;top:64px;z-index:5;background:rgba(10,37,64,.94);border:1.5px solid #ffb3c6;border-radius:12px;padding:8px 12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px #0008}
 #banner.info{border-color:#8fd3ff}#bmsg div+div{margin-top:4px}#bretry{margin-top:6px;min-height:32px}
 #opts{border-top:1px solid #ffffff22;margin-top:4px;padding-top:2px}
 section.min #gram,section.min .cop,section.min #srcrow{display:none}
-#hourbar{display:none;align-items:center;gap:4px;margin:4px 0 2px}section.min #hourbar{display:flex}
+#hourbar{display:flex;align-items:center;gap:4px;margin:4px 0 2px}
 #hourbar button{background:none;width:44px;min-height:40px;padding:0}
 .arr{display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:auto;border:1.5px solid #FFD400;border-radius:50%}
 .arr svg{width:16px;height:16px;fill:none;stroke:#FFD400;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.arr.tri{width:46px;border-radius:15px}.arr.tri svg{width:28px}
 #layers{display:flex;flex-wrap:wrap;gap:0 12px;margin:0;flex:2}
 #layers label{min-height:30px;font-size:14px}
 .cop{flex:1;min-width:220px;min-height:30px;font-size:14px;white-space:nowrap}
@@ -89,10 +90,10 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var
 <body>
 <div id="map"></div>
 <section id="foot">
-  <div id="date"><button id="prev" aria-label="Heure précédente"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><button id="next" aria-label="Heure suivante"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button><div id="dlab"><span id="when">–</span><span id="rtag">radar</span></div></div>
+  <div id="date"><button id="prev" aria-label="Reculer de 12 heures"><span class="arr tri"><svg viewBox="0 0 28 16"><path d="M10 3 5 8l5 5M17 3l-5 5 5 5M24 3l-5 5 5 5"/></svg></span></button><button id="next" aria-label="Avancer de 12 heures"><span class="arr tri"><svg viewBox="0 0 28 16"><path d="m4 3 5 5-5 5M11 3l5 5-5 5M18 3l5 5-5 5"/></svg></span></button><div id="dlab"><span id="when">–</span><span id="rtag">radar</span></div></div>
   <div id="bar"><div id="lieu"><span id="pname">…</span><button id="pclose" aria-label="Changer de lieu">×</button></div><select id="radius" aria-label="Rayon"><option value="10">10 km</option><option value="20">20 km</option></select><button id="gfold" class="ghost" aria-label="Réduire le météogramme" aria-expanded="true">–</button></div>
   <div id="hourbar"><button id="hprev" aria-label="Reculer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></span></button><input type="range" id="hour" min="0" max="0" value="0" aria-label="Heure affichée"><button id="hnext" aria-label="Avancer d'une heure"><span class="arr"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></span></button></div>
-  <div id="srcrow"><select id="src" aria-label="Source des prévisions"></select></div>
+  <label id="srcrow">Modèle <select id="src"></select></label>
   <canvas id="gram" aria-label="Météogramme 5 jours, touchez pour choisir l'heure"></canvas>
   <div id="opts">
     <div class="row">
@@ -213,7 +214,7 @@ function showSitu() {
 function forecastName() {
   const o = (START?.sources || []).find(o => o.id === ($('src').value || START?.source));
   const names = o?.names?.length ? o.names.join(' → ') : (MODELS ? MODELS.filter(m => m !== 'best_match').join(' → ') : 'meilleur modèle Open-Meteo');
-  return o ? `${o.name} (${names})` : names;
+  return o && o.name !== names ? `${o.name} (${names})` : names;
 }
 
 // ---------- messages (chargement, erreurs) ----------
@@ -496,19 +497,17 @@ map.touchZoomRotate.enable({around:'center'}); map.touchZoomRotate.enableRotatio
 map.doubleClickZoom.disable();
 {
   const el = map.getCanvasContainer(), pts = new Map();
-  let last = null, moved = 0;
-  el.addEventListener('pointerdown', e => { pts.set(e.pointerId, e); if (pts.size === 1) { last = e; moved = 0; } });
+  let last = null;
+  el.addEventListener('pointerdown', e => { pts.set(e.pointerId, e); if (pts.size === 1) last = e; });
   el.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, e);
-    if (pts.size !== 1 || !last) { last = null; moved = 99; return; } // deux doigts : pincer et tourner
+    if (pts.size !== 1 || !last) { last = null; return; } // deux doigts : pincer et tourner
     const dx = e.clientX - last.clientX, dy = e.clientY - last.clientY; last = e;
-    moved += Math.abs(dx) + Math.abs(dy);
     map.jumpTo({center:[center.lon, center.lat], bearing: map.getBearing() - dx*0.35, pitch: Math.max(0, Math.min(MAX_PITCH, map.getPitch() - dy*0.25))});
   });
   const up = e => { pts.delete(e.pointerId); if (!pts.size) last = null; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-  window.orbitMoved = () => moved > 6;
 }
 // Toujours recentrer après un zoom (pincement) ou un bouton.
 map.on('moveend', () => {
@@ -547,6 +546,11 @@ function setBase() {
 }
 
 map.on('load', () => {
+  // Pas de brume sur le relief : quand le panneau prend une grande part de
+  // l'écran, MapLibre rapproche trop le fond de la scène et la brume couvrait
+  // tout le relief de blanc (écrans de moins de 820 px de haut environ).
+  const sky = Object.getPrototypeOf(map.style?.sky ?? {});
+  if (sky?.calculateFogBlendOpacity) sky.calculateFogBlendOpacity = () => 0;
   setBase();
   const co = bboxCoords();
   for (const id of ['snow']) map.addSource('img-'+id, {type:'image', url:blank.toDataURL(), coordinates:co});
@@ -562,7 +566,7 @@ map.on('load', () => {
   pin.setLngLat([center.lon, center.lat]).addTo(map);
   load();
 });
-map.on('click', e => { if (window.orbitMoved()) return; center = {lat:e.lngLat.lat, lon:e.lngLat.lng}; relocate(); });
+// Toucher la carte ne change pas le lieu (demande de François) : le point central reste celui choisi.
 map.on('idle', () => { if (D && !cells) buildCells(); });
 let tileErr = 0;
 map.on('error', e => { if (['otm','dem','dem2'].includes(e.sourceId) && ++tileErr >= 3) status('map', 'Le fond de carte ou le relief se charge mal (réseau lent ou coupé). Il se complétera quand la connexion reviendra.'); });
@@ -594,7 +598,29 @@ async function reverseName(c) {
 }
 
 // ---------- données Open-Meteo ----------
-async function load() {
+// Réponses gardées 30 min : revenir à un modèle déjà vu pour comparer ne
+// consomme pas le quota Open-Meteo. Gardées en texte, car le radar modifie
+// ensuite les valeurs chargées.
+const answers = new Map();
+async function forecast(url) {
+  const c = answers.get(url);
+  if (c && Date.now() - c.at < 30*60e3) return JSON.parse(c.text);
+  const r = await fetch(url, {signal: AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined});
+  if (!r.ok) { const j = await r.json(); throw new Error(j.reason || r.status); }
+  const text = await r.text(), data = JSON.parse(text);
+  answers.delete(url); answers.set(url, {at: Date.now(), text});
+  if (answers.size > 12) answers.delete(answers.keys().next().value);
+  return data;
+}
+// Dernière heure (indice) couverte au centre par un modèle choisi seul, que
+// best_match complète ensuite ; -1 si le lieu est hors de son domaine, null
+// pour une compilation.
+function ownRange(grid) {
+  if (!MODELS || MODELS.length !== 2 || MODELS[1] !== 'best_match') return null;
+  return [].concat(grid)[C].hourly['temperature_2m_' + MODELS[0]]?.findLastIndex(v => v != null) ?? null;
+}
+// keepHour : garder l'heure affichée (changement de modèle).
+async function load(keepHour) {
   $('err').textContent = ''; const seq = ++loadSeq; radarHours = new Map(); SAT = null; satNote = 'image satellite : chargement…';
   status('forecast', 'Chargement des prévisions…', {info: true});
   setSitu('forecast', forecastName() + ' · chargement…');
@@ -604,21 +630,29 @@ async function load() {
   const surf = 'temperature_2m,precipitation,snowfall,snow_depth,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,freezing_level_height,weather_code';
   const lv = 'cape,' + LEVELS.flatMap(p => [`cloud_cover_${p}hPa`,`geopotential_height_${p}hPa`,`temperature_${p}hPa`]).join(',');
   try {
-    const get = u => fetch(u, {signal: AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined}).then(r => r.ok ? r.json() : r.json().then(j => { throw new Error(j.reason || r.status); }));
     const md = MODELS ? '&models=' + MODELS.join(',') : '', mp = PROF_MODELS ? '&models=' + PROF_MODELS.join(',') : '';
     let [grid, prof] = await Promise.all([
-      get(`${base}${md}&latitude=${pts.map(p => p[0].toFixed(5))}&longitude=${pts.map(p => p[1].toFixed(5))}&hourly=${surf}`),
-      get(`${base}${mp}&latitude=${center.lat.toFixed(5)}&longitude=${center.lon.toFixed(5)}&hourly=${lv}`)
+      forecast(`${base}${md}&latitude=${pts.map(p => p[0].toFixed(5))}&longitude=${pts.map(p => p[1].toFixed(5))}&hourly=${surf}`),
+      forecast(`${base}${mp}&latitude=${center.lat.toFixed(5)}&longitude=${center.lon.toFixed(5)}&hourly=${lv}`)
     ]);
+    const own = ownRange(grid);
     if (MODELS) { grid = [].concat(grid).map(r => mergeModels(r)); prof = mergeModels(prof, PROF_MODELS); }
     else for (const g of [].concat(grid)) g.hourly.snow_share = snowShares(g.hourly);
     if (seq !== loadSeq) return;
+    const shown = keepHour && D ? D.times[h] : null;
     D = {grid, prof, times: prof.hourly.time, off: prof.utc_offset_seconds, elev: prof.elevation, seq};
     status('forecast', null);
-    setSitu('forecast', `${forecastName()} · Open-Meteo, chargée à ${hhmm(Date.now())}`);
+    const last = D.times.length - 1, until = own >= 0 && own < last ? new Date(D.times[own] + ':00Z').toLocaleString('fr-FR', {weekday:'long', hour:'2-digit', minute:'2-digit', timeZone:'UTC'}) : '';
+    if (own === -1) {
+      status('forecast', 'Ce modèle ne couvre pas ce lieu : la prévision affichée est celle d\'Open-Meteo auto.', {info: true});
+      setTimeout(() => { if (seq === loadSeq) status('forecast', null); }, 8000);
+    }
+    const range = own === -1 ? ' · <span class="ko">ne couvre pas ce lieu</span>, remplacé par Open-Meteo auto' : until ? ` jusqu'à ${until}, puis Open-Meteo auto` : '';
+    setSitu('forecast', `${forecastName()}${range} · Open-Meteo, chargée à ${hhmm(Date.now())}`);
     const now = new Date(Date.now() + D.off*1000).toISOString().slice(0,13);
     h = Math.max(0, D.times.findIndex(t => t.slice(0,13) === now));
     D.now = h;
+    if (shown) { const k = D.times.indexOf(shown); if (k >= 0) h = k; }
     cells = null; if (map.loaded()) buildCells();
     render();
     loadRadar(pts, seq);
@@ -626,14 +660,22 @@ async function load() {
   } catch (e) { if (seq === loadSeq) { status('forecast', explain(e), {retry: true}); setSitu('forecast', `${forecastName()} · <span class="ko">indisponible</span>`); } }
 }
 $('bretry').addEventListener('click', () => load());
-// Source des prévisions (modes de Spot), visible avec le météogramme.
+// Choix du modèle : compilations de Spot, puis modèles seuls (o.group).
 {
   const sel = $('src'), list = START?.sources || [];
-  for (const o of list) sel.add(new Option(o.name, o.id, false, o.id === START.source));
+  const groups = new Map();
+  for (const o of list) {
+    let to = sel;
+    if (o.group) {
+      if (!groups.has(o.group)) { const g = document.createElement('optgroup'); g.label = o.group; sel.append(g); groups.set(o.group, g); }
+      to = groups.get(o.group);
+    }
+    to.append(new Option(o.name, o.id, false, o.id === START.source));
+  }
   sel.addEventListener('change', () => {
     const o = list.find(o => o.id === sel.value); if (!o) return;
     MODELS = chain(o.models); PROF_MODELS = MODELS && [...new Set([...MODELS, 'best_match'])];
-    load();
+    load(true);
   });
 }
 
@@ -1253,10 +1295,11 @@ $('goto').addEventListener('submit', async e => {
 pclose.addEventListener('click', e => {
   e.stopPropagation();
   if ($('foot').classList.contains('min')) $('gfold').click();
-  $('q').focus(); $('err').textContent = 'Cherchez un lieu, ou touchez la carte à l\'endroit voulu.';
+  $('q').focus(); $('err').textContent = 'Cherchez un lieu.';
 });
 const stepHour = d => { if (!D) return; h = Math.max(0, Math.min(D.times.length-1, h + d)); render(); };
-$('prev').addEventListener('click', () => stepHour(-1)); $('next').addEventListener('click', () => stepHour(1));
+// autour de la date : 12 h ; autour de la barre de défilement : 1 h
+$('prev').addEventListener('click', () => stepHour(-12)); $('next').addEventListener('click', () => stepHour(12));
 $('hprev').addEventListener('click', () => stepHour(-1)); $('hnext').addEventListener('click', () => stepHour(1));
 // transparence des nuages
 $('cop').addEventListener('input', e => { sky3d.op = 1 - e.target.value/100; $('copv').textContent = e.target.value + ' %'; map.triggerRepaint(); });
