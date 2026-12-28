@@ -3410,17 +3410,9 @@ class _MapScreenState extends State<MapScreen> {
           title: pl.name,
           source: pl.detail,
           onClose: () => setState(() => _place = null),
-          child: TextButton.icon(
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-            ),
-            icon: const Icon(Icons.show_chart, size: 18),
-            label: const Text(
-              'Toucher le point bleu ouvre le météogramme',
-              style: TextStyle(fontSize: 12),
-            ),
-            onPressed: () => _showWeather(pl.point, title: pl.name),
+          child: PlaceButtons(
+            onGram: () => _showWeather(pl.point, title: pl.name),
+            on3d: meteo3dAvailable ? () => _show3d(pl) : null,
           ),
         ),
       if (_wField != null) _gridRow(),
