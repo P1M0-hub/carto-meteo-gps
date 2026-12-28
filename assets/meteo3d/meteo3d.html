@@ -497,19 +497,17 @@ map.touchZoomRotate.enable({around:'center'}); map.touchZoomRotate.enableRotatio
 map.doubleClickZoom.disable();
 {
   const el = map.getCanvasContainer(), pts = new Map();
-  let last = null, moved = 0;
-  el.addEventListener('pointerdown', e => { pts.set(e.pointerId, e); if (pts.size === 1) { last = e; moved = 0; } });
+  let last = null;
+  el.addEventListener('pointerdown', e => { pts.set(e.pointerId, e); if (pts.size === 1) last = e; });
   el.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, e);
-    if (pts.size !== 1 || !last) { last = null; moved = 99; return; } // deux doigts : pincer et tourner
+    if (pts.size !== 1 || !last) { last = null; return; } // deux doigts : pincer et tourner
     const dx = e.clientX - last.clientX, dy = e.clientY - last.clientY; last = e;
-    moved += Math.abs(dx) + Math.abs(dy);
     map.jumpTo({center:[center.lon, center.lat], bearing: map.getBearing() - dx*0.35, pitch: Math.max(0, Math.min(MAX_PITCH, map.getPitch() - dy*0.25))});
   });
   const up = e => { pts.delete(e.pointerId); if (!pts.size) last = null; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-  window.orbitMoved = () => moved > 6;
 }
 // Toujours recentrer après un zoom (pincement) ou un bouton.
 map.on('moveend', () => {
@@ -568,7 +566,7 @@ map.on('load', () => {
   pin.setLngLat([center.lon, center.lat]).addTo(map);
   load();
 });
-map.on('click', e => { if (window.orbitMoved()) return; center = {lat:e.lngLat.lat, lon:e.lngLat.lng}; relocate(); });
+// Toucher la carte ne change pas le lieu (demande de François) : le point central reste celui choisi.
 map.on('idle', () => { if (D && !cells) buildCells(); });
 let tileErr = 0;
 map.on('error', e => { if (['otm','dem','dem2'].includes(e.sourceId) && ++tileErr >= 3) status('map', 'Le fond de carte ou le relief se charge mal (réseau lent ou coupé). Il se complétera quand la connexion reviendra.'); });
@@ -1297,7 +1295,7 @@ $('goto').addEventListener('submit', async e => {
 pclose.addEventListener('click', e => {
   e.stopPropagation();
   if ($('foot').classList.contains('min')) $('gfold').click();
-  $('q').focus(); $('err').textContent = 'Cherchez un lieu, ou touchez la carte à l\'endroit voulu.';
+  $('q').focus(); $('err').textContent = 'Cherchez un lieu.';
 });
 const stepHour = d => { if (!D) return; h = Math.max(0, Math.min(D.times.length-1, h + d)); render(); };
 // autour de la date : 12 h ; autour de la barre de défilement : 1 h
