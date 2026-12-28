@@ -40,7 +40,8 @@ const autoLight3d = WeatherModel(
   chain: ['best_match'],
 );
 
-/// Choix proposés dans la vue 3D.
+/// Choix proposés dans la vue 3D : les compilations de Spot, puis chaque
+/// modèle seul (les modèles activés dans les réglages).
 List<WeatherModel> get models3d => modelMode.value == ModelMode.raw
     ? enabledModels
     : [
@@ -50,6 +51,9 @@ List<WeatherModel> get models3d => modelMode.value == ModelMode.raw
               selectedModel.value.id == 'pimo_${c.code}')
             c.model,
         autoLight3d,
+        for (final m in weatherModels)
+          // best_match : c'est déjà « Automatique léger ».
+          if (m.id != 'best_match' && enabledModelIds.value.contains(m.id)) m,
       ];
 
 /// Choix de départ de la vue 3D : en France, Suisse, Italie, Autriche et
@@ -64,13 +68,14 @@ WeatherModel model3dAt(LatLng p) {
       : selectedModel.value;
 }
 
-/// Sources proposées dans la page 3D (menu au-dessus du météogramme) : voir
-/// [models3d].
+/// Modèles proposés dans la page 3D (menu « Modèle ») : voir [models3d].
 List<Map<String, Object>> meteo3dSources() => [
   for (final m in models3d)
     {
       'id': m.id,
       'name': m.name,
+      if (modelMode.value != ModelMode.raw)
+        'group': m.isCompiled ? 'Plusieurs modèles' : 'Un seul modèle',
       'models': m.requestModels,
       // Noms lisibles des modèles, pour la situation des sources.
       'names': [
