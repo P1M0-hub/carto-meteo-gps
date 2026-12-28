@@ -3989,6 +3989,9 @@ class _MapScreenState extends State<MapScreen> {
     final chip = FilterChip(
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      // Dans l'appli, boutons resserrés pour tenir sur deux lignes.
+      padding: kIsWeb ? null : const EdgeInsets.symmetric(horizontal: 4),
+      labelPadding: kIsWeb ? null : const EdgeInsets.symmetric(horizontal: 4),
       color: colors == null
           ? null
           : const WidgetStatePropertyAll(Colors.transparent),
@@ -4031,6 +4034,67 @@ class _MapScreenState extends State<MapScreen> {
     _reviewSatellite();
   }
 
+  /// Boutons de la hauteur de neige. Dans l'appli, deux lignes au plus : les
+  /// hauteurs et la skiabilité, puis le satellite et les stations, réduites
+  /// si l'écran est trop étroit.
+  Widget _snowChips() {
+    Widget view(SnowView v) => _snowChip(
+      v.label,
+      v == _snowView,
+      (_) => _setSnowView(v),
+      colors: switch (v) {
+        SnowView.zones => skiColors,
+        SnowView.satellite => const [satelliteSnowColor, satelliteSnowColor],
+        _ => null,
+      },
+    );
+    final lines = [
+      [
+        view(SnowView.depth),
+        view(SnowView.zones),
+        if (_snowMaps.slfAllowed || _snowView == SnowView.relative)
+          view(SnowView.relative),
+      ],
+      [
+        view(SnowView.satellite),
+        if (slfAvailable)
+          _snowChip('Stations SLF', _slfOn, (v) {
+            setState(() => _slfOn = v);
+            _savePrefs();
+            if (v) _loadSlf();
+          }, leading: const SwissFlag()),
+      ],
+    ];
+    if (kIsWeb) {
+      return Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [for (final l in lines) ...l],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (i, l) in lines.indexed) ...[
+          if (i > 0) const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (k, chip) in l.indexed) ...[
+                  if (k > 0) const SizedBox(width: 6),
+                  chip,
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   /// Bandeau de la hauteur de neige : le choix de la vue, les stations, puis
   /// la date des données. La hauteur relative dépend des cartes du SLF, qui
   /// peuvent être coupées à distance.
@@ -4064,35 +4128,7 @@ class _MapScreenState extends State<MapScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final v in SnowView.values)
-                  if (v != SnowView.relative ||
-                      _snowMaps.slfAllowed ||
-                      v == _snowView)
-                    _snowChip(
-                      v.label,
-                      v == _snowView,
-                      (_) => _setSnowView(v),
-                      colors: switch (v) {
-                        SnowView.zones => skiColors,
-                        SnowView.satellite => const [
-                          satelliteSnowColor,
-                          satelliteSnowColor,
-                        ],
-                        _ => null,
-                      },
-                    ),
-                if (slfAvailable)
-                  _snowChip('Stations SLF', _slfOn, (v) {
-                    setState(() => _slfOn = v);
-                    _savePrefs();
-                    if (v) _loadSlf();
-                  }, leading: const SwissFlag()),
-              ],
-            ),
+            child: _snowChips(),
           ),
           Row(
             children: [
