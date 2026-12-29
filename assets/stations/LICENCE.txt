@@ -1,0 +1,13 @@
+stations.tsv.gz : contours des stations de ski
+
+Source : OpenSkiData / OpenSkiMap.org (https://openskidata.org), d'après les
+contributeurs d'OpenStreetMap (https://www.openstreetmap.org/copyright) et
+Skimap.org (https://skimap.org).
+Licence : Open Database License (ODbL) 1.0,
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Modifications : seuls le nom de la station et un contour calculé à 250 m
+autour de ses pistes de descente sont gardés (tool/build_ski_areas.py).
+
+Ce fichier reste sous ODbL 1.0. La licence de Spot (LICENSE) ne s'y applique
+pas.
