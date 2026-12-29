@@ -29,6 +29,17 @@ const maxAnimations = 15;
 final homeAnimationsSupported =
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+/// Tutos disponibles : dans l'appli Android, qui les garde sur le téléphone, et
+/// dans la version web, qui les lit depuis le site sans rien garder.
+final tutosSupported = kIsWeb || homeAnimationsSupported;
+
+/// Tutos de fonctions qui n'existent que dans l'appli Android (sans le numéro
+/// final). La version web le signale dans le menu et ne les joue pas à
+/// l'ouverture.
+const _appOnlyTutos = {'enregistrement', 'suivi'};
+
+bool isAppOnlyTuto(HomeAnimation a) => _appOnlyTutos.contains(_stem(a.file));
+
 /// Réglage « Tuto à l'ouverture ».
 final homeAnimationsEnabled = ValueNotifier<bool>(true);
 const _kEnabled = 'homeAnimations';
@@ -154,6 +165,39 @@ Future<File?> pickHomeAnimation({Directory? dir, Random? random}) async {
   }
 }
 
+/// Version web : adresse de la vidéo de cette ouverture, la suivante dans
+/// l'ordre du site, sans celles réservées à l'appli Android. Null : aucune,
+/// site indisponible ou réglage désactivé.
+Future<Uri?> pickWebAnimation({http.Client? client}) async {
+  if (!homeAnimationsEnabled.value) return null;
+  final c = client ?? http.Client();
+  try {
+    final base = Uri.parse(_animationsUrl);
+    final r = await c
+        .get(base.resolve(_listName))
+        .timeout(const Duration(seconds: 4));
+    if (r.statusCode != 200) return null;
+    final body = utf8.decode(r.bodyBytes);
+    final byStem = {
+      for (final a in parseHomeAnimations(body))
+        if (!isAppOnlyTuto(a)) _stem(a.file): a.file,
+    };
+    final order = [
+      for (final f in parseOpeningOrder(body)) ?byStem[_stem(f)],
+    ];
+    if (order.isEmpty) order.addAll(byStem.values);
+    if (order.isEmpty) return null;
+    final p = await SharedPreferences.getInstance();
+    final at = (p.getInt(_kStep) ?? 0) % order.length;
+    await p.setInt(_kStep, (at + 1) % order.length);
+    return base.resolve(order[at]);
+  } catch (_) {
+    return null;
+  } finally {
+    if (client == null) c.close();
+  }
+}
+
 /// Aligne le téléphone sur le site : télécharge les nouvelles animations,
 /// efface celles qui n'y sont plus. Sans réseau, tout reste en place.
 /// [force] : même si le tuto à l'ouverture est désactivé (menu Tuto ouvert).
@@ -242,6 +286,7 @@ Future<({File? file, Uri url})> locateTutoVideo(
   Directory? dir,
 }) async {
   final url = Uri.parse(_animationsUrl).resolve(a.file);
+  if (kIsWeb) return (file: null, url: url);
   try {
     final f = File('${(dir ?? await _defaultDir()).path}/${a.file}');
     if (await f.exists()) return (file: f, url: url);

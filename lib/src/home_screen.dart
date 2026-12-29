@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -8,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'annonces.dart';
 import 'contact.dart';
 import 'home_animations.dart';
+import 'install_spot.dart';
 import 'map_screen.dart';
 import 'modes_intro.dart';
 import 'settings.dart';
@@ -27,6 +29,9 @@ import 'updates.dart';
 /// Une ouverture programmée sur le site (image ou animation, entre deux
 /// dates) passe à la place de l'animation tuto. Les messages du site
 /// s'affichent après la vérification des mises à jour.
+///
+/// Version web : la page propose d'installer Spot. À la première visite elle
+/// attend une réponse ; ensuite un bandeau reste en haut pendant le tuto.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -49,6 +54,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Image d'ouverture programmée, posée sur l'accueil.
   File? _image;
+
+  /// Première visite du site : proposition d'installer, tant qu'elle attend
+  /// une réponse.
+  Completer<void>? _invite;
 
   @override
   void initState() {
@@ -78,6 +87,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _playOrOpen() async {
+    if (await installInviteDue()) {
+      if (!mounted || _autoOpened) return;
+      final invite = Completer<void>();
+      setState(() => _invite = invite);
+      await invite.future;
+      if (!mounted || _autoOpened) return;
+    }
     final logo = Future<void>.delayed(const Duration(seconds: 2));
     if (await modesIntroDue()) {
       // Les vidéos du site se téléchargent pendant ce temps.
@@ -94,6 +110,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final special = await pickOuverture();
+    final url = kIsWeb ? await pickWebAnimation() : null;
     final file = special != null
         ? (special.video ? special.file : null)
         : await pickHomeAnimation();
@@ -113,14 +130,14 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     VideoPlayerController? video;
-    if (file != null) {
-      video = VideoPlayerController.file(
-        file,
-        // Muette, sans couper la musique du téléphone.
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
+    if (file != null || url != null) {
+      // Muette, sans couper la musique du téléphone.
+      final options = VideoPlayerOptions(mixWithOthers: true);
+      video = file != null
+          ? VideoPlayerController.file(file, videoPlayerOptions: options)
+          : VideoPlayerController.networkUrl(url!, videoPlayerOptions: options);
       try {
-        await video.initialize().timeout(const Duration(seconds: 3));
+        await video.initialize().timeout(Duration(seconds: kIsWeb ? 6 : 3));
         await video.setVolume(0);
       } catch (_) {
         video.dispose();
@@ -174,6 +191,14 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  void _answerInvite() {
+    final invite = _invite;
+    if (invite == null) return;
+    unawaited(markInstallInviteSeen());
+    setState(() => _invite = null);
+    invite.complete();
+  }
+
   void _autoOpen() {
     if (!mounted || _autoOpened) return;
     // Fenêtre de mise à jour ouverte : on attend sa fermeture.
@@ -195,6 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _open(BuildContext context) {
     _tutorialDone = true;
     _autoOpened = true;
+    _answerInvite();
     _stopVideo();
     Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -209,6 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final layout = spotLayout(MediaQuery.sizeOf(context));
+    final install = openingInstallTarget;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -226,8 +253,40 @@ class _HomeScreenState extends State<HomeScreen> {
                 pulses: null,
                 onTap: () => _open(context),
               ),
+              if (install != null && _invite != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: layout.wordTop,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      // Téléphone couché : la proposition rétrécit.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: InstallInvite(
+                          target: install,
+                          onContinue: _answerInvite,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (_modes) ModesIntro(from: layout, onDone: _autoOpen),
-              if (_video case final v?) _AnimationView(v),
+              if (install != null && _invite == null && !_modes)
+                // Le bandeau au-dessus de la vidéo, sans la cacher.
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InstallBand(target: install),
+                    if (_video case final v?)
+                      Expanded(child: _AnimationView(v)),
+                  ],
+                )
+              else if (_video case final v?)
+                _AnimationView(v),
               if (_image case final f?) _ImageView(f),
             ],
           ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -76,7 +77,12 @@ class _TutoPageState extends State<TutoPage> {
             ],
             _entry(1, modesIntroTitle, _playModes),
             for (final (i, a) in l.indexed)
-              _entry(i + 2, a.title, () => _play([a])),
+              _entry(
+                i + 2,
+                a.title,
+                () => _play([a]),
+                appOnly: kIsWeb && isAppOnlyTuto(a),
+              ),
             if (l.isEmpty) _empty(),
           ],
         );
@@ -84,7 +90,12 @@ class _TutoPageState extends State<TutoPage> {
     ),
   );
 
-  Widget _entry(int n, String title, VoidCallback onTap) => ListTile(
+  Widget _entry(
+    int n,
+    String title,
+    VoidCallback onTap, {
+    bool appOnly = false,
+  }) => ListTile(
     leading: SizedBox(
       width: 34,
       child: Text(
@@ -94,6 +105,7 @@ class _TutoPageState extends State<TutoPage> {
       ),
     ),
     title: Text(title),
+    subtitle: appOnly ? const Text('Dans l\'appli Android seulement') : null,
     trailing: const Icon(Icons.play_arrow, color: Colors.white54),
     onTap: onTap,
   );
@@ -105,8 +117,10 @@ class _TutoPageState extends State<TutoPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
-            'Les vidéos ne sont pas encore sur ce téléphone. '
-            'Il faut du réseau la première fois.',
+            kIsWeb
+                ? 'Les vidéos ne se chargent pas. Vérifier le réseau.'
+                : 'Les vidéos ne sont pas encore sur ce téléphone. '
+                      'Il faut du réseau la première fois.',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 12),
@@ -240,8 +254,12 @@ class _TutoPlayerState extends State<TutoPlayer> {
                         child: Padding(
                           padding: EdgeInsets.all(24),
                           child: Text(
-                            'Vidéo indisponible : il faut du réseau tant '
-                            'qu\'elle n\'est pas sur le téléphone.',
+                            kIsWeb
+                                ? 'La vidéo ne se charge pas. Vérifier le '
+                                      'réseau.'
+                                : 'Vidéo indisponible : il faut du réseau '
+                                      'tant qu\'elle n\'est pas sur le '
+                                      'téléphone.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Colors.white),
                           ),
