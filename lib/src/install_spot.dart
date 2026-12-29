@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -16,7 +18,10 @@ enum InstallTarget {
   ios('Installer Spot', 'Comme une appli, en plein écran.'),
   android(
     'Installer l\'application',
-    'En plus du site : la trace GPS\net les cartes sans réseau.',
+    'En plus du site : enregistrer et/ou\n'
+        'partager ses sorties, communiquer\n'
+        'sa position en direct.\n'
+        'Enregistrer les cartes sur votre téléphone.',
   ),
   computer(
     'Installer l\'application',
@@ -72,6 +77,13 @@ Future<void> markInstallInviteSeen() async {
   await p.setBool(_kSeen, true);
 }
 
+/// La typo fine des tutos.
+const _fine = TextStyle(
+  fontFamily: 'SpotFin',
+  fontWeight: FontWeight.w200,
+  color: Colors.white,
+);
+
 final _yellowButton = FilledButton.styleFrom(
   backgroundColor: spotYellow,
   foregroundColor: Colors.black,
@@ -103,7 +115,7 @@ class _InstallInviteState extends State<InstallInvite>
 
   late final _details = widget.target.detail.split('\n');
 
-  /// Une clé par ligne : textes, bouton, « Continuer ».
+  /// Une clé par ligne : bouton, textes, « Continuer ».
   late final _rows = [
     for (var i = 0; i < _details.length + 2; i++) GlobalKey(),
   ];
@@ -119,7 +131,10 @@ class _InstallInviteState extends State<InstallInvite>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_c.isAnimating || _c.isCompleted) return;
-    _pass = (MediaQuery.sizeOf(context).width * 2.4).clamp(1000, 1800);
+    // Plus il y a de lignes, plus il va vite : personne ne doit attendre.
+    _pass =
+        (MediaQuery.sizeOf(context).width * 2.4).clamp(1000, 1800) *
+        math.min(1, 4.5 / _rows.length);
     _c
       ..duration = Duration(
         milliseconds: (_wait + _rows.length * _pass + _fall).round(),
@@ -226,26 +241,12 @@ class _InstallInviteState extends State<InstallInvite>
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: SizedBox(
-                  width: 300,
+                  width: 330,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (final (i, line) in _details.indexed)
-                        _row(
-                          i,
-                          Text(
-                            line,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              height: 1.5,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 18),
                       _row(
-                        n,
+                        0,
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton(
@@ -266,16 +267,32 @@ class _InstallInviteState extends State<InstallInvite>
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 14),
+                      for (final (i, line) in _details.indexed)
+                        _row(
+                          i + 1,
+                          Text(
+                            line,
+                            softWrap: false,
+                            textAlign: TextAlign.center,
+                            style: _fine.copyWith(fontSize: 16, height: 1.55),
+                          ),
+                        ),
+                      const SizedBox(height: 22),
                       _row(
                         n + 1,
-                        TextButton(
-                          onPressed: widget.onContinue,
-                          child: const Text(
-                            'Continuer sur le site',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 15,
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            onPressed: widget.onContinue,
+                            child: Text(
+                              'Continuer sur le site',
+                              style: _fine.copyWith(fontSize: 17),
                             ),
                           ),
                         ),
