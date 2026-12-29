@@ -2544,7 +2544,7 @@ class _MapScreenState extends State<MapScreen> {
                         color: spotYellow,
                       ),
                       title: Text(offer.target.label),
-                      subtitle: Text(offer.target.detail),
+                      subtitle: Text(offer.target.detail.replaceAll('\n', ' ')),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => showInstallHelp(ctx, offer.target),
                     ),

@@ -186,7 +186,7 @@ class ModesIntroPainter extends CustomPainter {
     final suns = wordmarkSuns(mode, Offset(p.left, p.tops[0]), p.name.width);
     for (final (i, sun) in suns.indexed) {
       final start = 5.9 + i * 0.25;
-      final fall = _at(start, start + 0.9, const _Drop());
+      final fall = _at(start, start + 0.9, const SunDrop());
       if (fall == 0) continue;
       paintSpotSun(canvas, sun.translate(0, -(1 - fall) * sun.bottom));
     }
@@ -281,8 +281,8 @@ class _SteadyRise extends Curve {
 }
 
 /// Chute qui accélère, puis un petit rebond.
-class _Drop extends Curve {
-  const _Drop();
+class SunDrop extends Curve {
+  const SunDrop();
   static const _land = 0.65;
 
   @override

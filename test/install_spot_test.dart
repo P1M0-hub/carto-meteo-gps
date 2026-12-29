@@ -4,6 +4,7 @@ import 'package:carto_meteo_gps/src/home_animations.dart';
 import 'package:carto_meteo_gps/src/home_screen.dart';
 import 'package:carto_meteo_gps/src/install_spot.dart';
 import 'package:carto_meteo_gps/src/modes_intro.dart';
+import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -57,8 +58,14 @@ void main() {
     installOffer = (target: InstallTarget.ios, installed: false);
     addTearDown(() => installOffer = null);
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    // Le soleil écrit les lignes, puis se pose au bout de « Spot ».
     expect(find.byType(InstallInvite), findsOneWidget);
+    expect(find.byType(SpotDot), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(find.byType(SpotDot), findsOneWidget);
 
     await tester.tap(find.text('Installer Spot'));
     await tester.pump();

@@ -59,6 +59,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// une réponse.
   Completer<void>? _invite;
 
+  /// Le soleil n'est pas encore au bout de « Spot » : il écrit la proposition.
+  /// Absent dès la première image du site, le temps de savoir si elle est due.
+  bool _sunAway = openingInstallTarget != null;
+
   @override
   void initState() {
     super.initState();
@@ -93,6 +97,8 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _invite = invite);
       await invite.future;
       if (!mounted || _autoOpened) return;
+    } else if (_sunAway && mounted) {
+      setState(() => _sunAway = false);
     }
     final logo = Future<void>.delayed(const Duration(seconds: 2));
     if (await modesIntroDue()) {
@@ -195,7 +201,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final invite = _invite;
     if (invite == null) return;
     unawaited(markInstallInviteSeen());
-    setState(() => _invite = null);
+    setState(() {
+      _invite = null;
+      _sunAway = false;
+    });
     invite.complete();
   }
 
@@ -247,32 +256,19 @@ class _HomeScreenState extends State<HomeScreen> {
             fit: StackFit.expand,
             children: [
               SpotWord(layout: layout),
-              SpotDot(
-                layout: layout,
-                halo: true,
-                pulses: null,
-                onTap: () => _open(context),
-              ),
+              if (!_sunAway)
+                SpotDot(
+                  layout: layout,
+                  halo: true,
+                  pulses: null,
+                  onTap: () => _open(context),
+                ),
               if (install != null && _invite != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: layout.wordTop,
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      // Téléphone couché : la proposition rétrécit.
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: InstallInvite(
-                          target: install,
-                          onContinue: _answerInvite,
-                        ),
-                      ),
-                    ),
-                  ),
+                InstallInvite(
+                  target: install,
+                  layout: layout,
+                  onLanded: () => setState(() => _sunAway = false),
+                  onContinue: _answerInvite,
                 ),
               if (_modes) ModesIntro(from: layout, onDone: _autoOpen),
               if (install != null && _invite == null && !_modes)
