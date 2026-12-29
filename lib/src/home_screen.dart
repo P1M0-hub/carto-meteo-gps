@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -8,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'annonces.dart';
 import 'contact.dart';
 import 'home_animations.dart';
+import 'install_spot.dart';
 import 'map_screen.dart';
 import 'modes_intro.dart';
 import 'settings.dart';
@@ -27,6 +29,10 @@ import 'updates.dart';
 /// Une ouverture programmée sur le site (image ou animation, entre deux
 /// dates) passe à la place de l'animation tuto. Les messages du site
 /// s'affichent après la vérification des mises à jour.
+///
+/// Version web : la page propose d'installer Spot. À la première visite elle
+/// attend une réponse ; ensuite un bouton reste en haut pendant le tuto, à côté
+/// de « Passer ».
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -49,6 +55,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Image d'ouverture programmée, posée sur l'accueil.
   File? _image;
+
+  /// Première visite du site : proposition d'installer, tant qu'elle attend
+  /// une réponse.
+  Completer<void>? _invite;
+
+  /// Le soleil n'est pas encore au bout de « Spot » : il écrit la proposition.
+  /// Absent dès la première image du site, le temps de savoir si elle est due.
+  bool _sunAway = openingInstallTarget != null;
 
   @override
   void initState() {
@@ -78,6 +92,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _playOrOpen() async {
+    if (await installInviteDue()) {
+      if (!mounted || _autoOpened) return;
+      final invite = Completer<void>();
+      setState(() => _invite = invite);
+      await invite.future;
+      if (!mounted || _autoOpened) return;
+    } else if (_sunAway && mounted) {
+      setState(() => _sunAway = false);
+    }
     final logo = Future<void>.delayed(const Duration(seconds: 2));
     if (await modesIntroDue()) {
       // Les vidéos du site se téléchargent pendant ce temps.
@@ -94,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final special = await pickOuverture();
+    final url = kIsWeb ? await pickWebAnimation() : null;
     final file = special != null
         ? (special.video ? special.file : null)
         : await pickHomeAnimation();
@@ -113,14 +137,14 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     VideoPlayerController? video;
-    if (file != null) {
-      video = VideoPlayerController.file(
-        file,
-        // Muette, sans couper la musique du téléphone.
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
+    if (file != null || url != null) {
+      // Muette, sans couper la musique du téléphone.
+      final options = VideoPlayerOptions(mixWithOthers: true);
+      video = file != null
+          ? VideoPlayerController.file(file, videoPlayerOptions: options)
+          : VideoPlayerController.networkUrl(url!, videoPlayerOptions: options);
       try {
-        await video.initialize().timeout(const Duration(seconds: 3));
+        await video.initialize().timeout(Duration(seconds: kIsWeb ? 6 : 3));
         await video.setVolume(0);
       } catch (_) {
         video.dispose();
@@ -174,6 +198,17 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  void _answerInvite() {
+    final invite = _invite;
+    if (invite == null) return;
+    unawaited(markInstallInviteSeen());
+    setState(() {
+      _invite = null;
+      _sunAway = false;
+    });
+    invite.complete();
+  }
+
   void _autoOpen() {
     if (!mounted || _autoOpened) return;
     // Fenêtre de mise à jour ouverte : on attend sa fermeture.
@@ -195,6 +230,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _open(BuildContext context) {
     _tutorialDone = true;
     _autoOpened = true;
+    _answerInvite();
     _stopVideo();
     Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -209,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final layout = spotLayout(MediaQuery.sizeOf(context));
+    final install = openingInstallTarget;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -220,14 +257,44 @@ class _HomeScreenState extends State<HomeScreen> {
             fit: StackFit.expand,
             children: [
               SpotWord(layout: layout),
-              SpotDot(
-                layout: layout,
-                halo: true,
-                pulses: null,
-                onTap: () => _open(context),
-              ),
+              if (!_sunAway)
+                SpotDot(
+                  layout: layout,
+                  halo: true,
+                  pulses: null,
+                  onTap: () => _open(context),
+                ),
+              if (install != null && _invite != null)
+                InstallInvite(
+                  target: install,
+                  layout: layout,
+                  onLanded: () => setState(() => _sunAway = false),
+                  onContinue: _answerInvite,
+                ),
               if (_modes) ModesIntro(from: layout, onDone: _autoOpen),
-              if (_video case final v?) _AnimationView(v),
+              if (_modes && openingSkipButton)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: OpeningBar(onSkip: _autoOpen),
+                )
+              else if (_invite == null &&
+                  (install != null || openingSkipButton))
+                // Les boutons au-dessus de la vidéo, sans la cacher.
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    OpeningBar(
+                      target: install,
+                      onSkip: _video != null && openingSkipButton
+                          ? _autoOpen
+                          : null,
+                    ),
+                    if (_video case final v?)
+                      Expanded(child: _AnimationView(v)),
+                  ],
+                )
+              else if (_video case final v?)
+                _AnimationView(v),
               if (_image case final f?) _ImageView(f),
             ],
           ),

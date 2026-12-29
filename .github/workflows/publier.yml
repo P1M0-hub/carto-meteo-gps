@@ -11,6 +11,10 @@ name: Publier une version
 # Ensuite, la version web est construite à partir du même code et mise en
 # ligne sur https://p1m0-hub.github.io/spot-versions/ (branche gh-pages de
 # spot-versions) ; son zip est joint à la même Release (spot-web.zip).
+#
+# Case « Site seul » (lancement à la main) : seule la version web est mise en
+# ligne. Pas d'APK, pas de Release : aucun téléphone Android ne reçoit de mise
+# à jour.
 
 on:
   push:
@@ -21,6 +25,10 @@ on:
         description: Nouveautés, en français (affichées dans l'appli)
         required: false
         type: string
+      site_seul:
+        description: Site seul (aucune mise à jour de l'appli Android)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,6 +38,7 @@ env:
 
 jobs:
   publier:
+    if: ${{ !inputs.site_seul }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -124,8 +133,10 @@ jobs:
           files: spot.apk
 
   web:
-    # Seulement si l'APK a bien été publié : appli et site restent à la même version.
+    # Seulement si l'APK a bien été publié (appli et site restent à la même
+    # version), ou si l'on a demandé le site seul.
     needs: publier
+    if: ${{ !cancelled() && (needs.publier.result == 'success' || inputs.site_seul) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -134,6 +145,9 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      # Sinon déjà faits avant l'APK.
+      - if: ${{ inputs.site_seul }}
+        run: flutter test
       # Jamais de clés Windy ni Skitour dans la version web : elles seraient
       # lisibles par tous. Les sorties (Camptocamp, Skitour) et les stations SLF
       # n'y apparaissent qu'avec le serveur PHP (spot-web-serveur.zip), qui
@@ -153,6 +167,7 @@ jobs:
           # hébergement perso. Pas sur GitHub Pages, qui n'exécute pas de PHP.
           server/assembler.sh build/web spot-web-serveur.zip
       - name: Joindre spot-web.zip et spot-web-serveur.zip à la Release
+        if: ${{ !inputs.site_seul }}
         env:
           GH_TOKEN: ${{ secrets.SPOT_RELEASES_TOKEN }}
         run: |

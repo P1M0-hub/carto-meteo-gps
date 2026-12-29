@@ -37,6 +37,7 @@ import 'offline.dart';
 import 'om_cache.dart';
 import 'hut_sheet.dart';
 import 'huts.dart';
+import 'install_spot.dart';
 import 'outings.dart';
 import 'place_actions.dart';
 import 'radar.dart';
@@ -2533,6 +2534,21 @@ class _MapScreenState extends State<MapScreen> {
                   padding: EdgeInsets.fromLTRB(16, 18, 16, 0),
                   child: ShareSpotButton(),
                 ),
+                // Version web : installer Spot sur ce téléphone.
+                if (installOffer case final offer?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.install_mobile,
+                        color: spotYellow,
+                      ),
+                      title: Text(offer.target.label),
+                      subtitle: Text(offer.target.detail.replaceAll('\n', ' ')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => showInstallHelp(ctx, offer.target),
+                    ),
+                  ),
                 section('Mode'),
                 // Le logo du mode choisi ; toucher ouvre le panneau des trois.
                 InkWell(
@@ -2809,7 +2825,7 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                     ),
                   ]),
-                if (homeAnimationsSupported)
+                if (tutosSupported)
                   ...fold('Tuto', [
                     ListTile(
                       leading: const Icon(Icons.play_circle_outline),
