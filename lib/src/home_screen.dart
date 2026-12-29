@@ -31,7 +31,8 @@ import 'updates.dart';
 /// s'affichent après la vérification des mises à jour.
 ///
 /// Version web : la page propose d'installer Spot. À la première visite elle
-/// attend une réponse ; ensuite un bandeau reste en haut pendant le tuto.
+/// attend une réponse ; ensuite un bouton reste en haut pendant le tuto, à côté
+/// de « Passer ».
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -271,12 +272,23 @@ class _HomeScreenState extends State<HomeScreen> {
                   onContinue: _answerInvite,
                 ),
               if (_modes) ModesIntro(from: layout, onDone: _autoOpen),
-              if (install != null && _invite == null && !_modes)
-                // Le bandeau au-dessus de la vidéo, sans la cacher.
+              if (_modes && openingSkipButton)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: OpeningBar(onSkip: _autoOpen),
+                )
+              else if (_invite == null &&
+                  (install != null || openingSkipButton))
+                // Les boutons au-dessus de la vidéo, sans la cacher.
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    InstallBand(target: install),
+                    OpeningBar(
+                      target: install,
+                      onSkip: _video != null && openingSkipButton
+                          ? _autoOpen
+                          : null,
+                    ),
                     if (_video case final v?)
                       Expanded(child: _AnimationView(v)),
                   ],

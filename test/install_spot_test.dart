@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:carto_meteo_gps/src/home_animations.dart';
 import 'package:carto_meteo_gps/src/home_screen.dart';
 import 'package:carto_meteo_gps/src/install_spot.dart';
+import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/modes_intro.dart';
 import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,7 +57,11 @@ void main() {
   ) async {
     SharedPreferences.setMockInitialValues({});
     installOffer = (target: InstallTarget.ios, installed: false);
-    addTearDown(() => installOffer = null);
+    openingSkipButton = true;
+    addTearDown(() {
+      installOffer = null;
+      openingSkipButton = false;
+    });
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
@@ -80,10 +85,15 @@ void main() {
     expect(find.byType(InstallInvite), findsNothing);
     expect(await installInviteDue(), isFalse);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(InstallBand), findsOneWidget);
+    expect(find.byType(OpeningBar), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
     await tester.pump();
     expect(find.byType(ModesIntro), findsOneWidget);
+    // « Passer » ouvre la carte.
+    await tester.tap(find.text('Passer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(MapScreen), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
   });

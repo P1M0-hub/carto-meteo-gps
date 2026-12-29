@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -63,6 +64,9 @@ InstallTarget? get openingInstallTarget => switch (installOffer) {
   _ => null,
 };
 
+/// « Passer » pendant le tuto d'ouverture : version web pour l'instant.
+bool openingSkipButton = kIsWeb;
+
 const _kSeen = 'installInviteSeen';
 
 /// À la première visite, la page d'ouverture attend une réponse.
@@ -115,7 +119,7 @@ class _InstallInviteState extends State<InstallInvite>
 
   late final _details = widget.target.detail.split('\n');
 
-  /// Une clé par ligne : bouton, textes, « Continuer ».
+  /// Une clé par ligne : textes, bouton, « Continuer ».
   late final _rows = [
     for (var i = 0; i < _details.length + 2; i++) GlobalKey(),
   ];
@@ -245,8 +249,19 @@ class _InstallInviteState extends State<InstallInvite>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      for (final (i, line) in _details.indexed)
+                        _row(
+                          i,
+                          Text(
+                            line,
+                            softWrap: false,
+                            textAlign: TextAlign.center,
+                            style: _fine.copyWith(fontSize: 16, height: 1.55),
+                          ),
+                        ),
+                      const SizedBox(height: 18),
                       _row(
-                        0,
+                        n,
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton(
@@ -267,18 +282,7 @@ class _InstallInviteState extends State<InstallInvite>
                           ),
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      for (final (i, line) in _details.indexed)
-                        _row(
-                          i + 1,
-                          Text(
-                            line,
-                            softWrap: false,
-                            textAlign: TextAlign.center,
-                            style: _fine.copyWith(fontSize: 16, height: 1.55),
-                          ),
-                        ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 12),
                       _row(
                         n + 1,
                         SizedBox(
@@ -361,32 +365,49 @@ class _SunPainter extends CustomPainter {
   bool shouldRepaint(_SunPainter old) => true;
 }
 
-/// Visites suivantes : un bandeau en haut de la page d'ouverture.
-class InstallBand extends StatelessWidget {
-  const InstallBand({super.key, required this.target});
-  final InstallTarget target;
+/// Haut de la page d'ouverture : « Installer Spot » à gauche aux visites
+/// suivantes, « Passer » à droite pendant le tuto.
+class OpeningBar extends StatelessWidget {
+  const OpeningBar({super.key, this.target, this.onSkip});
+  final InstallTarget? target;
+  final VoidCallback? onSkip;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: Colors.black,
-    child: SafeArea(
-      bottom: false,
-      child: Center(
-        heightFactor: 1,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: spotYellow,
-              side: const BorderSide(color: spotYellow),
+  Widget build(BuildContext context) => SafeArea(
+    bottom: false,
+    child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Row(
+        children: [
+          if (target case final t?)
+            _button(
+              t.label,
+              spotYellow,
+              () => showInstallHelp(context, t),
+              icon: const Icon(Icons.install_mobile, size: 20),
             ),
-            onPressed: () => showInstallHelp(context, target),
-            icon: const Icon(Icons.install_mobile, size: 20),
-            label: Text(target.label),
-          ),
-        ),
+          const Spacer(),
+          if (onSkip case final skip?) _button('Passer', Colors.white, skip),
+        ],
       ),
     ),
+  );
+
+  Widget _button(
+    String label,
+    Color color,
+    VoidCallback onPressed, {
+    Widget? icon,
+  }) => OutlinedButton.icon(
+    style: OutlinedButton.styleFrom(
+      backgroundColor: Colors.black,
+      foregroundColor: color,
+      side: BorderSide(color: color),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+    ),
+    onPressed: onPressed,
+    icon: icon,
+    label: Text(label),
   );
 }
 
