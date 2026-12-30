@@ -43,6 +43,13 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // « Spot V3 test » (SPOT_V3=true) : autre identifiant, donc installée à
+        // côté de Spot, avec son nom et son icône. Voir lib/src/v3.dart.
+        val v3 = System.getenv("SPOT_V3") == "true"
+        if (v3) applicationIdSuffix = ".v3"
+        manifestPlaceholders["spotLabel"] = if (v3) "Spot V3 test" else "Spot"
+        manifestPlaceholders["spotIcon"] = if (v3) "@mipmap/ic_spot_v3" else "@mipmap/ic_spot"
     }
 
     signingConfigs {

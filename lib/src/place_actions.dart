@@ -3,11 +3,14 @@ import 'package:material_ui/material_ui.dart';
 /// Petites icônes ronds affichés sous le nom du lieu choisi : météogramme et
 /// météo en 3D.
 class PlaceActions extends StatelessWidget {
-  const PlaceActions({super.key, required this.onGram, this.on3d});
+  const PlaceActions({super.key, required this.onGram, this.on3d, this.onFace});
   final VoidCallback onGram;
 
   /// Absent quand la 3D n'est pas disponible (ordinateur sans navigateur).
   final VoidCallback? on3d;
+
+  /// Face en 3D (Spot V3 test) ; absent ailleurs.
+  final VoidCallback? onFace;
 
   static Widget _round(String tip, Widget child, VoidCallback onTap) => Tooltip(
     message: tip,
@@ -26,17 +29,28 @@ class PlaceActions extends StatelessWidget {
         const SizedBox(width: 8),
         _round('Météo en 3D', const Text3d(), f),
       ],
+      if (onFace case final f?) ...[
+        const SizedBox(width: 8),
+        _round(
+          'Face en 3D',
+          const Icon(Icons.landscape, size: 20, color: Colors.white),
+          f,
+        ),
+      ],
     ],
   );
 }
 
 /// Boutons du lieu choisi, dans le bandeau : météogramme et météo en 3D.
 class PlaceButtons extends StatelessWidget {
-  const PlaceButtons({super.key, required this.onGram, this.on3d});
+  const PlaceButtons({super.key, required this.onGram, this.on3d, this.onFace});
   final VoidCallback onGram;
 
   /// Absent quand la 3D n'est pas disponible (ordinateur sans navigateur).
   final VoidCallback? on3d;
+
+  /// Face en 3D (Spot V3 test) ; absent ailleurs.
+  final VoidCallback? onFace;
 
   static Widget _button(String label, Widget icon, VoidCallback onTap) =>
       FilledButton.icon(
@@ -58,6 +72,8 @@ class PlaceButtons extends StatelessWidget {
     children: [
       _button('Météogramme', const GramIcon(size: 18), onGram),
       if (on3d case final f?) _button('Météo 3D', const Text3d(), f),
+      if (onFace case final f?)
+        _button('Face en 3D', const Icon(Icons.landscape, size: 18), f),
     ],
   );
 }

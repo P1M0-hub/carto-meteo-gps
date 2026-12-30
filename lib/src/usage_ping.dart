@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'spot_server.dart';
+import 'v3.dart';
 
 /// Comptage anonyme des utilisateurs de Spot.
 ///
@@ -72,6 +73,7 @@ Future<void> sendDailyUsagePing({
   DateTime? now,
   String? version,
 }) async {
+  if (isV3) return; // l'appli d'essai ne fausse pas les statistiques
   try {
     final p = await SharedPreferences.getInstance();
     usageEnabled.value = p.getBool(_kEnabled) ?? true;

@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'usage_ping.dart';
+import 'v3.dart';
 
 /// Surveillance des plantages de Spot.
 ///
@@ -113,6 +114,7 @@ String _day(DateTime d) =>
 /// Envoie le rapport au serveur, si le comptage anonyme est accepté.
 /// Jamais d'erreur visible : sans réseau, il est simplement perdu.
 Future<void> _send(String report) async {
+  if (isV3) return; // les rapports de Spot restent ceux de Spot
   try {
     final p = _prefs ?? await SharedPreferences.getInstance();
     if (!(p.getBool(usageEnabledKey) ?? true)) return;

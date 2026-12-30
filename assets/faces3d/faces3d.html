@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Face en 3D</title><style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;overflow:hidden;height:100dvh;background:linear-gradient(#3f78b8,#bcd6ee 65%);font:15px/1.35 Inter,system-ui,sans-serif;color:#fff}
+#v canvas{position:fixed;inset:0;touch-action:none;display:block}
+#pan{position:fixed;left:12px;top:64px;width:350px;max-height:calc(100dvh - 76px);overflow:auto;background:#0a2540e8;border-radius:16px;padding:14px;display:grid;gap:11px}
+h1{font-size:18px;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#wait button{padding:6px 18px}#wait{z-index:3;text-align:center;padding:24px;background:#0a2540d9}.r{display:flex;gap:8px;align-items:center}.s{display:flex;background:#ffffff1a;border-radius:10px;padding:3px}
+.r [data-v]{padding:6px 2px}button{font:inherit;color:#fff;background:#ffffff1f;border:0;border-radius:9px;min-height:40px;padding:6px 10px;flex:1;cursor:pointer}button:disabled{opacity:.4}
+.s button{background:none;min-height:36px}.s .on{background:#ff5c8a;color:#fff;font-weight:600}#min{flex:0 0 40px;font-size:20px}#fly{background:#ffd60a;color:#0a2540;font-weight:600;flex:2}
+label{display:flex;gap:8px;align-items:center}label input[type=range]{flex:1;min-width:0;accent-color:#ff5c8a}label input[type=checkbox]{width:20px;height:20px;accent-color:#ff5c8a}label span{min-width:58px;text-align:right}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:12px;color:#c9d7e6}.g b{display:block;font-size:20px;color:#fff}small{color:#c9d7e6;font-size:13px}.w{margin-top:6px;background:#e4003a;border-radius:8px;padding:6px 9px;font-size:13px}
+#prof{width:100%;height:56px;border-radius:8px;background:#ffffff14;display:block}#leg{display:flex;justify-content:space-between;font-size:12px}#leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+#at{position:fixed;right:8px;bottom:6px;font-size:11px;color:#0a2540;background:#ffffffb0;border-radius:6px;padding:2px 6px}#wait{position:fixed;inset:0;display:grid;place-items:center;font-size:18px}
+.mini .x{display:none!important}
+@media(orientation:portrait){#pan{top:auto;bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:8px;width:auto;max-height:62dvh;gap:8px;padding:11px}#at{bottom:auto;top:6px}#prof{height:40px}}
+</style></head><body><div id="v"></div><div id="wait"><div><p id="msg">Chargement du relief…</p><button id="retry" hidden>Réessayer</button></div></div><div id="pan">
+<div class="r"><h1 id="nom">Point choisi</h1><button id="min" aria-label="Replier le panneau">–</button></div>
+<div class="s"><button data-m="0" class="on">Neige</button><button data-m="1">Pentes</button><button data-m="2">Photo d’été</button></div><div id="leg" hidden></div>
+<div class="r x"><button data-v="N">Nord</button><button data-v="E">Est</button><button data-v="S">Sud</button><button data-v="O">Ouest</button><button data-v="D">Dessus</button></div>
+<div class="s x"><button data-t="auto" class="on">Ligne naturelle</button><button data-t="hand">Tracer à la main</button></div>
+<div class="s x"><button data-s="2400" class="on">Zone 2,4 km</button><button data-s="4800">Zone 4,8 km</button></div>
+<div id="stats"></div><canvas id="prof" hidden></canvas><div class="r"><button id="fly" disabled>Survoler la descente</button><button id="clr">Effacer</button></div>
+<label class="x">Soleil <input type="range" id="h" min="6" max="21" step="0.25" value="14"><span id="hv"></span></label>
+<label class="x">Neige dès <input type="range" id="n" min="0" max="4800" step="50" value="0"><span id="nv"></span></label>
+<label class="x"><input type="checkbox" id="iso"> Courbes tous les 50 m</label>
+<small class="x">Neige simulée d’après la pente, soleil du <span id="jour"></span>. Ne remplace pas le bulletin d’avalanche.</small><small id="info"></small></div>
+<div id="at">© IGN</div><!--FACES_JS--></body></html>

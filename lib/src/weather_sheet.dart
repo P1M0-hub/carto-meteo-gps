@@ -8,6 +8,7 @@ import 'avalanche_sheet.dart';
 import 'favorites.dart';
 import 'geocoding.dart';
 import 'info_button.dart';
+import 'faces3d.dart';
 import 'meteo3d.dart';
 import 'place_actions.dart';
 import 'radar_point.dart';
@@ -469,6 +470,17 @@ class _WeatherPageState extends State<WeatherPage> {
                                 ),
                               ),
                             );
+                          },
+                        ),
+                      // Relief précis autour du point (Spot V3 test).
+                      if (faces3dAvailable)
+                        ActionChip(
+                          avatar: const Icon(Icons.landscape, size: 20),
+                          label: const Text('Face en 3D'),
+                          onPressed: () async {
+                            final name = await _name;
+                            if (!context.mounted) return;
+                            openFaces3d(context, widget.point, name);
                           },
                         ),
                     ],

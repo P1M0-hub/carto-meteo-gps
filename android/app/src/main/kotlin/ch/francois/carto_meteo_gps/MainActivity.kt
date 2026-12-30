@@ -34,6 +34,10 @@ class MainActivity : FlutterActivity() {
         private const val BACKUP_SUBDIR = "Spot"
     }
 
+    /// Spot V3 test (identifiant en « .v3 ») a son propre dossier.
+    private val backupSubdir: String
+        get() = if (packageName.endsWith(".v3")) "Spot V3 test" else BACKUP_SUBDIR
+
     /// Réponse en attente du choix du dossier « Restaurer mes traces ».
     private var pendingRestore: MethodChannel.Result? = null
 
@@ -94,7 +98,7 @@ class MainActivity : FlutterActivity() {
                             intent.putExtra(
                                 DocumentsContract.EXTRA_INITIAL_URI,
                                 Uri.parse(
-                                    "content://com.android.externalstorage.documents/document/primary%3ADownload%2F$BACKUP_SUBDIR"
+                                    "content://com.android.externalstorage.documents/document/primary%3ADownload%2F${Uri.encode(backupSubdir)}"
                                 ),
                             )
                         }
@@ -157,7 +161,7 @@ class MainActivity : FlutterActivity() {
             @Suppress("DEPRECATION")
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                BACKUP_SUBDIR,
+                backupSubdir,
             )
             if (!dir.exists() && !dir.mkdirs()) return false
             File(dir, name).writeBytes(bytes)
@@ -165,7 +169,7 @@ class MainActivity : FlutterActivity() {
         }
         val resolver = contentResolver
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-        val relPath = Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_SUBDIR + "/"
+        val relPath = Environment.DIRECTORY_DOWNLOADS + "/" + backupSubdir + "/"
         var uri: Uri? = null
         resolver.query(
             collection,

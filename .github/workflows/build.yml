@@ -5,6 +5,10 @@ on:
     branches: [main, 'claude/**']
   workflow_dispatch:
 
+# Branche de « Spot V3 test » : appli d'essai installée à côté de Spot.
+env:
+  SPOT_V3: ${{ github.ref_name == 'claude/project-thread-fa0bn9' }}
+
 permissions:
   contents: write
 
@@ -31,6 +35,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      - run: flutter test --dart-define=SPOT_V3=true test/faces3d_test.dart
       # Clé de signature de version : secrets SPOT_KEYSTORE_BASE64 et
       # SPOT_KEYSTORE_PASSWORD. Sans eux, l'APK reste signé avec une clé de debug.
       - name: Préparer la clé de signature
@@ -44,7 +49,13 @@ jobs:
             echo "::warning::Secret SPOT_KEYSTORE_BASE64 absent : APK signé avec une clé de debug."
           fi
       # Clé Windy (webcams) : secret du dépôt WINDY_KEY, jamais dans le code.
-      - run: flutter build apk --release --dart-define=WINDY_KEY="$WINDY_KEY" --dart-define=SKITOUR_KEY="$SKITOUR_KEY"
+      # V3 test : version 3.0.<numéro de construction>, installable par-dessus
+      # la V3 précédente.
+      - name: Numéro de version de la V3 test
+        if: ${{ env.SPOT_V3 == 'true' }}
+        run: |
+          sed -i -E "s/^version:.*/version: 3.0.$GITHUB_RUN_NUMBER+$GITHUB_RUN_NUMBER/" pubspec.yaml
+      - run: flutter build apk --release --dart-define=SPOT_V3="$SPOT_V3" --dart-define=WINDY_KEY="$WINDY_KEY" --dart-define=SKITOUR_KEY="$SKITOUR_KEY"
         env:
           WINDY_KEY: ${{ secrets.WINDY_KEY }}
           SKITOUR_KEY: ${{ secrets.SKITOUR_API_KEY }}
@@ -97,7 +108,20 @@ jobs:
         with:
           merge-multiple: true
       - run: mv app-release.apk carto-meteo-gps.apk
-      - uses: softprops/action-gh-release@v2
+      - if: ${{ env.SPOT_V3 == 'true' }}
+        run: mv carto-meteo-gps.apk spot-v3-test.apk
+      - if: ${{ env.SPOT_V3 == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Spot V3 test 3.0.${{ github.run_number }}
+          prerelease: true
+          body: |
+            Appli d'essai, installée à côté de Spot sans le remplacer.
+          files: spot-v3-test.apk
+      - if: ${{ env.SPOT_V3 != 'true' }}
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: test-${{ github.run_number }}
           target_commitish: ${{ github.sha }}

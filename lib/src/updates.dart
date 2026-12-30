@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'crash_watch.dart';
+import 'v3.dart';
 
 /// Dépôt public qui ne contient que les versions publiées de Spot.
 /// Chaque Release porte une étiquette « vX.Y.Z » et un fichier .apk.
@@ -106,8 +107,9 @@ SpotUpdate? parseServerUpdate(String body, String installed) {
   );
 }
 
+/// Spot V3 test ne cherche pas les versions de Spot.
 bool get updatesSupported =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    !isV3 && !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 /// Version installée, par exemple « 2.11.0 ».
 Future<String> installedVersion() async =>

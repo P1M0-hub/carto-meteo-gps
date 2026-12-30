@@ -49,3 +49,6 @@ app.*.map.json
 
 # Sorties de compilation Android
 /android/build/
+
+# Fabrication de la vue 3D des faces
+tool/faces3d/node_modules/

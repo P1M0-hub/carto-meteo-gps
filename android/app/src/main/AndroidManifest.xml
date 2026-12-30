@@ -12,10 +12,10 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
     <application
-        android:label="Spot"
+        android:label="${spotLabel}"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_spot"
-        android:roundIcon="@mipmap/ic_spot">
+        android:icon="${spotIcon}"
+        android:roundIcon="${spotIcon}">
         <activity
             android:name=".MainActivity"
             android:exported="true"

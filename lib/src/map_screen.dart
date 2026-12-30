@@ -30,6 +30,7 @@ import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
 import 'legal.dart';
+import 'faces3d.dart';
 import 'meteo3d.dart';
 import 'map_download.dart';
 import 'modes_logo.dart';
@@ -63,6 +64,7 @@ import 'weather_layers.dart';
 import 'weather_sheet.dart';
 import 'webcam_view.dart';
 import 'wind_stations.dart';
+import 'v3.dart';
 import 'wind_stations_ui.dart';
 
 const _ua = 'ch.francois.carto_meteo_gps';
@@ -786,6 +788,12 @@ class _MapScreenState extends State<MapScreen> {
       if (mounted) setState(() => _placeActions = false);
     });
   }
+
+  void _showFace(Place pl) => openFaces3d(
+    context,
+    pl.point,
+    pl.name == 'Point choisi' ? null : pl.name,
+  );
 
   void _show3d(Place pl) => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -2635,7 +2643,7 @@ class _MapScreenState extends State<MapScreen> {
                         setPage,
                         SortieSettings.backup,
                         'Sauvegarde des traces',
-                        'Copie automatique dans Téléchargements/Spot',
+                        'Copie automatique dans Téléchargements/$backupFolder',
                         const Icon(Icons.save_alt),
                       ),
                       ListTile(
@@ -2643,7 +2651,7 @@ class _MapScreenState extends State<MapScreen> {
                         title: const Text('Restaurer mes traces'),
                         subtitle: const Text(
                           'Après une réinstallation : choisir le dossier '
-                          'Téléchargements/Spot',
+                          'Téléchargements/$backupFolder',
                         ),
                         onTap: () async {
                           final n = await TrackBackup.restore();
@@ -3432,6 +3440,7 @@ class _MapScreenState extends State<MapScreen> {
           child: PlaceButtons(
             onGram: () => _showWeather(pl.point, title: pl.name),
             on3d: meteo3dAvailable ? () => _show3d(pl) : null,
+            onFace: faces3dAvailable ? () => _showFace(pl) : null,
           ),
         ),
       if (_wField != null) _gridRow(),
@@ -4737,7 +4746,7 @@ class _MapScreenState extends State<MapScreen> {
                       if (_place case final pl?)
                         Marker(
                           point: pl.point,
-                          width: 100,
+                          width: faces3dAvailable ? 130 : 100,
                           height: 62,
                           alignment: Alignment.bottomCenter,
                           child: IgnorePointer(
@@ -4753,6 +4762,9 @@ class _MapScreenState extends State<MapScreen> {
                                         _showWeather(pl.point, title: pl.name),
                                     on3d: meteo3dAvailable
                                         ? () => _show3d(pl)
+                                        : null,
+                                    onFace: faces3dAvailable
+                                        ? () => _showFace(pl)
                                         : null,
                                   ),
                                 ),

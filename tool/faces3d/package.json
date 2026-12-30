@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Vue 3D des faces : fabrique assets/faces3d/faces3d.js",
+  "scripts": {
+    "build": "esbuild main.js --bundle --minify --format=iife --legal-comments=eof --outfile=../../assets/faces3d/faces3d.js"
+  },
+  "dependencies": { "esbuild": "0.28.2", "three": "0.188.0" }
+}
