@@ -9,17 +9,20 @@ label{display:flex;gap:8px;align-items:center}label input[type=range]{flex:1;min
 .g{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:12px;color:#c9d7e6}.g b{display:block;font-size:20px;color:#fff}small{color:#c9d7e6;font-size:13px}.w{margin-top:6px;background:#e4003a;border-radius:8px;padding:6px 9px;font-size:13px}
 #prof{width:100%;height:56px;border-radius:8px;background:#ffffff14;display:block}#leg{display:flex;justify-content:space-between;font-size:12px}#leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 #at{position:fixed;right:8px;bottom:6px;font-size:11px;color:#0a2540;background:#ffffffb0;border-radius:6px;padding:2px 6px}#wait{position:fixed;inset:0;display:grid;place-items:center;font-size:18px}
+select{font:inherit;font-size:16px;color:#fff;background:#16375a;border:1px solid #ffffff40;border-radius:9px;min-height:40px;padding:6px 8px;width:100%;min-width:0}.o{background:#a85a00}.au{margin-top:6px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.au button{flex:0 1 auto;min-height:36px;font-size:13px}#at{max-width:calc(100vw - 76px);text-align:right}
 .mini .x{display:none!important}
 @media(orientation:portrait){#pan{top:auto;bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:8px;width:auto;max-height:62dvh;gap:8px;padding:11px}#at{bottom:auto;top:6px}#prof{height:40px}}
 </style></head><body><div id="v"></div><div id="wait"><div><p id="msg">Chargement du relief…</p><button id="retry" hidden>Réessayer</button></div></div><div id="pan">
 <div class="r"><h1 id="nom">Point choisi</h1><button id="min" aria-label="Replier le panneau">–</button></div>
 <div class="s"><button data-m="0" class="on">Neige</button><button data-m="1">Pentes</button><button data-m="2">Photo d’été</button></div><div id="leg" hidden></div>
 <div class="r x"><button data-v="N">Nord</button><button data-v="E">Est</button><button data-v="S">Sud</button><button data-v="O">Ouest</button><button data-v="D">Dessus</button></div>
-<div class="s x"><button data-t="auto" class="on">Ligne naturelle</button><button data-t="hand">Tracer à la main</button></div>
+<div class="s"><button data-d="0" class="on">Centré sur le point</button><button data-d="1">Libre</button></div><small id="aide" class="x"></small>
+<div class="s x"><button data-t="trace" class="on">Itinéraires à ski</button><button data-t="hand">Tracer à la main</button></div>
+<select id="iti" aria-label="Itinéraire à ski" hidden></select>
 <div class="s x"><button data-s="2400" class="on">Zone 2,4 km</button><button data-s="4800">Zone 4,8 km</button></div>
-<div id="stats"></div><canvas id="prof" hidden></canvas><div class="r"><button id="fly" disabled>Survoler la descente</button><button id="clr">Effacer</button></div>
+<div id="stats"></div><canvas id="prof" hidden></canvas><div class="r" id="act" hidden><button id="fly">Survoler la descente</button><button id="clr">Effacer</button></div>
 <label class="x">Soleil <input type="range" id="h" min="6" max="21" step="0.25" value="14"><span id="hv"></span></label>
 <label class="x">Neige dès <input type="range" id="n" min="0" max="4800" step="50" value="0"><span id="nv"></span></label>
 <label class="x"><input type="checkbox" id="iso"> Courbes tous les 50 m</label>
-<small class="x">Neige simulée d’après la pente, soleil du <span id="jour"></span>. Ne remplace pas le bulletin d’avalanche.</small><small id="info"></small></div>
+<small class="x">Neige simulée d’après la pente, soleil du <span id="jour"></span>. Itinéraires indicatifs : ils ne remplacent ni la carte ni le bulletin d’avalanche.</small><small id="info"></small></div>
 <div id="at">© IGN</div><!--FACES_JS--></body></html>

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'layers.dart';
 import 'spot_brand.dart';
+import 'v3.dart';
 import 'weather.dart';
 
 /// Page « Sources des données » : d'où vient chaque flux, avec quel pas de
@@ -151,6 +152,14 @@ class SourcesPage extends StatelessWidget {
       'Camptocamp, Skitour',
       '—',
     ],
+    if (isV3)
+      [
+        'Itinéraires à ski (Face en 3D)',
+        'Traces de randonnée hivernale de la Fondation Petzl et de '
+            'Skitourenguru.ch, diffusées par l\'IGN (Licence Ouverte)',
+        'Fondation Petzl, Skitourenguru, IGN',
+        '—',
+      ],
     [
       'Balises de vent en direct',
       'Mesures réunies par winds.mobi (usage non commercial) et l\'API '
