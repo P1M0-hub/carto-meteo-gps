@@ -11,18 +11,37 @@ import 'layers.dart';
 import 'offline.dart';
 import 'settings.dart';
 
-/// OpenTopoMap en couleurs d'hiver, le fond de Spot Neige : terrain du blanc
-/// au bleu, forêts pâles, eau et limites inchangées.
+/// OpenTopoMap aux couleurs du mode : d'hiver pour Spot Neige (terrain du
+/// blanc au bleu, forêts pâles), adouci pour Spot Vent (terre pâle, mer
+/// gardée, les flèches de vent s'y lisent mieux).
 ///
 /// Les tuiles gardées sur l'appareil restent celles d'origine, communes aux
 /// trois modes ; la couleur est changée à l'affichage.
+enum TileTint {
+  winter('couleurs d\'hiver'),
+  soft('adouci');
 
-/// Le fond [base] prend-il ses couleurs d'hiver en mode [mode] ?
-bool winterBase(BaseLayer base, SpotMode mode) =>
-    mode == SpotMode.neige && base.id == 'opentopomap';
+  const TileTint(this.label);
+  final String label;
+}
+
+/// Couleurs du fond [base] en mode [mode] ; null : celles d'origine.
+TileTint? tintOf(BaseLayer base, SpotMode mode) => base.id != 'opentopomap'
+    ? null
+    : switch (mode) {
+        SpotMode.neige => TileTint.winter,
+        SpotMode.vent => TileTint.soft,
+        SpotMode.simple => null,
+      };
+
+/// Nom du fond [base] dans les choix du mode [mode].
+String baseName(BaseLayer base, SpotMode mode) => switch (tintOf(base, mode)) {
+  final t? => '${base.name}, ${t.label}',
+  null => base.name,
+};
 
 /// La licence d'OpenTopoMap (CC-BY-SA) demande de signaler la modification.
-const winterCredit = 'couleurs modifiées';
+const tintCredit = 'couleurs modifiées';
 
 typedef _Ramp = List<(double, double, double, double)>;
 
@@ -98,28 +117,48 @@ const farZoom = 10;
   );
 }
 
+/// Couleur adoucie d'un pixel : terre pâlie, eau gardée, noms et routes
+/// foncés. [far] : voir [winterColor].
+(int, int, int) softColor(int r, int g, int b, {bool far = false}) {
+  final l = .3 * r + .59 * g + .11 * b;
+  // De loin, le brun des montagnes devient un gris clair.
+  final brown = far ? ((r - b - 30) / 60).clamp(0.0, 1.0) : 0.0;
+  final light = l + (math.min(255, r * 1.15) - l) * brown;
+  final water = ((b - r - 25) / 40).clamp(0.0, 1.0);
+  int mix(int from) {
+    final own = from + (light - from) * brown;
+    var land = (own * .45 + light * .55) * .55 + 248 * .45;
+    if (light < 90) land *= .6;
+    final o = land * (1 - water) + (from * .9 + 22) * water;
+    return o.clamp(0.0, 255.0).floor();
+  }
+
+  return (mix(r), mix(g), mix(b));
+}
+
 // Couleurs déjà calculées : une tuile n'en a pas plus de 256, et elles se
 // retrouvent d'une tuile à l'autre.
 const _slots = 1 << 14;
 typedef _Colors = ({Uint32List from, Uint32List to}); // 0 = case libre
-final _near = (from: Uint32List(_slots), to: Uint32List(_slots));
-final _far = (from: Uint32List(_slots), to: Uint32List(_slots));
+final _known = <(TileTint, bool), _Colors>{};
 
 /// Recolore sur place les pixels RVBA.
-void recolorWinter(Uint8List rgba, {bool far = false}) {
-  final _Colors known = far ? _far : _near;
+void recolor(Uint8List rgba, TileTint tint, {bool far = false}) {
+  final known = _known.putIfAbsent((
+    tint,
+    far,
+  ), () => (from: Uint32List(_slots), to: Uint32List(_slots)));
+  final color = switch (tint) {
+    TileTint.winter => winterColor,
+    TileTint.soft => softColor,
+  };
   final px = Uint32List.sublistView(rgba);
   for (var i = 0; i < px.length; i++) {
     final v = px[i];
     if (v >> 24 == 0) continue; // transparent
     final slot = (v ^ (v >> 9) ^ (v >> 17)) & (_slots - 1);
     if (known.from[slot] != v) {
-      final (r, g, b) = winterColor(
-        v & 255,
-        v >> 8 & 255,
-        v >> 16 & 255,
-        far: far,
-      );
+      final (r, g, b) = color(v & 255, v >> 8 & 255, v >> 16 & 255, far: far);
       known.from[slot] = v;
       known.to[slot] = (v & 0xFF000000) | b << 16 | g << 8 | r;
     }
@@ -128,38 +167,46 @@ void recolorWinter(Uint8List rgba, {bool far = false}) {
 }
 
 /// Tuiles du fond [layerId], recolorées.
-class WinterTileProvider extends OfflineTileProvider {
-  WinterTileProvider(super.layerId);
+class TintedTileProvider extends OfflineTileProvider {
+  TintedTileProvider(super.layerId, this.tint);
+  final TileTint tint;
 
   @override
   ImageProvider getImageWithCancelLoadingSupport(
     TileCoordinates coordinates,
     TileLayer options,
     Future<void> cancelLoading,
-  ) => WinterImage(
+  ) => TintedImage(
     super.getImageWithCancelLoadingSupport(coordinates, options, cancelLoading),
+    tint: tint,
     far: coordinates.z <= farZoom,
     cancelled: cancelLoading,
   );
 }
 
-/// L'image [source] en couleurs d'hiver. Seule l'image recolorée reste en
+/// L'image [source] aux couleurs [tint]. Seule l'image recolorée reste en
 /// mémoire.
 @immutable
-class WinterImage extends ImageProvider<WinterImage> {
-  const WinterImage(this.source, {this.far = false, this.cancelled});
+class TintedImage extends ImageProvider<TintedImage> {
+  const TintedImage(
+    this.source, {
+    required this.tint,
+    this.far = false,
+    this.cancelled,
+  });
   final ImageProvider source;
+  final TileTint tint;
   final bool far;
 
   /// Se termine si la tuile n'est plus utile.
   final Future<void>? cancelled;
 
   @override
-  Future<WinterImage> obtainKey(ImageConfiguration configuration) =>
+  Future<TintedImage> obtainKey(ImageConfiguration configuration) =>
       SynchronousFuture(this);
 
   @override
-  ImageStreamCompleter loadImage(WinterImage key, ImageDecoderCallback decode) {
+  ImageStreamCompleter loadImage(TintedImage key, ImageDecoderCallback decode) {
     var loaded = false;
     void forget() => PaintingBinding.instance.imageCache.evict(key);
     // Une tuile abandonnée en route ne doit pas rester, vide, en mémoire.
@@ -213,7 +260,7 @@ class WinterImage extends ImageProvider<WinterImage> {
       original.dispose();
     }
     final rgba = Uint8List.sublistView(data);
-    recolorWinter(rgba, far: far);
+    recolor(rgba, tint, far: far);
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(
       rgba,
@@ -227,10 +274,13 @@ class WinterImage extends ImageProvider<WinterImage> {
 
   @override
   bool operator ==(Object other) =>
-      other is WinterImage && other.source == source && other.far == far;
+      other is TintedImage &&
+      other.source == source &&
+      other.tint == tint &&
+      other.far == far;
 
   @override
-  int get hashCode => Object.hash(WinterImage, source, far);
+  int get hashCode => Object.hash(source, tint, far);
 }
 
 /// Donne l'image quand elle est prête, sauf si la tuile a quitté l'écran entre

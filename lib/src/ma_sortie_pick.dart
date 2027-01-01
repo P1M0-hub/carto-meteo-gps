@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'layers.dart';
 import 'ma_sortie_ui.dart';
-import 'winter_tiles.dart';
+import 'tile_tints.dart';
 
 /// Centre de départ de la carte pour pointer un lieu : celui de la carte
 /// principale au moment où le formulaire s'ouvre.
@@ -104,7 +104,7 @@ class _PickPlaceScreenState extends State<PickPlaceScreen> {
               children: [
                 // « Ma sortie » est en Spot Neige : même fond que sa carte.
                 TileLayer(
-                  tileProvider: WinterTileProvider(_layer.id),
+                  tileProvider: TintedTileProvider(_layer.id, TileTint.winter),
                   urlTemplate: _layer.urlTemplate,
                   maxNativeZoom: _layer.maxNativeZoom,
                   userAgentPackageName: 'ch.francois.carto_meteo_gps',

@@ -1902,7 +1902,7 @@ class _MesSortiesScreenState extends State<MesSortiesScreen> {
                 child: Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
-                    'Aucune sortie pour l\'instant.\nTouchez « Ma sortie » en bas du volet pour en enregistrer une.',
+                    'Aucune sortie pour l\'instant.\nTouchez « Ma sortie » sur la carte (bouton rouge, menu ouvert) pour en enregistrer une.',
                     textAlign: TextAlign.center,
                   ),
                 ),

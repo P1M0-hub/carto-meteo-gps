@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../layers.dart';
 import '../offline.dart';
 import '../spot_brand.dart';
+import '../tile_tints.dart';
 import 'map_settings.dart';
 import 'menu_theme.dart';
 
@@ -90,7 +91,7 @@ class _MapSettingsPageState extends State<MapSettingsPage> {
           for (final (i, l) in allBaseLayers.indexed) ...[
             CheckboxListTile(
               dense: true,
-              title: Text(l.name),
+              title: Text(baseName(l, s.mode)),
               value: s.shownLayerIds.contains(l.id),
               onChanged: (v) => upd(() {
                 if (v ?? false) {
@@ -134,6 +135,13 @@ class _MapSettingsPageState extends State<MapSettingsPage> {
           ],
           section('Carte pour les couches'),
           Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              'Pour ${s.mode.title} : chaque mode garde son réglage.',
+              style: const TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: DropdownButtonFormField<String>(
               initialValue: s.layerBaseId,
@@ -150,7 +158,10 @@ class _MapSettingsPageState extends State<MapSettingsPage> {
                 for (final l in allBaseLayers)
                   DropdownMenuItem(
                     value: l.id,
-                    child: Text(l.name, overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      baseName(l, s.mode),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
               onChanged: (id) => upd(() => s.layerBaseId = id ?? 'same'),
@@ -170,7 +181,7 @@ class _MapSettingsPageState extends State<MapSettingsPage> {
               leading: const Icon(Icons.download_for_offline_outlined),
               title: const Text('Télécharger la zone affichée'),
               subtitle: Text(
-                'Fond « ${s.layer.name} », utilisable sans réseau. '
+                'Fond « ${baseName(s.layer, s.mode)} », utilisable sans réseau. '
                 'Les zones déjà téléchargées sont listées et supprimables.',
               ),
               onTap: () => download(s.layer.id),

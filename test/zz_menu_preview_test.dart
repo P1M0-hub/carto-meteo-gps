@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
+import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,9 +109,8 @@ void main() {
     leftHanded.value = false;
   }
 
-  Future<void> drawer(WidgetTester t, {bool left = false}) async {
-    final s = t.state<ScaffoldState>(find.byType(Scaffold).first);
-    left ? s.openDrawer() : s.openEndDrawer();
+  Future<void> sun(WidgetTester t) async {
+    await t.tap(find.byType(SpotDot).last);
     await wait(t);
   }
 
@@ -119,12 +119,13 @@ void main() {
     testWidgets('menu et réglages : $n', (t) async {
       await open(t, mode, const Size(412, 892));
       await shot(t, '$n-1-carte');
-      await drawer(t);
-      await shot(t, '$n-2-volet');
+      await sun(t);
+      await shot(t, '$n-2-ouvert');
       // Une couche, puis un autre fond.
-      await tap(t, 'Nébulosité');
+      await tap(t, 'Nuages');
       await shot(t, '$n-3-couche');
-      await tap(t, 'OpenTopoMap');
+      await tap(t, 'Fond');
+      await shot(t, '$n-4-fonds');
       await tap(t, 'Swisstopo – photo aérienne');
       await shot(t, '$n-4-fond');
       await tap(t, 'Menu');
@@ -136,7 +137,7 @@ void main() {
 
     testWidgets('réglages ouverts : $n', (t) async {
       await open(t, mode, const Size(412, 3400));
-      await drawer(t);
+      await sun(t);
       await tap(t, 'Menu');
       for (final s in [
         if (mode == SpotMode.neige) 'ENREGISTRER MA SORTIE',
@@ -180,8 +181,8 @@ void main() {
 
   testWidgets('gaucher, téléphone', (t) async {
     await open(t, SpotMode.vent, const Size(412, 892), left: true);
-    await drawer(t, left: true);
-    await shot(t, 'gaucher-volet');
+    await sun(t);
+    await shot(t, 'gaucher-ouvert');
     await close(t);
   }, skip: out == null);
 }

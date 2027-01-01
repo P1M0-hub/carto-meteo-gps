@@ -1229,7 +1229,7 @@ Future<SatelliteTile?> composeSatelliteTile(
 // ---------------------------------------------------------------------------
 // Affichage.
 
-/// Avancement et dates des images affichées, pour le bandeau.
+/// Avancement et dates des images affichées.
 class SatelliteStatus extends ChangeNotifier {
   int _loading = 0;
   bool failed = false;

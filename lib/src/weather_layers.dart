@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:intl/intl.dart';
 
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -198,7 +197,7 @@ String _fmt(WeatherField f, double v) => switch (f) {
 
 /// Couches à placer dans la carte pour l'heure [hour] de la grille.
 /// [labels] : écrire la valeur au centre de chaque case. [opacity] :
-/// transparence des couleurs (réglable dans le bandeau du bas).
+/// transparence des couleurs (réglable dans « Couches affichées »).
 List<Widget> weatherMapLayers(
   WeatherGrid g,
   int hour, {
@@ -731,8 +730,6 @@ const radarEstimateColor = Color(0xFFFFB74D);
 /// Voile gris des zones hors de portée des radars.
 const radarMissingColor = Color(0x66808890);
 
-/// Échelle de tirets sous le curseur du temps : un tiret par heure (ou par
-/// jour), un grand tiret et le nom du jour à chaque changement de jour.
 /// Part de la barre du temps réservée au radar (demande de François).
 const radarShare = 0.25;
 
@@ -769,147 +766,6 @@ int timeIndexAt(double x, int count, int radar, [int estimate = 0]) {
     }
   }
   return best;
-}
-
-class TimeTicks extends StatelessWidget {
-  const TimeTicks({
-    super.key,
-    required this.times,
-    required this.daily,
-    this.inset = 12,
-    this.current,
-    this.color,
-    this.radarCount = 0,
-    this.estimateCount = 0,
-  });
-
-  /// Nombre de crans du radar prolongé, juste après ceux du radar.
-  final int estimateCount;
-
-  /// Nombre de crans du radar au début : ils sont soulignés.
-  final int radarCount;
-  final List<DateTime> times;
-  final bool daily;
-  final double inset;
-  final int? current;
-
-  /// Couleur des tirets et des jours (par défaut : celle du texte autour).
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 24,
-    child: CustomPaint(
-      size: Size.infinite,
-      painter: _TicksPainter(
-        times,
-        daily,
-        inset,
-        current,
-        color ?? DefaultTextStyle.of(context).style.color ?? Colors.black87,
-        radarCount,
-        estimateCount,
-      ),
-    ),
-  );
-}
-
-class _TicksPainter extends CustomPainter {
-  _TicksPainter(
-    this.times,
-    this.daily,
-    this.inset,
-    this.current,
-    this.color,
-    this.radarCount,
-    this.estimateCount,
-  );
-  final int radarCount, estimateCount;
-  final List<DateTime> times;
-  final bool daily;
-  final double inset;
-  final int? current;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final n = times.length;
-    if (n < 2) return;
-    final w = size.width - 2 * inset;
-    double xOf(int i) =>
-        inset + w * timePosition(i, n, radarCount, estimateCount);
-    final thin = Paint()
-      ..color = color.withValues(alpha: 0.45)
-      ..strokeWidth = 1;
-    final thick = Paint()
-      ..color = color
-      ..strokeWidth = 1.6;
-    final fmt = DateFormat(daily ? 'EEE d' : 'EEE', 'fr_FR');
-    void label(String t, double x, {bool bold = false}) {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: t,
-          style: TextStyle(
-            fontSize: 9.5,
-            color: color,
-            fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-          ),
-        ),
-        textDirection: ui.TextDirection.ltr,
-      )..layout();
-      final lx = (x - tp.width / 2).clamp(0.0, size.width - tp.width);
-      tp.paint(canvas, Offset(lx, 11));
-    }
-
-    if (daily) {
-      for (var i = 0; i < n; i++) {
-        final x = xOf(i);
-        canvas.drawLine(Offset(x, 0), Offset(x, 8), thick);
-        label(fmt.format(times[i]), x, bold: i == current);
-      }
-      return;
-    }
-    if (radarCount > 1) {
-      void line(int from, int to, Color c) => canvas.drawLine(
-        Offset(xOf(from), 1.5),
-        Offset(xOf(to), 1.5),
-        Paint()
-          ..color = c
-          ..strokeWidth = 3
-          ..strokeCap = StrokeCap.round,
-      );
-      final last = radarCount - 1;
-      if (estimateCount > 0) {
-        line(last, last + estimateCount, radarEstimateColor);
-      }
-      line(0, last, radarColor);
-    }
-    var dayStart = 0;
-    for (var i = 0; i < n; i++) {
-      final x = xOf(i);
-      final newDay = i > 0 && times[i].day != times[i - 1].day;
-      if (newDay) {
-        canvas.drawLine(Offset(x, 0), Offset(x, 10), thick);
-        label(fmt.format(times[i - 1]), (xOf(dayStart) + xOf(i)) / 2);
-        dayStart = i;
-      } else {
-        if (times[i].minute != 0) continue;
-        final h = times[i].hour;
-        canvas.drawLine(Offset(x, 0), Offset(x, h % 6 == 0 ? 6 : 3), thin);
-      }
-    }
-    if (n - 1 - dayStart >= 3) {
-      label(fmt.format(times[n - 1]), (xOf(dayStart) + xOf(n - 1)) / 2);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_TicksPainter old) =>
-      old.times != times ||
-      old.current != current ||
-      old.radarCount != radarCount ||
-      old.estimateCount != estimateCount ||
-      old.color != color;
 }
 
 class _WindArrow extends StatelessWidget {

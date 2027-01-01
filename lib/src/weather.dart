@@ -228,7 +228,7 @@ final enabledModelIds = ValueNotifier<Set<String>>({
   for (final m in weatherModels) m.id,
 });
 
-/// Choix proposés dans les menus (bandeau, météogramme) selon le mode.
+/// Choix proposés dans les menus (carte, météogramme) selon le mode.
 List<WeatherModel> get enabledModels => switch (modelMode.value) {
   ModelMode.pimo => [
     for (final c in modelCountries)
@@ -275,13 +275,8 @@ Future<void> setModelMode(ModelMode mode) async {
   modelMode.value = mode;
   final p = await SharedPreferences.getInstance();
   await p.setString('modelMode', mode.name);
-  final last = p.getString('model_${mode.name}');
-  final choices = enabledModels;
-  final m = choices.firstWhere(
-    (m) => m.id == last,
-    orElse: () => choices.first,
-  );
-  await setSelectedModel(m);
+  _restoreModel(p);
+  await setSelectedModel(selectedModel.value);
 }
 
 /// Modèle choisi, partagé par la fiche du point, le météogramme et les
@@ -316,7 +311,29 @@ Future<void> loadSelectedModel() async {
     (m) => m.name == p.getString('modelMode'),
     orElse: () => ModelMode.pimo,
   );
-  final id = p.getString('model_${modelMode.value.name}');
+  _restoreModel(p);
+}
+
+/// Mode de Spot en cours : chacun garde son modèle.
+String _modelOwner = '';
+
+/// Réglage du modèle choisi : par façon de choisir, et par mode de Spot.
+String get _modelKey => [
+  'model',
+  modelMode.value.name,
+  if (_modelOwner.isNotEmpty) _modelOwner,
+].join('_');
+
+/// Reprend le modèle gardé par le mode de Spot [owner].
+Future<void> useModelOf(String owner) async {
+  _modelOwner = owner;
+  _restoreModel(await SharedPreferences.getInstance());
+}
+
+void _restoreModel(SharedPreferences p) {
+  // Sans choix propre au mode : celui d'avant la V3, commun aux trois.
+  final id =
+      p.getString(_modelKey) ?? p.getString('model_${modelMode.value.name}');
   final choices = enabledModels;
   selectedModel.value = choices.firstWhere(
     (m) => m.id == id,
@@ -327,7 +344,7 @@ Future<void> loadSelectedModel() async {
 Future<void> setSelectedModel(WeatherModel m) async {
   selectedModel.value = m;
   final p = await SharedPreferences.getInstance();
-  await p.setString('model_${modelMode.value.name}', m.id);
+  await p.setString(_modelKey, m.id);
 }
 
 class HourlyWeather {

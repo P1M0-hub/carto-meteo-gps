@@ -6,6 +6,7 @@ import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/satellite_store.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
 import 'package:carto_meteo_gps/src/snow_maps.dart';
+import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -365,7 +366,7 @@ void main() {
     expect(SnowView.of('zones'), SnowView.zones);
   });
 
-  testWidgets('bandeau : boutons, pas de barre, message pour zoomer', (
+  testWidgets('panneau : vue de la neige, pas de barre, message pour zoomer', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
@@ -397,19 +398,28 @@ void main() {
     await settle();
     const zoom = 'Zoomez pour afficher la vue satellite.';
     expect(find.text(zoom), findsOneWidget);
-    expect(find.text('Stations SLF'), findsOneWidget);
-    // Le seul curseur restant règle l'opacité.
-    expect(find.byType(Slider), findsOneWidget);
+    // La neige au sol ne défile pas dans le temps.
+    expect(find.byType(Slider), findsNothing);
 
-    await tester.tap(find.widgetWithText(FilterChip, 'Hauteur de neige'));
+    Future<void> view(String from, String to) async {
+      await tester.tap(find.text(from));
+      await settle();
+      await tester.tap(find.text(to));
+    }
+
+    await view('Vue satellite', 'Hauteur de neige');
     await settle();
     expect(find.text(zoom), findsNothing);
     final p = await SharedPreferences.getInstance();
     expect(p.getString('snowSource'), 'hauteur');
     expect(find.byType(SkiLegend), findsNothing);
-    await tester.tap(find.widgetWithText(FilterChip, 'Skiabilité'));
+    await view('Hauteur de neige', 'Skiabilité');
     await settle();
     expect(p.getString('snowSource'), 'zones');
+    // Le soleil ouvre la légende.
+    expect(find.byType(SkiLegend), findsNothing);
+    await tester.tap(find.byType(SpotDot));
+    await settle();
     expect(find.byType(SkiLegend), findsOneWidget);
 
     // Le bouton « i » explique la vue affichée.
@@ -418,7 +428,7 @@ void main() {
     expect(find.textContaining('zone de bulletin d\'avalanche'), findsWidgets);
     expect(find.text('Limites'), findsOneWidget);
     expect(find.text('Sources'), findsOneWidget);
-    await tester.tap(find.text('Fermer'));
+    await tester.tap(find.byTooltip('Fermer'));
     await settle();
     expect(find.text('Limites'), findsNothing);
     await tester.pumpWidget(const SizedBox());

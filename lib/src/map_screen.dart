@@ -11,7 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'couches/band_row.dart';
+import 'couches/layer_info.dart';
 import 'couches/map_layer.dart';
 import 'couches/map_layers.dart';
 import 'ma_sortie.dart';
@@ -27,11 +27,14 @@ import 'layers.dart';
 import 'faces3d.dart';
 import 'meteo3d.dart';
 import 'map_download.dart';
+import 'menu/bottom_panel.dart';
+import 'menu/icon_column.dart';
+import 'menu/map_panels.dart';
 import 'menu/map_settings.dart';
 import 'menu/map_settings_page.dart';
-import 'menu/menu_drawer.dart';
 import 'menu/menu_theme.dart';
 import 'menu/settings_page.dart';
+import 'menu/view_switch.dart';
 import 'offline.dart';
 import 'place_actions.dart';
 import 'permissions.dart';
@@ -39,8 +42,9 @@ import 'settings.dart';
 import 'snow.dart';
 import 'spot_brand.dart';
 import 'tracking.dart';
+import 'weather.dart' show useModelOf;
 import 'weather_sheet.dart';
-import 'winter_tiles.dart';
+import 'tile_tints.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -51,14 +55,14 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   final _map = MapController();
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  /// Grand écran (ordinateur, tablette couchée) : le volet devient un panneau
-  /// à droite de la carte, qui peut rester ouvert. Le point jaune l'ouvre et
-  /// le ferme.
+  /// Grand écran (ordinateur, tablette couchée) : la colonne montre les noms
+  /// complets et elle est ouverte au départ.
   static const _wideMinWidth = 900.0;
-  bool _panelOpen = true;
   bool _isWide(Size s) => s.width >= _wideMinWidth;
+
+  /// Colonne et légende ouvertes par le soleil ; null : pas encore touché.
+  bool? _menuOpen;
 
   final _recorder = TrackRecorder();
 
@@ -78,14 +82,33 @@ class _MapScreenState extends State<MapScreen> {
     ),
   );
 
-  /// Fond réellement affiché.
-  BaseLayer get _viewLayer => _settings.viewLayer(data: _layers.coversMap);
+  /// Fond réellement affiché. Le Plan IGN laisse la place à OpenTopoMap là où
+  /// il n'a pas de détail.
+  BaseLayer get _viewLayer {
+    final l = _settings.viewLayer(data: _layers.coversMap);
+    if (l.id != 'ign_plan') return l;
+    final (center, zoom) = _view;
+    return ignPlanCovers(center, zoom) ? l : baseLayer('opentopomap');
+  }
 
-  /// En couleurs d'hiver ; en mode gris, le fond garde ses couleurs d'origine,
-  /// que le gris remplace.
-  bool get _winter =>
-      winterBase(_viewLayer, _mode) &&
-      !(_settings.greyMode && _layers.coversMap);
+  static const _startCenter = LatLng(46.5, 7.0);
+  static const _startZoom = 8.0;
+
+  /// Centre et zoom de la carte, même avant qu'elle ait sa taille.
+  (LatLng, double) get _view {
+    try {
+      return (_map.camera.center, _map.camera.zoom);
+    } catch (_) {
+      return (_startCenter, _startZoom);
+    }
+  }
+
+  /// Le fond passe en gris sous les couches, si c'est demandé.
+  bool get _grey => _settings.greyMode && _layers.coversMap;
+
+  /// Couleurs du mode ; en gris, le fond garde celles d'origine, que le gris
+  /// remplace.
+  TileTint? get _tint => _grey ? null : tintOf(_viewLayer, _mode);
 
   // Ma sortie en cours : partage de position, prévision du départ.
   LiveShare? _live;
@@ -282,12 +305,13 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
     // Copernicus devient la source par défaut de la hauteur de neige (une
-    // fois : le choix fait ensuite dans le bandeau est gardé).
+    // fois : le choix fait ensuite est gardé).
     if (p.getBool('defaultCopernicus') != true) {
       await p.setString('snowSource', SnowView.satellite.id);
       await p.setBool('defaultCopernicus', true);
     }
     await _settings.load();
+    await useModelOf(_mode.name);
     // Premier affichage sans aucune couche : l'utilisateur choisit ensuite.
     _layers.read(p);
     // Attend que la carte ait sa taille pour connaître la zone visible.
@@ -312,7 +336,7 @@ class _MapScreenState extends State<MapScreen> {
     await _layers.write(p);
   }
 
-  /// Un réglage partagé avec le menu a changé (fond, côté du volet…).
+  /// Un réglage partagé avec le menu a changé (fond, côté du soleil…).
   void _refresh() {
     if (mounted) setState(() {});
   }
@@ -407,12 +431,18 @@ class _MapScreenState extends State<MapScreen> {
     pl.name == 'Point choisi' ? null : pl.name,
   );
 
+  /// Lieu choisi, sinon le centre de la carte : pour le météogramme et la 3D.
+  Place get _target =>
+      _place ?? Place(name: 'Centre de la carte', point: _view.$1);
+
   void _show3d(Place pl) => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => Meteo3dPage(
         point: pl.point,
         mode: _mode,
-        name: pl.name == 'Point choisi' ? null : pl.name,
+        name: identical(pl, _place) && pl.name != 'Point choisi'
+            ? pl.name
+            : null,
         onGram: () {
           Navigator.of(context).pop();
           _showWeather(pl.point, title: pl.name);
@@ -514,22 +544,27 @@ class _MapScreenState extends State<MapScreen> {
 
   // ------------------------------------------------------------------ Flux
 
-  /// Le volet du menu. [persistent] : panneau fixe des grands écrans.
-  Widget _menu({bool persistent = false}) => MenuDrawer(
-    persistent: persistent,
+  Future<void> _showBases() => showBasePanel(
+    context,
     settings: _settings,
-    flux: _layers.menu,
-    isOn: _layers.isOn,
-    onToggle: _layers.toggle,
-    recorder: _recorder,
-    showRecord: _showRecord,
-    following: _follow,
-    onSortie: _onSortieButton,
-    onRecord: _toggleRecording,
-    onLocate: _locate,
     onDownload: _downloadShownMap,
     onMapSettings: _openMapSettings,
-    onSettings: _openSettings,
+  );
+
+  Future<void> _showLayers() => showLayersPanel(
+    context,
+    layers: _layers.infos,
+    live: Listenable.merge([_layers, _layers.live]),
+    opacity: _layers.host.opacity,
+    onFocus: _layers.focus,
+    onSave: _savePrefs,
+  );
+
+  Future<void> _showInfo() => showSources(
+    context,
+    layer: _layers.infos().firstOrNull,
+    base: baseName(_viewLayer, _mode),
+    credits: _credits(),
   );
 
   Future<void> _openMapSettings() =>
@@ -566,10 +601,10 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   /// Télécharge la carte affichée, avec ses surcouches.
-  void _downloadShownMap(BuildContext ctx) {
+  void _downloadShownMap() {
     final cam = _map.camera;
     showMapDownload(
-      ctx,
+      context,
       bounds: cam.visibleBounds,
       zoom: cam.zoom,
       base: _viewLayer,
@@ -1031,128 +1066,223 @@ class _MapScreenState extends State<MapScreen> {
     if (mounted) setState(() {});
   }
 
-  // ---------------------------------------------------------------- Bandeau
+  // -------------------------------------------------------------- Commandes
 
-  static const _searchBarHeight = 44.0;
-
-  /// Hauteur de la ligne des crédits, tout en bas du bandeau.
-  static const _attributionHeight = 14.0;
-
-  /// Bandeau du bas : une ligne par flux affiché, avec sa légende et la
-  /// source ou le modèle utilisé.
-  Widget _legendBand(BuildContext context, SpotLayout spot, Size size) {
-    final rows = <Widget>[
-      if (_place case final pl?)
-        BandRow(
-          host: _layers.host,
-          title: pl.name,
-          source: pl.detail,
-          onClose: () => setState(() => _place = null),
-          child: PlaceButtons(
-            onGram: () => _showWeather(pl.point, title: pl.name),
-            on3d: meteo3dAvailable ? () => _show3d(pl) : null,
-            onFace: faces3dAvailable ? () => _showFace(pl) : null,
-          ),
-        ),
-      ..._layers.band(),
-    ];
-    final bottomPad = 2 + MediaQuery.paddingOf(context).bottom;
-    // Espace entre la barre de recherche et les crédits, pour que la barre
-    // soit centrée sur le logo soleil (téléphone, clavier fermé).
-    final alignGap =
-        _isWide(size) || MediaQuery.viewInsetsOf(context).bottom > 0
-        ? 0.0
-        : math.max(
-            0.0,
-            size.height -
-                bottomPad -
-                _attributionHeight -
-                _searchBarHeight / 2 -
-                spot.dot.center.dy,
+  /// Tout ce qui est posé sur la carte : l'interrupteur 2D / 3D en haut, le
+  /// panneau du bas, et, ouverts par le soleil, la colonne d'icônes et les
+  /// boutons de position et de trace. Gaucher : tout passe en miroir.
+  Widget _controls(BuildContext context, TrackStats stats) {
+    final size = MediaQuery.sizeOf(context);
+    final wide = _isWide(size);
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final open = _menuOpen ?? wide;
+    final left = leftHanded.value;
+    final columnWidth = IconColumn.widthFor(wide: wide);
+    const gap = 8.0;
+    final all = _allShown;
+    return SafeArea(
+      minimum: const EdgeInsets.all(gap),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Écran bas (téléphone couché) : le panneau laisse à la colonne
+          // toute la hauteur, à côté de lui.
+          final low = open && box.maxHeight < 480 && box.maxWidth > 480;
+          final room = box.maxWidth - (low ? columnWidth + gap : 0);
+          final panelWidth = math.min(room, BottomPanel.maxWidth);
+          final beside =
+              low || (box.maxWidth - panelWidth) / 2 >= columnWidth + gap;
+          final near = left ? Alignment.topRight : Alignment.topLeft;
+          final column = IconColumn(
+            wide: wide,
+            flux: _layers.menu,
+            isOn: _layers.isOn,
+            onToggle: (id) => _layers.toggle(id, context),
+            onBase: _showBases,
+            onMenu: _openSettings,
           );
-    // Le point jaune (logo) est intégré au bandeau, à droite : le bandeau
-    // monte au moins jusqu'à lui et le contenu s'arrête avant.
-    // Bandeau noir, texte clair (comme la barre de recherche).
-    final dark = ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: spotYellow,
-        brightness: Brightness.dark,
-        surface: Colors.black,
-      ),
-    );
-    return Theme(
-      data: dark,
-      child: Material(
-        color: Colors.black,
-        elevation: 6,
-        textStyle: const TextStyle(color: Colors.white),
-        child: ConstrainedBox(
-          // Grand écran : le bandeau prend juste la hauteur de son contenu,
-          // la carte garde tout le reste de la fenêtre.
-          constraints: BoxConstraints(
-            minHeight: _isWide(MediaQuery.sizeOf(context))
-                ? 0
-                : size.height - spot.dot.top + 12,
-          ),
-          child: Padding(
-            padding: leftHanded.value
-                ? EdgeInsets.fromLTRB(spot.dot.right + 10, 4, 10, bottomPad)
-                : EdgeInsets.fromLTRB(
-                    10,
-                    4,
-                    size.width - spot.dot.left + 10,
-                    bottomPad,
-                  ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.end,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < rows.length; i++) ...[
-                  if (i > 0) const Divider(height: 6, color: Colors.white24),
-                  rows[i],
-                ],
-                // Barre de recherche des lieux, sur la ligne du logo soleil.
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: PlaceSearchBar(
-                    place: _place,
-                    onSelected: _searchPlace,
-                    height: _searchBarHeight,
-                    near: () => _map.camera.center,
-                  ),
-                ),
-                SizedBox(height: alignGap),
-                // Crédits tout en bas.
-                SizedBox(
-                  height: _attributionHeight,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
-                      child: Text(
-                        _attribution(),
-                        style: const TextStyle(
-                          fontSize: 9,
-                          color: Colors.white54,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+          final top = Align(
+            alignment: near,
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: open && left && !typing ? columnWidth + gap : 0,
+                right: open && !left && !typing ? columnWidth + gap : 0,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: left
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  if (meteo3dAvailable)
+                    ViewSwitch(on3d: () => _show3d(_target)),
+                  if (_recorder.recording)
+                    Padding(
+                      padding: const EdgeInsets.only(top: gap),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: _recPill(stats),
                       ),
                     ),
-                  ),
-                ),
-              ],
+                  if (all.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: gap),
+                      child: InputChip(
+                        avatar: const Icon(Icons.route, size: 18),
+                        label: Text(
+                          all.length > 1
+                              ? '${all.length} traces affichées'
+                              : 'Trace affichée',
+                        ),
+                        onPressed: _traceSheet,
+                        onDeleted: _hideAllTraces,
+                      ),
+                    ),
+                  if (_layers.webcams.needsKey)
+                    Padding(
+                      padding: const EdgeInsets.only(top: gap),
+                      child: ActionChip(
+                        avatar: const Icon(Icons.videocam, size: 18),
+                        label: const Text('Clé Windy à saisir'),
+                        onPressed: _layers.webcams.askKey,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+          final showColumn = open && !typing;
+          return Stack(
+            children: [
+              Column(
+                children: [
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        top,
+                        // Version web : ni position ni trace, réservées à
+                        // l'appli Android.
+                        if (showColumn && !kIsWeb)
+                          Align(
+                            alignment: left
+                                ? Alignment.bottomRight
+                                : Alignment.bottomLeft,
+                            child: _gpsButtons(),
+                          ),
+                        if (showColumn && !beside)
+                          Align(
+                            alignment: left
+                                ? Alignment.topLeft
+                                : Alignment.topRight,
+                            child: column,
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: gap),
+                  Align(
+                    alignment: !low
+                        ? Alignment.center
+                        : left
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: SizedBox(width: panelWidth, child: _panel(open)),
+                  ),
+                ],
+              ),
+              if (showColumn && beside)
+                Align(
+                  alignment: left ? Alignment.topLeft : Alignment.topRight,
+                  child: column,
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  String _attribution() {
+  Widget _panel(bool open) => ListenableBuilder(
+    listenable: _layers.live,
+    builder: (context, _) {
+      final place = _place;
+      return BottomPanel(
+        open: open,
+        layers: _layers.infos(),
+        time: _layers.colours.timeLine,
+        credits: _attribution(),
+        onLayer: _showLayers,
+        onChoices: (LayerInfo l) => showLayerChoices(context, l),
+        onInfo: _showInfo,
+        onSun: () => setState(() => _menuOpen = !open),
+        onSunLong: _openSettings,
+        search: PlaceSearchBar(
+          place: place,
+          onSelected: _searchPlace,
+          onCleared: () => setState(() => _place = null),
+          near: () => _map.camera.center,
+          trailing: Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Tooltip(
+              message: 'Météogramme',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _showWeather(_target.point, title: _target.name),
+                child: const RoundBadge(size: 36, child: GramIcon()),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  /// Ma position et, en Spot Neige, la trace ou « Ma sortie ».
+  Widget _gpsButtons() {
+    final sortie = SortieSettings.enabled.value;
+    final rec = _recorder.recording;
+    Widget round(String tip, Widget icon, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.7),
+        shape: const CircleBorder(),
+        child: IconButton(
+          tooltip: tip,
+          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+          onPressed: onTap,
+          icon: icon,
+        ),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_showRecord)
+          round(
+            sortie
+                ? 'Ma sortie'
+                : rec
+                ? 'Arrêter la trace'
+                : 'Enregistrer une trace',
+            RecIcon(size: 24, recording: rec, paused: rec && _recorder.paused),
+            sortie ? _onSortieButton : _toggleRecording,
+          ),
+        round(
+          'Ma position',
+          Icon(
+            _follow ? Icons.my_location : Icons.location_searching,
+            color: spotYellow,
+            size: 24,
+          ),
+          _locate,
+        ),
+      ],
+    );
+  }
+
+  /// Mentions de source : le fond, ses surcouches, puis les couches.
+  List<String> _credits() {
     final base = _viewLayer.attribution;
-    final parts = <String>[if (_winter) '$base, $winterCredit' else base];
+    final parts = <String>[if (_tint != null) '$base, $tintCredit' else base];
     final ov = overlaysFor(_viewLayer.id)
         .where((o) => _settings.overlayIds.contains(o.id));
     if (ov.any((o) => o.id.startsWith('otm'))) {
@@ -1161,21 +1291,16 @@ class _MapScreenState extends State<MapScreen> {
     if (ov.any((o) => o.id.startsWith('ch')) && !base.contains('swisstopo')) {
       parts.add('© swisstopo');
     }
-    return _layers.credits(parts).join(' · ');
+    return _layers.credits(parts);
   }
+
+  String _attribution() => _credits().join(' · ');
 
   @override
   Widget build(BuildContext context) {
     final pos = _recorder.lastPosition;
     final stats = TrackStats(_recorder.points);
-    final screen = MediaQuery.sizeOf(context);
-    final wide = _isWide(screen);
-    // Sur grand écran, la carte occupe la place laissée par le panneau.
-    final size = wide && _panelOpen
-        ? Size(screen.width - MenuDrawer.panelWidth, screen.height)
-        : screen;
-    final spot = handLayout(size);
-    final left = leftHanded.value;
+    final base = _viewLayer, tint = _tint;
     return PopScope(
       // Pendant un enregistrement, le retour Android demande avant de fermer.
       canPop: !_recorder.recording,
@@ -1183,287 +1308,196 @@ class _MapScreenState extends State<MapScreen> {
         if (!didPop) _confirmQuit();
       },
       child: Scaffold(
-        key: _scaffoldKey,
-        drawer: wide || !left ? null : _menu(),
-        endDrawer: wide || left ? null : _menu(),
-        body: _withPanel(
-          context,
-          wide,
-          Stack(
-            children: [
-              FlutterMap(
-                mapController: _map,
-                options: MapOptions(
-                  initialCenter: const LatLng(46.5, 7.0),
-                  initialZoom: 8,
-                  maxZoom: 19,
-                  onTap: (_, p) => _onTap(p),
-                  onPositionChanged: (_, hasGesture) {
-                    if (hasGesture && _follow) setState(() => _follow = false);
-                  },
-                  onMapEvent: (e) {
-                    if (e is MapEventMoveEnd ||
-                        e is MapEventFlingAnimationEnd ||
-                        e is MapEventDoubleTapZoomEnd ||
-                        e is MapEventScrollWheelZoom ||
-                        e is MapEventRotateEnd) {
-                      _onMoved();
-                    }
-                  },
+        body: Stack(
+          children: [
+            FlutterMap(
+              mapController: _map,
+              options: MapOptions(
+                initialCenter: _startCenter,
+                initialZoom: _startZoom,
+                maxZoom: 19,
+                onTap: (_, p) => _onTap(p),
+                onPositionChanged: (_, hasGesture) {
+                  if (hasGesture && _follow) setState(() => _follow = false);
+                },
+                onMapEvent: (e) {
+                  if (e is MapEventMoveEnd ||
+                      e is MapEventFlingAnimationEnd ||
+                      e is MapEventDoubleTapZoomEnd ||
+                      e is MapEventScrollWheelZoom ||
+                      e is MapEventRotateEnd) {
+                    _onMoved();
+                  }
+                },
+              ),
+              children: [
+                ColorFiltered(
+                  colorFilter: _grey
+                      ? _greyFilter
+                      : const ColorFilter.mode(
+                          Colors.transparent,
+                          BlendMode.dst,
+                        ),
+                  child: TileLayer(
+                    key: ValueKey('${base.id}${tint?.name ?? ''}'),
+                    tileProvider: tint == null
+                        ? OfflineTileProvider(base.id)
+                        : TintedTileProvider(base.id, tint),
+                    urlTemplate: base.urlTemplate,
+                    maxNativeZoom: base.maxNativeZoom,
+                    userAgentPackageName: appUserAgent,
+                  ),
                 ),
-                children: [
-                  ColorFiltered(
-                    colorFilter: _settings.greyMode && _layers.coversMap
-                        ? _greyFilter
-                        : const ColorFilter.mode(
-                            Colors.transparent,
-                            BlendMode.dst,
-                          ),
-                    child: TileLayer(
-                      key: ValueKey(
-                        '${_viewLayer.id}${_winter ? '_hiver' : ''}',
-                      ),
-                      tileProvider: _winter
-                          ? WinterTileProvider(_viewLayer.id)
-                          : OfflineTileProvider(_viewLayer.id),
-                      urlTemplate: _viewLayer.urlTemplate,
-                      maxNativeZoom: _viewLayer.maxNativeZoom,
+                for (final o in overlaysFor(base.id))
+                  if (_settings.overlayIds.contains(o.id))
+                    TileLayer(
+                      key: ValueKey(o.id),
+                      tileProvider: OfflineTileProvider(o.id),
+                      urlTemplate: o.urlTemplate,
+                      maxNativeZoom: o.maxNativeZoom,
                       userAgentPackageName: appUserAgent,
                     ),
-                  ),
-                  for (final o in overlaysFor(_viewLayer.id))
-                    if (_settings.overlayIds.contains(o.id))
-                      TileLayer(
-                        key: ValueKey(o.id),
-                        tileProvider: OfflineTileProvider(o.id),
-                        urlTemplate: o.urlTemplate,
-                        maxNativeZoom: o.maxNativeZoom,
+                ..._layers.surfaces(),
+                // Noms des villes et routes en noir par-dessus les couleurs.
+                if (_grey)
+                  IgnorePointer(
+                    child: ColorFiltered(
+                      colorFilter: _labelsFilter,
+                      child: TileLayer(
+                        key: ValueKey('labels_${base.id}'),
+                        tileProvider: OfflineTileProvider(base.id),
+                        urlTemplate: base.urlTemplate,
+                        maxNativeZoom: base.maxNativeZoom,
                         userAgentPackageName: appUserAgent,
                       ),
-                  ..._layers.surfaces(),
-                  // Noms des villes et routes en noir par-dessus les couleurs.
-                  if (_settings.greyMode && _layers.coversMap)
-                    IgnorePointer(
-                      child: ColorFiltered(
-                        colorFilter: _labelsFilter,
-                        child: TileLayer(
-                          key: ValueKey('labels_${_viewLayer.id}'),
-                          tileProvider: OfflineTileProvider(_viewLayer.id),
-                          urlTemplate: _viewLayer.urlTemplate,
-                          maxNativeZoom: _viewLayer.maxNativeZoom,
-                          userAgentPackageName: appUserAgent,
+                    ),
+                  ),
+                ..._layers.measures(),
+                if (_allShown case final all when all.isNotEmpty)
+                  ..._shownTrackLayers(all),
+                ..._layers.places(),
+                // Trace en cours d'enregistrement, au-dessus des couches météo
+                // et des sorties, juste sous la position.
+                if (_recorder.points.isNotEmpty) ..._liveTrackLayers(pos),
+                MarkerLayer(
+                  markers: [
+                    if (pos != null)
+                      Marker(
+                        point: LatLng(pos.latitude, pos.longitude),
+                        width: 22,
+                        height: 22,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.blue,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 3),
+                            boxShadow: const [
+                              BoxShadow(blurRadius: 4, color: Colors.black26),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ..._layers.measures(),
-                  if (_allShown case final all when all.isNotEmpty)
-                    ..._shownTrackLayers(all),
-                  ..._layers.places(),
-                  // Trace en cours d'enregistrement, au-dessus des couches météo
-                  // et des sorties, juste sous la position.
-                  if (_recorder.points.isNotEmpty) ..._liveTrackLayers(pos),
-                  MarkerLayer(
-                    markers: [
-                      if (pos != null)
-                        Marker(
-                          point: LatLng(pos.latitude, pos.longitude),
-                          width: 22,
-                          height: 22,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.blue,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: const [
-                                BoxShadow(blurRadius: 4, color: Colors.black26),
-                              ],
-                            ),
-                          ),
-                        ),
-                      if (_place case final pl?)
-                        Marker(
-                          point: pl.point,
-                          width: 120,
-                          height: 52,
-                          child: GestureDetector(
-                            onTap: () => _showWeather(pl.point, title: pl.name),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 26,
-                                  height: 26,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF1565C0),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 4,
+                    if (_place case final pl?)
+                      Marker(
+                        point: pl.point,
+                        width: 120,
+                        height: 52,
+                        child: GestureDetector(
+                          onTap: () => _showWeather(pl.point, title: pl.name),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1565C0),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 4,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      blurRadius: 5,
+                                      color: Colors.black38,
                                     ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        blurRadius: 5,
-                                        color: Colors.black38,
-                                      ),
-                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  pl.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0D47A1),
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.9),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    pl.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF0D47A1),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
-                      // Sous le nom du lieu : météogramme et 3D, 10 secondes.
-                      if (_place case final pl?)
-                        Marker(
-                          point: pl.point,
-                          width: faces3dAvailable ? 130 : 100,
-                          height: 62,
-                          alignment: Alignment.bottomCenter,
-                          child: IgnorePointer(
-                            ignoring: !_placeActions,
-                            child: AnimatedOpacity(
-                              opacity: _placeActions ? 1 : 0,
-                              duration: const Duration(milliseconds: 400),
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 24),
-                                child: Center(
-                                  child: PlaceActions(
-                                    onGram: () =>
-                                        _showWeather(pl.point, title: pl.name),
-                                    on3d: meteo3dAvailable
-                                        ? () => _show3d(pl)
-                                        : null,
-                                    onFace: faces3dAvailable
-                                        ? () => _showFace(pl)
-                                        : null,
-                                  ),
+                      ),
+                    // Sous le nom du lieu : météogramme et 3D, 10 secondes.
+                    if (_place case final pl?)
+                      Marker(
+                        point: pl.point,
+                        width: faces3dAvailable ? 130 : 100,
+                        height: 62,
+                        alignment: Alignment.bottomCenter,
+                        child: IgnorePointer(
+                          ignoring: !_placeActions,
+                          child: AnimatedOpacity(
+                            opacity: _placeActions ? 1 : 0,
+                            duration: const Duration(milliseconds: 400),
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 24),
+                              child: Center(
+                                child: PlaceActions(
+                                  onGram: () =>
+                                      _showWeather(pl.point, title: pl.name),
+                                  on3d: meteo3dAvailable
+                                      ? () => _show3d(pl)
+                                      : null,
+                                  onFace: faces3dAvailable
+                                      ? () => _showFace(pl)
+                                      : null,
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      if (_weatherPoint != null)
-                        Marker(
-                          point: _weatherPoint!,
-                          width: 40,
-                          height: 40,
-                          alignment: Alignment.topCenter,
-                          child: const Icon(
-                            Icons.location_on,
-                            color: Colors.deepOrange,
-                            size: 40,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-              // En haut : message des webcams, trace affichée.
-              SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      if (_allShown case final all when all.isNotEmpty)
-                        InputChip(
-                          avatar: const Icon(Icons.route, size: 18),
-                          label: Text(
-                            all.length > 1
-                                ? '${all.length} traces affichées'
-                                : 'Trace affichée',
-                          ),
-                          onPressed: _traceSheet,
-                          onDeleted: _hideAllTraces,
-                        ),
-                      if (_layers.webcams.needsKey)
-                        ActionChip(
-                          avatar: const Icon(Icons.videocam, size: 18),
-                          label: const Text('Clé Windy à saisir'),
-                          onPressed: _layers.webcams.askKey,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              // Date et heure des données pendant qu'on fait glisser le temps.
-              if (_layers.colours.banner() case final banner?)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      // La marge autour du cadre absorbe les appuis à côté
-                      // des flèches : ils choisissaient un lieu sur la carte.
-                      child: Center(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {},
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: banner,
-                          ),
+                      ),
+                    if (_weatherPoint != null)
+                      Marker(
+                        point: _weatherPoint!,
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.topCenter,
+                        child: const Icon(
+                          Icons.location_on,
+                          color: Colors.deepOrange,
+                          size: 40,
                         ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
-              // Bandeau des légendes, à gauche du point jaune.
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _legendBand(context, spot, size),
-              ),
-              SpotDot(
-                layout: spot,
-                outlined: true,
-                pulses: 3,
-                onTap: () => wide
-                    ? setState(() => _panelOpen = !_panelOpen)
-                    : left
-                    ? _scaffoldKey.currentState?.openDrawer()
-                    : _scaffoldKey.currentState?.openEndDrawer(),
-                onLongPress: _openSettings,
-              ),
-              if (_recorder.recording)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 52),
-                      child: Center(child: _recPill(stats)),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+              ],
+            ),
+            _controls(context, stats),
+          ],
         ),
       ),
     );
@@ -1519,12 +1553,12 @@ class _MapScreenState extends State<MapScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    bandIcon(
+                    _pillIcon(
                       paused ? Icons.play_arrow : Icons.pause,
                       paused ? 'Reprendre' : 'Pause',
                       _recorder.togglePause,
                     ),
-                    bandIcon(
+                    _pillIcon(
                       Icons.stop,
                       'Terminer',
                       sortie ? _endSortie : _toggleRecording,
@@ -1539,18 +1573,15 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  /// Grand écran : carte et panneau du volet (s'il est ouvert), à droite ou,
-  /// pour un gaucher, à gauche.
-  Widget _withPanel(BuildContext context, bool wide, Widget map) {
-    if (!wide) return map;
-    return Row(
-      children: [
-        if (_panelOpen && leftHanded.value) _menu(persistent: true),
-        Expanded(child: map),
-        if (_panelOpen && !leftHanded.value) _menu(persistent: true),
-      ],
-    );
-  }
+  Widget _pillIcon(IconData icon, String tip, VoidCallback onTap) => IconButton(
+    tooltip: tip,
+    visualDensity: VisualDensity.compact,
+    iconSize: 18,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+    icon: Icon(icon),
+    onPressed: onTap,
+  );
 
   /// Gris clair, contraste adouci : le relief reste lisible sous les
   /// couleurs des couches.

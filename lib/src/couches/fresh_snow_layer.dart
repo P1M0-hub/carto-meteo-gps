@@ -6,7 +6,7 @@ import '../snow_info.dart';
 import '../snow_maps.dart';
 import '../weather.dart';
 import '../weather_layers.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'daily_snow_maps.dart';
 import 'map_layer.dart';
 import 'time_cursor.dart';
@@ -52,7 +52,7 @@ class FreshSnowLayer extends MapLayer {
   Future<void> load({bool force = false}) async {
     final before = _maps.fresh;
     final checked = await _maps.load(SnowMapKind.fresh, force: force);
-    // Les mentions de source, hors du bandeau, dépendent de la carte lue.
+    // Les mentions de source dépendent de la carte lue.
     update(() {});
     _pickDay(before);
     if (checked == null || !mounted || !on) return;
@@ -76,56 +76,35 @@ class FreshSnowLayer extends MapLayer {
   }
 
   @override
-  Widget band() =>
-      ListenableBuilder(listenable: _maps, builder: (_, _) => _row());
+  Listenable get live => _maps;
 
-  /// Le jour, puis la légende.
-  Widget _row() {
+  @override
+  LayerInfo info() {
     final f = _maps.fresh;
-    final fmt = DateFormat('EEE d MMM', 'fr_FR');
     final day = f?.days[cursor.index.clamp(0, f.days.length - 1)];
     final now = DateTime.now();
     final past =
         day != null && day.isBefore(DateTime(now.year, now.month, now.day));
-    final String text;
-    if (f == null) {
-      text = _maps.loading
-          ? 'Lecture de la carte…'
-          : 'Pas de carte pour l\'instant.';
-    } else if (past) {
-      text = 'Alpes. Jour passé : prévision de ce jour-là, pas une mesure.';
-    } else {
-      final at = DateFormat('EEE d à HH:mm', 'fr_FR').format(f.computedAt);
-      text = 'Alpes, prévision du $at.';
-    }
-    return BandRow(
-      host: host,
-      title: 'Neige fraîche${day == null ? '' : ' · ${fmt.format(day)}'}',
+    return LayerInfo(
+      id: WeatherField.freshSnow.name,
       source: 'MétéoSuisse',
       busy: _maps.loading,
       onRefresh: () => load(force: true),
-      opacityId: WeatherField.freshSnow.name,
-      info: ('Neige fraîche', freshSnowInfo),
+      opacity: true,
+      info: freshSnowInfo,
       onClose: onClose,
-      extra: Column(
-        children: [
-          if (f != null && f.days.length > 1)
-            TimeBar(
-              cursor: cursor,
-              times: f.days,
-              daily: true,
-              format: fmt,
-              onIndex: onIndex,
-            ),
-          Text(text, style: const TextStyle(fontSize: 12)),
-          if (_maps.failed)
-            Text(
-              'Carte de neige injoignable, réessayez plus tard.',
-              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
-            ),
-        ],
-      ),
-      child: const WeatherLegend(field: WeatherField.freshSnow),
+      message: f == null
+          ? (_maps.loading
+                ? 'Lecture de la carte…'
+                : 'Pas de carte pour l\'instant.')
+          : past
+          ? 'Alpes. Jour passé : prévision de ce jour-là, pas une mesure.'
+          : 'Alpes, prévision du '
+                '${DateFormat('EEE d à HH:mm', 'fr_FR').format(f.computedAt)}.',
+      alert: _maps.failed
+          ? 'Carte de neige injoignable, réessayez plus tard.'
+          : null,
+      legend: const WeatherLegend(field: WeatherField.freshSnow),
     );
   }
 

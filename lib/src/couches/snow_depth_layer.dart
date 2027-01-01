@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
@@ -14,7 +13,7 @@ import '../snow_info.dart';
 import '../snow_maps.dart';
 import '../weather.dart';
 import '../weather_layers.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'daily_snow_maps.dart';
 import 'map_layer.dart';
 
@@ -139,7 +138,7 @@ class SnowDepthLayer extends MapLayer {
     if (zones && !force && _maps.alps?.ski.isEmpty == true) {
       checked = await _maps.load(kind, force: true, alpsOnly: true);
     }
-    // Les mentions de source, hors du bandeau, dépendent de la carte lue.
+    // Les mentions de source dépendent de la carte lue.
     update(() {});
     if (checked == null || !mounted || !on || _satelliteOn) return;
     if (await daily.askRefresh(host, 'Hauteur de neige', checked) && mounted) {
@@ -323,66 +322,6 @@ class SnowDepthLayer extends MapLayer {
     );
   }
 
-  /// Bouton du bandeau de la neige. [colors] : fond en dégradé, aux couleurs de
-  /// la carte ; un contour blanc montre alors le choix.
-  Widget _snowChip(
-    String label,
-    bool selected,
-    ValueChanged<bool> onSelected, {
-    List<Color>? colors,
-    Widget? leading,
-  }) {
-    final text = Text(
-      label,
-      style: TextStyle(
-        fontSize: 12,
-        color: colors == null ? null : Colors.white,
-        fontWeight: colors == null ? null : FontWeight.bold,
-        shadows: colors == null
-            ? null
-            : const [Shadow(blurRadius: 3), Shadow(blurRadius: 3)],
-      ),
-    );
-    final chip = FilterChip(
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      // Dans l'appli, boutons resserrés pour tenir sur deux lignes.
-      padding: kIsWeb ? null : const EdgeInsets.symmetric(horizontal: 4),
-      labelPadding: kIsWeb ? null : const EdgeInsets.symmetric(horizontal: 4),
-      color: colors == null
-          ? null
-          : const WidgetStatePropertyAll(Colors.transparent),
-      checkmarkColor: colors == null ? null : Colors.white,
-      side: colors == null
-          ? null
-          : BorderSide(
-              color: selected ? Colors.white : Colors.transparent,
-              width: 2,
-            ),
-      label: leading == null
-          ? text
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [leading, const SizedBox(width: 6), text],
-            ),
-      selected: selected,
-      onSelected: onSelected,
-    );
-    return colors == null
-        ? chip
-        : DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              gradient: LinearGradient(colors: colors),
-            ),
-            // La puce peint sinon un fond opaque sur le dégradé.
-            child: Theme(
-              data: Theme.of(context).copyWith(canvasColor: Colors.transparent),
-              child: chip,
-            ),
-          );
-  }
-
   void _setView(SnowView v) {
     if (v == _view) return;
     update(() => _view = v);
@@ -391,141 +330,64 @@ class SnowDepthLayer extends MapLayer {
     _reviewSatellite();
   }
 
-  /// Boutons de la hauteur de neige. Dans l'appli, deux lignes au plus : les
-  /// hauteurs et la skiabilité, puis le satellite et les stations, réduites
-  /// si l'écran est trop étroit.
-  Widget _snowChips() {
-    Widget view(SnowView v) => _snowChip(
-      v.label,
-      v == _view,
-      (_) => _setView(v),
-      colors: switch (v) {
-        SnowView.zones => skiColors,
-        SnowView.satellite => const [satelliteSnowColor, satelliteSnowColor],
-        _ => null,
-      },
-    );
-    final lines = [
-      [
-        view(SnowView.depth),
-        view(SnowView.zones),
-        if (_maps.slfAllowed || _view == SnowView.relative)
-          view(SnowView.relative),
-      ],
-      [
-        view(SnowView.satellite),
-        if (slfAvailable)
-          _snowChip('Stations SLF', _slfOn, (v) {
-            update(() => _slfOn = v);
-            host.save();
-            if (v) loadStations();
-          }, leading: const SwissFlag()),
-      ],
-    ];
-    if (kIsWeb) {
-      return Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 6,
-        runSpacing: 4,
-        children: [for (final l in lines) ...l],
-      );
-    }
-    return Column(
-      children: [
-        for (final (i, l) in lines.indexed) ...[
-          if (i > 0) const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (k, chip) in l.indexed) ...[
-                  if (k > 0) const SizedBox(width: 6),
-                  chip,
-                ],
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
   @override
-  Widget band() => ListenableBuilder(
-    listenable: Listenable.merge([satelliteStatus, _maps]),
-    builder: (_, _) => _row(),
-  );
+  Listenable get live => Listenable.merge([satelliteStatus, _maps]);
 
-  /// Bandeau de la hauteur de neige : le choix de la vue, les stations, puis
-  /// la date des données. La hauteur relative dépend des cartes du SLF, qui
-  /// peuvent être coupées à distance.
-  Widget _row() {
+  /// Le choix de la vue, les stations, puis la date des données. La hauteur
+  /// relative dépend des cartes du SLF, qui peuvent être coupées à distance.
+  @override
+  LayerInfo info() {
     final satellite = _view == SnowView.satellite;
     final (String text, bool zoomIn, bool failed) = satellite
         ? _satelliteText()
         : _snowMapText();
     final far = satellite && !zoomIn && host.zoom.round() < satelliteDetailZoom;
-    return BandRow(
-      host: host,
-      title: 'Hauteur de neige',
-      source: switch (_view) {
-        SnowView.satellite => 'Neige ou sol nu',
-        SnowView.relative => 'SLF',
-        SnowView.zones => _maps.alps?.credits ?? 'MétéoSuisse',
-        SnowView.depth =>
-          _maps.slfDepth == null ? 'MétéoSuisse' : 'SLF, MétéoSuisse',
-      },
+    return LayerInfo(
+      id: WeatherField.snowDepth.name,
+      source: _view.label,
+      choicesTitle: 'Vue de la neige',
+      choices: [
+        for (final v in SnowView.values)
+          if (v != SnowView.relative || _maps.slfAllowed || v == _view)
+            (v.id, v.label),
+      ],
+      choice: _view.id,
+      onChoice: (id) => _setView(SnowView.of(id)),
+      switches: [
+        if (slfAvailable)
+          (
+            'Stations de mesure du SLF (Suisse)',
+            _slfOn,
+            (v) {
+              update(() => _slfOn = v);
+              host.save();
+              if (v) loadStations();
+            },
+          ),
+      ],
       busy: satellite ? satelliteStatus.loading : _maps.loading,
       onRefresh: satellite
           ? () => _refreshSatellite(
               satelliteStatus.tilesIn(camera.visibleBounds, host.zoom),
             )
           : () => load(force: true),
-      opacityId: WeatherField.snowDepth.name,
-      info: (_view.label, snowInfo(_view)),
+      opacity: true,
+      info: snowInfo(_view),
       onClose: onClose,
-      extra: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: _snowChips(),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (zoomIn) ...[
-                const Icon(Icons.zoom_in, size: 18, color: Color(0xFFFFD54F)),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  text,
-                  style: TextStyle(
-                    fontSize: zoomIn ? 13 : 12,
-                    fontWeight: zoomIn ? FontWeight.bold : null,
-                    color: zoomIn ? const Color(0xFFFFD54F) : null,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (far)
-            const Text(
-              'Carte simplifiée : pentes à l\'ombre estimées. Zoomez pour le '
-              'détail.',
-              style: TextStyle(fontSize: 12, color: Colors.white60),
-            ),
-          if (failed)
-            Text(
-              satellite
-                  ? 'Images satellite injoignables, réessayez plus tard.'
-                  : 'Carte de neige injoignable, réessayez plus tard.',
-              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
-            ),
-        ],
-      ),
-      child: switch (_view) {
+      zoomIn: zoomIn,
+      alert: zoomIn
+          ? text
+          : !failed
+          ? null
+          : satellite
+          ? 'Images satellite injoignables, réessayez plus tard.'
+          : 'Carte de neige injoignable, réessayez plus tard.',
+      message: zoomIn
+          ? null
+          : far
+          ? '$text. Carte simplifiée, zoomez pour le détail.'
+          : text,
+      legend: switch (_view) {
         SnowView.satellite => const SatelliteSnowLegend(),
         SnowView.relative => const RelativeSnowLegend(),
         SnowView.zones => const SkiLegend(),
@@ -545,7 +407,7 @@ class SnowDepthLayer extends MapLayer {
     final text = dates == null
         ? (satelliteStatus.loading
               ? 'Lecture des images satellite…'
-              : 'Pas d\'image sans nuage ces 30 derniers jours.')
+              : 'Pas d\'image sans nuage ces 30 derniers jours')
         : dates.$1 == dates.$2
         ? 'Image du ${fmt.format(dates.$2)}'
         : 'Images du ${fmt.format(dates.$1)} au ${fmt.format(dates.$2)}, '

@@ -32,22 +32,27 @@ List<String> fluxOf(SpotMode mode) => mode == SpotMode.neige
         'webcams',
       ];
 
-/// Nom et icône d'une couche.
-(String, IconData) fluxInfo(String id) => switch (id) {
-  'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
-  'webcams' => ('Webcams', Icons.videocam_outlined),
-  'huts' => ('Refuges et cabanes', Icons.cabin),
-  'outings' => ('Sorties ski de rando', Icons.downhill_skiing),
-  'slopes' => ('Pentes > 30°', Icons.terrain),
-  'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
-  'freshSnow' => ('Neige fraîche', Icons.cloudy_snowing),
-  'sunshine' => ('Ensoleillement', Icons.wb_sunny_outlined),
-  'precipitation' => ('Précipitations', Icons.water_drop_outlined),
-  'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
-  'temperature' => ('Température', Icons.thermostat),
-  'wind' => ('Vent', Icons.air),
-  'balises' => ('Balises de vent en direct', Icons.sensors),
-  'pressure' => ('Isobares', Icons.speed),
-  'thunder' => ('Orages', Icons.thunderstorm_outlined),
-  _ => (id, Icons.layers),
-};
+/// Noms et icône d'une couche. [short] : sous l'icône, sur un téléphone.
+typedef FluxInfo = ({String name, String short, IconData icon});
+
+FluxInfo fluxInfo(String id) {
+  final (name, short, icon) = switch (id) {
+    'avalanche' => ('Avalanche', 'Avalan.', Icons.warning_amber_rounded),
+    'webcams' => ('Webcams', 'Webcam', Icons.videocam_outlined),
+    'huts' => ('Refuges', 'Refuges', Icons.cabin),
+    'outings' => ('Sorties ski', 'Sorties', Icons.downhill_skiing),
+    'slopes' => ('Pentes > 30°', 'Pentes', Icons.terrain),
+    'snowDepth' => ('Neige au sol', 'Neige', Icons.ac_unit),
+    'freshSnow' => ('Neige fraîche', 'Fraîche', Icons.cloudy_snowing),
+    'sunshine' => ('Ensoleillement', 'Soleil', Icons.wb_sunny_outlined),
+    'precipitation' => ('Pluie et neige', 'Pluie', Icons.water_drop_outlined),
+    'cloudCover' => ('Nuages', 'Nuages', Icons.cloud_outlined),
+    'temperature' => ('Température', 'Temp.', Icons.thermostat),
+    'wind' => ('Vent', 'Vent', Icons.air),
+    'balises' => ('Balises de vent', 'Balises', Icons.sensors),
+    'pressure' => ('Isobares', 'Isobares', Icons.speed),
+    'thunder' => ('Orages', 'Orages', Icons.thunderstorm_outlined),
+    _ => (id, id, Icons.layers),
+  };
+  return (name: name, short: short, icon: icon);
+}

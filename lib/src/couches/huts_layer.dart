@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../hut_sheet.dart';
 import '../huts.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 
 /// Refuges, cabanes, abris et bivouacs (refuges.info et Camptocamp).
@@ -111,25 +111,15 @@ class HutsLayer extends SwitchLayer {
   }
 
   @override
-  Widget band() => BandRow(
-    host: host,
-    title: 'Refuges et cabanes',
-    source: 'refuges.info · camptocamp.org',
+  LayerInfo info() => LayerInfo(
+    id: id,
+    source: 'refuges.info, camptocamp.org',
     busy: _loading,
     onClose: () => show(false),
-    child: Column(
-      children: [
-        Text(
-          _list.isEmpty
-              ? _msg ?? 'Chargement des refuges…'
-              : '$_visible refuges · '
-                    '${_msg ?? 'touchez-en un pour sa fiche'}',
-          style: const TextStyle(fontSize: 12),
-        ),
-        const SizedBox(height: 4),
-        HutLegend(water: host.zoom >= _waterZoom),
-      ],
-    ),
+    legend: HutLegend(water: host.zoom >= _waterZoom),
+    message: _list.isEmpty
+        ? _msg ?? 'Chargement des refuges…'
+        : '$_visible refuges · ${_msg ?? 'touchez-en un pour sa fiche'}',
   );
 
   @override

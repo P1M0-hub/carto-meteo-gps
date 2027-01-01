@@ -6,6 +6,7 @@ import 'package:carto_meteo_gps/src/meteogram.dart';
 import 'package:carto_meteo_gps/src/modes_logo.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
+import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
 import 'package:carto_meteo_gps/src/weather_sheet.dart';
 import 'package:flutter/rendering.dart';
@@ -171,13 +172,13 @@ void main() {
 
     await settle();
     final p = await SharedPreferences.getInstance();
-    final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
-    final snowFilter = find.widgetWithText(FilterChip, 'Hauteur de neige');
+    final snowFilter = find.text('Neige au sol');
     expect(snowFilter, findsOneWidget);
+    await tester.tap(find.byType(SpotDot));
+    await settle();
+    await shoot('colonne');
 
     Future<void> goTo(SpotMode mode) async {
-      scaffold.openEndDrawer();
-      await settle();
       await tester.tap(find.text('Menu'));
       await settle();
       final change = find.text('Changer');
@@ -196,34 +197,23 @@ void main() {
       expect(tester.widget<ModeLogo>(find.byType(ModeLogo)).mode, mode);
       Navigator.of(tester.element(change)).pop();
       await settle();
-      if (!scaffold.isEndDrawerOpen) scaffold.openEndDrawer();
-      await settle();
-      expect(find.text(mode.title), findsOneWidget);
     }
 
-    Future<void> closeDrawer() async {
-      scaffold.closeEndDrawer();
-      await settle();
-    }
-
-    final balises = find.text('Balises de vent en direct');
+    final balises = find.text('Balises');
     await goTo(SpotMode.simple);
     expect(balises, findsNothing);
-    expect(find.text('Neige fraîche'), findsNothing);
-    expect(find.text('Température'), findsWidgets);
-    await closeDrawer();
+    expect(find.text('Fraîche'), findsNothing);
+    expect(find.text('Temp.'), findsOneWidget);
     expect(snowFilter, findsNothing);
     // Les balises choisies en mode Vent ne sont pas oubliées.
     expect(p.getBool('windStations'), isTrue);
 
     await goTo(SpotMode.vent);
     expect(balises, findsWidgets);
-    await closeDrawer();
     expect(p.getBool('windStations'), isTrue);
 
     await goTo(SpotMode.neige);
     expect(balises, findsNothing);
-    await closeDrawer();
     expect(snowFilter, findsOneWidget);
     expect(p.getBool('windStations'), isTrue);
 

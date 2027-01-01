@@ -1,3 +1,7 @@
+import 'package:latlong2/latlong.dart';
+
+import 'country_grid.dart';
+
 /// Fonds de carte disponibles. Toutes les URL ont été vérifiées dans la
 /// documentation officielle des fournisseurs (décembre 2026).
 class BaseLayer {
@@ -86,6 +90,19 @@ final List<BaseLayer> allBaseLayers = [
     maxNativeZoom: 19,
   ),
 ];
+
+BaseLayer baseLayer(String id) => allBaseLayers.firstWhere((l) => l.id == id);
+
+/// Le Plan IGN est-il assez détaillé à cet endroit ? Hors de France, il
+/// s'arrête tôt (points testés le 1er janvier 2027 : zoom 10 à Milan et
+/// Zurich, 8 à Innsbruck, 7 à Bergen), et la mer reste blanche.
+bool ignPlanCovers(LatLng center, double zoom) =>
+    zoom <=
+    switch (pimoCountryAt(center)) {
+      'fr' => double.infinity,
+      'ch' || 'it' => 10,
+      _ => 7.5,
+    };
 
 /// Surcouche transparente proposée sous un fond de carte.
 class MapOverlay {

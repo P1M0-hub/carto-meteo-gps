@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'favorites.dart';
 import 'places_offline.dart';
+import 'spot_brand.dart';
 
 /// Recherche de lieu par son nom : d'abord dans la base embarquée
 /// (hors ligne, voir places_offline.dart), puis, s'il y a du réseau, via
@@ -16,7 +17,6 @@ import 'places_offline.dart';
 /// Couleurs de la barre de recherche (proposition C « Ciel ») : bleu ciel,
 /// pour que l'étoile ambre des favoris ressorte.
 const searchSky = Color(0xFF8FD3FF);
-const searchBlue = Color(0xFF1E88E5);
 
 class Place {
   const Place({
@@ -172,8 +172,7 @@ Future<String?> reverseGeocode(LatLng p, {http.Client? client}) async {
   }
 }
 
-/// Barre de recherche des villes, dans le bandeau sous la carte : barre
-/// noire, loupe soleil à gauche, champ cerclé de jaune → orange. Le lieu
+/// Barre de recherche des lieux, dans le panneau du bas. Le lieu
 /// choisi reste écrit dans le champ ; toucher le champ sélectionne tout son
 /// texte, et la première lettre tapée remplace l'ancien lieu. Les résultats
 /// s'affichent au-dessus de la barre.
@@ -184,6 +183,8 @@ class PlaceSearchBar extends StatefulWidget {
     required this.onSelected,
     this.height = 44,
     this.near,
+    this.onCleared,
+    this.trailing,
   });
 
   /// Lieu affiché dans le champ (null : champ vide).
@@ -193,6 +194,12 @@ class PlaceSearchBar extends StatefulWidget {
 
   /// Centre de la carte : à nom égal, les lieux proches passent devant.
   final LatLng Function()? near;
+
+  /// Le lieu affiché est retiré.
+  final VoidCallback? onCleared;
+
+  /// Au bout de la barre : le météogramme du lieu.
+  final Widget? trailing;
 
   @override
   State<PlaceSearchBar> createState() => _PlaceSearchBarState();
@@ -212,9 +219,6 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   final _link = LayerLink();
   final _portal = OverlayPortalController();
 
-  /// Barre fermée par la croix : il ne reste que la loupe pour la rouvrir.
-  bool _closed = false;
-
   /// Liste des favoris ouverte par l'étoile de la barre.
   bool _favs = false;
   final _favGroup = Object();
@@ -224,18 +228,10 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
     setState(() => _favs = !_favs);
   }
 
-  void _close() {
+  void _clear() {
     _focus.unfocus();
-    setState(() {
-      _closed = true;
-      _favs = false;
-    });
-  }
-
-  void _open() {
-    _portal.show();
-    setState(() => _closed = false);
-    _focus.requestFocus();
+    _ctrl.clear();
+    widget.onCleared!();
   }
 
   @override
@@ -366,7 +362,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       elevation: 8,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: searchSky, width: 1.5),
+        side: const BorderSide(color: Colors.white24),
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -492,141 +488,76 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
   @override
   Widget build(BuildContext context) {
     final h = widget.height;
-    if (_closed) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: Tooltip(
-          message: 'Chercher un lieu',
-          child: GestureDetector(
-            onTap: _open,
-            child: Container(
-              width: h,
-              height: h,
-              padding: EdgeInsets.all(h * 0.1),
-              decoration: const ShapeDecoration(
-                shape: CircleBorder(),
-                color: Colors.black,
-              ),
-              child: Icon(
-                Icons.search_rounded,
-                size: h * 0.62,
-                color: searchSky,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
     final showList =
         _favs || (_focus.hasFocus && (_results.isNotEmpty || _error != null));
-    final field = Container(
-      // Trait jaune → orange autour du champ noir.
-      padding: const EdgeInsets.all(2),
-      decoration: const ShapeDecoration(
-        shape: StadiumBorder(),
-        gradient: LinearGradient(colors: [searchSky, searchBlue]),
-      ),
-      child: Container(
-        decoration: const ShapeDecoration(
-          shape: StadiumBorder(),
-          color: Colors.black,
-        ),
-        padding: EdgeInsets.symmetric(horizontal: h * 0.32),
-        alignment: Alignment.centerLeft,
-        child: Row(
-          children: [
-            // Loupe dans le champ.
-            Padding(
-              padding: EdgeInsets.only(right: h * 0.14),
-              child: Icon(
-                Icons.search_rounded,
-                size: h * 0.46,
-                color: searchSky,
-              ),
+    Widget button(String tip, IconData icon, Color color, VoidCallback onTap) =>
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Tooltip(
+            message: tip,
+            child: SizedBox(
+              width: 34,
+              height: h,
+              child: Icon(icon, size: 24, color: color),
             ),
-            Expanded(
-              child: TextField(
-                controller: _ctrl,
-                focusNode: _focus,
-                textInputAction: TextInputAction.search,
-                cursorColor: searchSky,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: h * 0.34,
-                  fontWeight: FontWeight.w600,
-                ),
-                decoration: InputDecoration.collapsed(
-                  hintText: 'Chercher un lieu',
-                  hintStyle: TextStyle(
-                    color: const Color(0xFF8A8A8A),
-                    fontSize: h * 0.34,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                onChanged: _changed,
-                onSubmitted: _submitted,
-                onTapOutside: (_) => _focus.unfocus(),
-              ),
-            ),
-            if (_busy)
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: searchSky,
-                ),
-              ),
-            // Croix : ferme la barre (la loupe seule reste affichée).
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _close,
-              child: Tooltip(
-                message: 'Fermer la recherche',
-                child: Padding(
-                  padding: EdgeInsets.only(left: h * 0.15),
-                  child: Icon(
-                    Icons.close,
-                    size: h * 0.42,
-                    color: Colors.white70,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+          ),
+        );
     final bar = Container(
       height: h,
-      padding: EdgeInsets.fromLTRB(h * 0.12, h * 0.1, h * 0.1, h * 0.1),
+      padding: const EdgeInsets.only(left: 4, right: 4),
       decoration: const ShapeDecoration(
         shape: StadiumBorder(),
-        color: Colors.black,
+        color: Colors.white12,
       ),
       child: Row(
         children: [
+          button(
+            'Chercher un lieu',
+            Icons.search_rounded,
+            Colors.white,
+            _focus.requestFocus,
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: TextField(
+              controller: _ctrl,
+              focusNode: _focus,
+              textInputAction: TextInputAction.search,
+              cursorColor: spotYellow,
+              style: const TextStyle(color: Colors.white, fontSize: 15),
+              decoration: const InputDecoration.collapsed(
+                hintText: 'Chercher un lieu',
+                hintStyle: TextStyle(color: Colors.white60, fontSize: 15),
+              ),
+              onChanged: _changed,
+              onSubmitted: _submitted,
+              onTapOutside: (_) => _focus.unfocus(),
+            ),
+          ),
+          if (_busy)
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: spotYellow,
+              ),
+            ),
+          // Croix : retire le lieu choisi de la carte.
+          if (widget.place != null && widget.onCleared != null)
+            button('Retirer ce lieu', Icons.close, Colors.white70, _clear),
           // Étoile : ouvre ou ferme la liste des lieux favoris.
           TapRegion(
             groupId: _favGroup,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggleFavs,
-              child: Tooltip(
-                message: 'Lieux favoris',
-                child: SizedBox.square(
-                  dimension: h * 0.8,
-                  child: Icon(
-                    _favs ? Icons.star_rounded : Icons.star_outline_rounded,
-                    size: h * 0.66,
-                    color: favoriteColor,
-                  ),
-                ),
-              ),
+            child: button(
+              'Lieux favoris',
+              _favs ? Icons.star_rounded : Icons.star_outline_rounded,
+              favoriteColor,
+              _toggleFavs,
             ),
           ),
-          SizedBox(width: h * 0.08),
-          Expanded(child: field),
+          ?widget.trailing,
         ],
       ),
     );

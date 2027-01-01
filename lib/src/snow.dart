@@ -407,7 +407,7 @@ Future<List<Webcam>> fetchWebcams({
 }
 
 // ---------------------------------------------------------------------------
-// Hauteur de neige : la vue choisie dans le bandeau (snow_maps.dart et
+// Hauteur de neige : la vue choisie sur la carte (snow_maps.dart et
 // satellite_snow.dart).
 
 enum SnowView {

@@ -14,7 +14,7 @@ class SourcesPage extends StatelessWidget {
     ['Flux', 'Modèle ou source', 'Organisme', 'Maille'],
     [
       'Température, nébulosité, précipitations, vent',
-      'Modèle ou pays choisi dans le bandeau ; en mode Pimotatique, le '
+      'Modèle ou pays choisi sur la carte ; en mode Pimotatique, le '
           'modèle le plus précis du pays, puis le suivant',
       'voir « Modèles météo »',
       '1 à 9 km',
@@ -66,7 +66,7 @@ class SourcesPage extends StatelessWidget {
     ],
     [
       'Ensoleillement',
-      'Modèle choisi dans le bandeau (Automatique par défaut)',
+      'Modèle choisi sur la carte (Automatique par défaut)',
       'voir « Modèles météo »',
       'variable',
     ],

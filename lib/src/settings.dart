@@ -58,7 +58,7 @@ const _builtInWindyKey = kIsWeb ? '' : String.fromEnvironment('WINDY_KEY');
 /// et pas de serveur Spot qui ait la sienne.
 bool get windyKeyNeeded => windyKey.value.isEmpty && !serverHas('webcams');
 
-/// Gaucher : le logo soleil, le volet et le retour à la carte passent à
+/// Gaucher : le logo soleil, la colonne d'icônes et le retour à la carte passent à
 /// gauche. Choisi en bas des Paramètres, gardé d'un lancement à l'autre.
 final leftHanded = ValueNotifier<bool>(false);
 

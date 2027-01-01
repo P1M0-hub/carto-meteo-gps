@@ -5,9 +5,12 @@ import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/hut_sheet.dart';
 import 'package:carto_meteo_gps/src/map_screen.dart';
+import 'package:carto_meteo_gps/src/menu/choice_sheet.dart';
+import 'package:carto_meteo_gps/src/menu/flux.dart';
 import 'package:carto_meteo_gps/src/modes_logo.dart';
 import 'package:carto_meteo_gps/src/outings.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
+import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -421,6 +424,7 @@ void main() {
     SpotMode mode,
     Map<String, Object> prefs,
     Future<void> Function(WidgetTester t, String n) body, {
+    double width = 412,
     double height = 892,
   }) {
     testWidgets(name, (t) async {
@@ -430,7 +434,11 @@ void main() {
         await _font('Roboto', ['$m/Roboto-Regular.ttf', '$m/Roboto-Bold.ttf']);
         await _font('MaterialIcons', ['$m/MaterialIcons-Regular.otf']);
         await t.runAsync(() async {
-          base = await _tile(const Color(0xFFE8F0D8), const Color(0xFF405060));
+          // FOND_PNG : une vraie tuile, pour juger les couleurs.
+          final real = Platform.environment['FOND_PNG'];
+          base = real != null
+              ? File(real).readAsBytesSync()
+              : await _tile(const Color(0xFFE8F0D8), const Color(0xFF405060));
           slopes = await _tile(
             const Color(0x00E4003A),
             const Color(0xFFE4003A),
@@ -456,7 +464,7 @@ void main() {
           ...prefs,
         });
         windyKey.value = 'cle';
-        t.view.physicalSize = Size(412, height);
+        t.view.physicalSize = Size(width, height);
         t.view.devicePixelRatio = 1;
         addTearDown(t.view.reset);
         calls.clear();
@@ -487,6 +495,14 @@ void main() {
   Future<void> tap(WidgetTester t, Finder f) async {
     await t.tap(f, warnIfMissed: false);
     await wait(t);
+  }
+
+  Future<void> sun(WidgetTester t) => tap(t, find.byType(SpotDot).last);
+
+  /// Ouvre les réglages des couches affichées et touche [f].
+  Future<void> inPanel(WidgetTester t, Finder f) async {
+    await tap(t, find.byTooltip('Réglages des couches affichées'));
+    await tap(t, f);
   }
 
   Future<void> move(WidgetTester t, LatLng p, double zoom) async {
@@ -528,10 +544,12 @@ void main() {
     await move(t, const LatLng(46.5, 6.8), 11.6);
     await shot(t, '$n-5-zoom');
     // Ferme les lignes l'une après l'autre.
+    await tap(t, find.byTooltip('Réglages des couches affichées'));
     for (var i = 0; i < 4; i++) {
-      await tap(t, find.byTooltip('Masquer').first);
       await shot(t, '$n-6-ferme-$i');
+      await tap(t, find.text('Masquer').first);
     }
+    await shot(t, '$n-7-rien');
   }, height: 1300);
 
   scene(
@@ -540,10 +558,14 @@ void main() {
     {...points, 'avalanche': true, 'field_neige': 'wind'},
     (t, n) async {
       await shot(t, '$n-1');
+      // Le vent d'abord ; l'avalanche se choisit dans le panneau.
+      await inPanel(t, find.text('Avalanche'));
       await tap(t, find.byType(ChoiceChip).first);
       await shot(t, '$n-2-hier');
+      await tap(t, find.byTooltip('Réglages des couches affichées'));
       await t.drag(find.byType(Slider).last, const Offset(20, 0));
       await shot(t, '$n-3-opacite');
+      await back(t);
       await tap(t, find.byTooltip('Avancer d\'un cran').first);
       await shot(t, '$n-4-heure');
       await t.tapAt(at(t, 45.8, 7.7));
@@ -559,11 +581,11 @@ void main() {
       await shot(t, '$n-2-heure');
       await t.pump(const Duration(seconds: 5));
       await tap(t, find.byTooltip('Reculer d\'un cran').first);
-      await tap(t, find.byTooltip('Choisir la source'));
+      await tap(t, find.byTooltip('Modèle'));
       await shot(t, '$n-3-modeles');
-      await tap(t, find.byType(CheckedPopupMenuItem<String>).at(1));
+      await tap(t, find.byType(PanelChoice).at(1));
       await shot(t, '$n-4-modele');
-      await tap(t, find.byTooltip('Actualiser'));
+      await inPanel(t, find.byTooltip('Actualiser'));
       await shot(t, '$n-5-actualise');
     });
   }
@@ -591,20 +613,26 @@ void main() {
     await shot(t, '$n-1-satellite');
     await move(t, const LatLng(46.5, 6.8), 11);
     await shot(t, '$n-2-satellite-zoom');
+    await tap(t, find.byTooltip('Vue de la neige'));
+    await shot(t, '$n-3-vues');
     await tap(t, find.text('Hauteur de neige').last);
     await shot(t, '$n-3-hauteur');
     await move(t, const LatLng(46.5, 7), 8);
     await t.tapAt(at(t, 46.55, 7.1));
     await shot(t, '$n-4-station');
     await back(t);
-    await tap(t, find.text('Stations SLF'));
+    await inPanel(t, find.byType(Switch).last);
     await shot(t, '$n-5-sans-stations');
+    await back(t);
+    await tap(t, find.byTooltip('Vue de la neige'));
     await tap(t, find.text('Skiabilité'));
+    await sun(t);
     await shot(t, '$n-6-zones');
+    await sun(t);
     await t.tapAt(at(t, 46.3, 7.6));
     await shot(t, '$n-7-zone');
     await back(t);
-    await tap(t, find.byTooltip('Fonctionnement et sources'));
+    await tap(t, find.byTooltip('Sources et infos'));
     await shot(t, '$n-8-infos');
   });
 
@@ -615,48 +643,50 @@ void main() {
     await shot(t, '$n-1');
     await tap(t, find.byTooltip('Reculer d\'un cran').first);
     await shot(t, '$n-2-hier');
-    await tap(t, find.byTooltip('Masquer'));
+    await inPanel(t, find.text('Masquer'));
     await shot(t, '$n-3-ferme');
   });
 
   for (final mode in SpotMode.values) {
-    scene('volet-${mode.name}', mode, {}, (t, n) async {
-      final s = t.state<ScaffoldState>(find.byType(Scaffold).first);
-      s.openEndDrawer();
-      await wait(t);
-      var i = 0;
+    scene('colonne-${mode.name}', mode, {}, (t, n) async {
+      await sun(t);
       // Chaque couche l'une après l'autre, puis la dernière éteinte.
-      for (final f in [
-        if (mode == SpotMode.neige) ...[
-          'Pentes > 30°',
-          'Sorties ski de rando',
-          'Refuges et cabanes',
-          'Risque d\'avalanche',
-          'Hauteur de neige',
-          'Neige fraîche',
-        ] else ...[
-          'Température',
-          'Isobares',
-          'Orages',
-          if (mode == SpotMode.vent) 'Balises de vent en direct',
-        ],
-        'Webcams',
-        'Vent',
-        'Nébulosité',
-        'Précipitations',
-        'Ensoleillement',
-        'Ensoleillement',
-      ]) {
-        final w = find.descendant(
-          of: find.byType(Drawer),
-          matching: find.text(f),
-        );
-        await tap(t, w.first);
-        s.openEndDrawer();
-        await wait(t, 3);
-        await shot(t, '$n-${i++}-${f.replaceAll(RegExp('[^A-Za-zéû]'), '')}');
+      final all = fluxOf(mode);
+      for (final (i, f) in [...all, all.last].indexed) {
+        await tap(t, find.text(fluxInfo(f).short).first);
+        await shot(t, '$n-$i-$f');
       }
-    }, height: 1900);
+    }, height: 1200);
+  }
+
+  // Les mêmes commandes sur tous les écrans, menu fermé puis ouvert.
+  for (final (name, width, height, left) in [
+    ('petit', 360.0, 640.0, false),
+    ('telephone', 412.0, 892.0, false),
+    ('gaucher', 412.0, 892.0, true),
+    ('couche', 892.0, 412.0, false),
+    ('tablette', 800.0, 1100.0, false),
+    ('ordinateur', 1280.0, 760.0, false),
+    ('ordinateur-gaucher', 1280.0, 760.0, true),
+  ]) {
+    scene(
+      'ecran-$name',
+      SpotMode.neige,
+      {'field_neige': 'precipitation'},
+      (t, n) async {
+        leftHanded.value = left;
+        addTearDown(() => leftHanded.value = false);
+        await shot(t, '$n-1');
+        await sun(t);
+        await shot(t, '$n-2');
+        if (find.text('Menu').evaluate().isEmpty) await sun(t);
+        await tap(t, find.byTooltip('Réglages des couches affichées'));
+        await tap(t, find.text('Masquer'));
+        await shot(t, '$n-3-sans-couche');
+      },
+      width: width,
+      height: height,
+    );
   }
 
   scene(
@@ -665,9 +695,7 @@ void main() {
     {...points, 'avalanche': true, 'field_neige': 'precipitation'},
     (t, n) async {
       for (final (i, m) in [SpotMode.vent, SpotMode.neige].indexed) {
-        final s = t.state<ScaffoldState>(find.byType(Scaffold).first);
-        s.openEndDrawer();
-        await wait(t);
+        if (i == 0) await sun(t);
         await tap(t, find.text('Menu').last);
         await tap(t, find.text('Changer').last);
         await shot(t, '$n-$i-choix');

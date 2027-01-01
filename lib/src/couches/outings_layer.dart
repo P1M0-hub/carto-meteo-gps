@@ -9,7 +9,7 @@ import '../settings.dart';
 import '../spot_brand.dart';
 import '../spot_cloud.dart';
 import '../spot_server.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 import 'outing_sheet.dart';
 
@@ -166,23 +166,19 @@ class OutingsLayer extends SwitchLayer {
   }
 
   @override
-  Widget band() => BandRow(
-    host: host,
-    title: 'Sorties ski de rando',
-    source: 'camptocamp.org, skitour.fr (traces), gipfelbuch.ch…',
+  LayerInfo info() => LayerInfo(
+    id: id,
+    source: 'camptocamp, Skitour…',
     busy: _loading || _spotLoading,
     onClose: () => show(false),
-    child: Text(
-      [
-        _msg ?? 'Chargement des sorties…',
-        // Sorties publiées par les utilisateurs de Spot (pastille noire).
-        if (_spotList.isNotEmpty)
-          '${_spotList.length} sorties Spot (pastille noire)'
-        else if (_spotMsg != null && _spotMsg!.contains('indisponibles'))
-          'sorties Spot indisponibles',
-      ].join(' · '),
-      style: const TextStyle(fontSize: 12),
-    ),
+    message: [
+      _msg ?? 'Chargement des sorties…',
+      // Sorties publiées par les utilisateurs de Spot (pastille noire).
+      if (_spotList.isNotEmpty)
+        '${_spotList.length} sorties Spot (pastille noire)'
+      else if (_spotMsg != null && _spotMsg!.contains('indisponibles'))
+        'sorties Spot indisponibles',
+    ].join(' · '),
   );
 
   @override

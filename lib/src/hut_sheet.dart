@@ -48,7 +48,7 @@ class HutBadge extends StatelessWidget {
   );
 }
 
-/// Légende du bandeau : une pastille par type.
+/// Légende des refuges : une pastille par type.
 class HutLegend extends StatelessWidget {
   const HutLegend({super.key, this.water = false});
 

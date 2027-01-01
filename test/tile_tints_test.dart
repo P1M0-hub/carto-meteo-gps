@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:carto_meteo_gps/src/layers.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
-import 'package:carto_meteo_gps/src/winter_tiles.dart';
+import 'package:carto_meteo_gps/src/tile_tints.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -33,7 +33,7 @@ void main() {
       for (final ((r, g, b), _) in colors) ...[r, g, b, 255],
       9, 9, 9, 0, // transparent : inchangé
     ]);
-    recolorWinter(rgba);
+    recolor(rgba, TileTint.winter);
     expect(rgba, [
       for (final (_, (r, g, b)) in colors) ...[r, g, b, 255],
       9, 9, 9, 0, //
@@ -50,10 +50,25 @@ void main() {
     expect(winterColor(0, 0, 0, far: true), (0, 0, 0));
   });
 
-  test('OpenTopoMap en Spot Neige seulement', () {
+  test('adouci : terre pâle, mer gardée', () {
+    // Témoins : adoucir-opentopo.py, la méthode de l'image choisie.
+    expect(softColor(255, 255, 255), (251, 251, 251));
+    expect(softColor(174, 204, 96), (210, 217, 190));
+    expect(softColor(115, 205, 222), (125, 206, 221));
+    expect(softColor(0, 0, 0), (66, 66, 66));
+    // De loin, une montagne brune reste claire.
+    expect(softColor(170, 60, 20, far: true).$1, greaterThan(190));
+  });
+
+  test('couleurs du mode : OpenTopoMap seulement', () {
     for (final l in allBaseLayers) {
       for (final m in SpotMode.values) {
-        expect(winterBase(l, m), l.id == 'opentopomap' && m == SpotMode.neige);
+        final tint = switch (m) {
+          SpotMode.neige => TileTint.winter,
+          SpotMode.vent => TileTint.soft,
+          SpotMode.simple => null,
+        };
+        expect(tintOf(l, m), l.id == 'opentopomap' ? tint : null);
       }
     }
   });
@@ -78,7 +93,10 @@ void main() {
       }
 
       final image = await show(
-        WinterImage(MemoryImage(png!.buffer.asUint8List())),
+        TintedImage(
+          MemoryImage(png!.buffer.asUint8List()),
+          tint: TileTint.winter,
+        ),
       );
       final px = (await image.toByteData())!.buffer.asUint8List();
       expect(px.sublist(0, 4), [172, 211, 200, 255]);
@@ -86,14 +104,16 @@ void main() {
       // Tuile sortie de l'écran pendant qu'elle se prépare : sans erreur.
       final l = ImageStreamListener((_, _) => fail('tuile abandonnée'));
       imageCache.clear();
-      WinterImage(MemoryImage(png.buffer.asUint8List()))
-          .resolve(ImageConfiguration.empty)
+      TintedImage(
+          MemoryImage(png.buffer.asUint8List()),
+          tint: TileTint.winter,
+        ).resolve(ImageConfiguration.empty)
         ..addListener(l)
         ..removeListener(l);
       imageCache.clear();
       await Future<void>.delayed(const Duration(milliseconds: 200));
 
-      final bad = WinterImage(MemoryImage(Uint8List(3)));
+      final bad = TintedImage(MemoryImage(Uint8List(3)), tint: TileTint.winter);
       await expectLater(show(bad), throwsA(anything));
       await Future<void>.delayed(Duration.zero);
       expect(imageCache.containsKey(bad), isFalse);

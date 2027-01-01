@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../italy_slopes.dart';
 import '../layers.dart';
 import '../offline.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 
 /// Pentes de plus de 30° (IGN, swisstopo et TINITALY).
@@ -26,13 +26,13 @@ class SlopesLayer extends SwitchLayer {
       p.setBool('slopes_${mode.name}', on);
 
   @override
-  Widget band() => BandRow(
-    host: host,
-    title: 'Pentes > 30°',
-    source: 'IGN · swisstopo · TINITALY (Italie, zoom ≥ 10)',
-    opacityId: id,
+  LayerInfo info() => LayerInfo(
+    id: id,
+    source: 'IGN, swisstopo, TINITALY',
+    opacity: true,
     onClose: () => show(false),
-    child: const SlopeLegend(),
+    legend: const SlopeLegend(),
+    message: 'Italie : zoomez pour voir les pentes.',
   );
 
   @override

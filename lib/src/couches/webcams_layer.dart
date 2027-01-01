@@ -6,7 +6,7 @@ import '../home_screen.dart' show showWindyKeyDialog;
 import '../settings.dart';
 import '../snow.dart';
 import '../webcam_view.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 
 /// Webcams de la zone affichée (Windy).
@@ -86,16 +86,12 @@ class WebcamsLayer extends SwitchLayer {
   }
 
   @override
-  Widget band() => BandRow(
-    host: host,
-    title: 'Webcams',
+  LayerInfo info() => LayerInfo(
+    id: id,
     source: 'Windy.com',
     busy: _loading,
     onClose: () => show(false),
-    child: Text(
-      _msg ?? '${_list.length} webcams · touchez-en une pour l\'image',
-      style: const TextStyle(fontSize: 12),
-    ),
+    message: _msg ?? '${_list.length} webcams · touchez-en une pour l\'image',
   );
 
   @override

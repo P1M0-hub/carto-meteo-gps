@@ -6,6 +6,7 @@ import 'package:carto_meteo_gps/src/ma_sortie.dart';
 import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/modes_logo.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
+import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -194,10 +195,9 @@ void main() {
     final stop = find.byTooltip('Terminer');
     expect(stop, findsOneWidget);
 
-    final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
+    await tester.tap(find.byType(SpotDot));
+    await settle();
     Future<void> goTo(SpotMode mode) async {
-      scaffold.openEndDrawer();
-      await settle();
       await tester.tap(find.text('Menu'));
       await settle();
       await tester.tap(find.text('Changer'));
@@ -212,15 +212,12 @@ void main() {
       expect(sorties, mode == SpotMode.neige ? findsOneWidget : findsNothing);
       Navigator.of(tester.element(find.text('Changer'))).pop();
       await settle();
-      if (!scaffold.isEndDrawerOpen) scaffold.openEndDrawer();
-      await settle();
     }
 
     await goTo(SpotMode.vent);
-    // La pastille de la carte et le bouton du volet.
-    expect(find.text('REC'), findsNWidgets(2));
-    scaffold.closeEndDrawer();
-    await settle();
+    // La pastille et le bouton restent, même hors de Spot Neige.
+    expect(find.text('REC'), findsOneWidget);
+    expect(find.byTooltip('Ma sortie'), findsOneWidget);
     await tester.tap(stop);
     await settle();
     await tester.tap(find.text('Compléter plus tard'));
@@ -236,12 +233,10 @@ void main() {
       await goTo(mode);
       expect(find.text('REC'), findsNothing);
       expect(
-        find.text('Ma sortie'),
+        find.byTooltip('Ma sortie'),
         mode == SpotMode.neige ? findsOneWidget : findsNothing,
       );
-      expect(find.text('Position'), findsOneWidget);
-      scaffold.closeEndDrawer();
-      await settle();
+      expect(find.byTooltip('Ma position'), findsOneWidget);
     }
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));

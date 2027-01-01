@@ -6,6 +6,7 @@ import '../radar.dart';
 import '../weather.dart';
 import 'daily_snow_maps.dart';
 import 'fresh_snow_layer.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 import 'snow_depth_layer.dart';
 import 'time_cursor.dart';
@@ -90,15 +91,16 @@ class ColourLayers extends MapLayer {
     _weather.onIndexChosen();
   }
 
-  /// Date et heure en haut de la carte pendant qu'on fait glisser le temps.
-  Widget? banner() => !cursor.scrubbing || times.isEmpty
+  /// Le défilement du temps ; null si la couche n'en a pas (neige au sol).
+  TimeLine? get timeLine => !on || _depth.on
       ? null
-      : TimeBanner(
+      : TimeLine(
           cursor: cursor,
           times: times,
           daily: _fresh.on || field == WeatherField.sunshine,
+          loading: _fresh.on ? _daily.maps.loading : _weather.loading,
+          steps: _fresh.on ? const [] : _weather.steps,
           onIndex: setIndex,
-          step: _weather.shownStep,
         );
 
   // --------------------------------------------------------------- Couche
@@ -167,7 +169,10 @@ class ColourLayers extends MapLayer {
   List<Widget> points() => on ? _shown.points() : const [];
 
   @override
-  Widget band() => _shown.band();
+  LayerInfo info() => _shown.info();
+
+  @override
+  Listenable? get live => on ? _shown.live : null;
 
   @override
   List<String> get credits => on ? _shown.credits : const [];

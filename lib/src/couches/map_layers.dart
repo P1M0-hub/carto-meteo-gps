@@ -7,6 +7,7 @@ import '../weather.dart';
 import 'avalanche_layer.dart';
 import 'colour_layers.dart';
 import 'huts_layer.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 import 'outings_layer.dart';
 import 'slopes_layer.dart';
@@ -20,10 +21,10 @@ import 'wind_stations_layer.dart';
 /// dans menu/flux.dart.
 class MapLayers extends ChangeNotifier {
   MapLayers(this.host) {
-    for (final l in [host.opacity, ..._band]) {
+    for (final l in [host.opacity, ..._all]) {
       l.addListener(notifyListeners);
     }
-    for (final l in _band) {
+    for (final l in _all) {
       l.init();
     }
   }
@@ -40,8 +41,9 @@ class MapLayers extends ChangeNotifier {
   late final webcams = WebcamsLayer(host);
   late final huts = HutsLayer(host);
 
-  /// Ordre des lignes du bandeau.
-  late final _band = <MapLayer>[
+  /// Toutes les couches : sans choix récent, le panneau du bas montre la
+  /// première affichée.
+  late final _all = <MapLayer>[
     colours,
     balises,
     avalanche,
@@ -51,11 +53,14 @@ class MapLayers extends ChangeNotifier {
     huts,
   ];
   late final _switches = {
-    for (final l in _band.whereType<SwitchLayer>()) l.id: l,
+    for (final l in _all.whereType<SwitchLayer>()) l.id: l,
   };
 
   bool _isOn(MapLayer l) => l is SwitchLayer ? l.on : colours.on;
-  Iterable<MapLayer> get _on => _band.where(_isOn);
+  Iterable<MapLayer> get _on => _all.where(_isOn);
+
+  /// Dernière couche allumée.
+  String? _last;
 
   /// Couches proposées dans le menu, dans un ordre fixe.
   List<String> get menu => [
@@ -63,8 +68,8 @@ class MapLayers extends ChangeNotifier {
       if (_switches[id]?.available ?? true) id,
   ];
 
-  /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond passe
-  /// alors en gris). Sorties, pentes, webcams et refuges gardent le fond choisi.
+  /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond peut
+  /// alors changer ou passer en gris). Sorties, pentes, webcams et refuges gardent le fond choisi.
   bool get coversMap => colours.on || avalanche.on;
 
   bool isOn(String id) => _switches[id]?.on ?? colours.field?.name == id;
@@ -73,6 +78,7 @@ class MapLayers extends ChangeNotifier {
   Future<void> toggle(String id, BuildContext ctx) async {
     final v = !isOn(id);
     if (v) await _countUse(id);
+    if (v) _last = id;
     final l = _switches[id];
     if (l == null) {
       // Une seule couche colorée à la fois.
@@ -94,7 +100,7 @@ class MapLayers extends ChangeNotifier {
 
   void read(SharedPreferences p) {
     host.opacity.read(p);
-    for (final l in _band) {
+    for (final l in _all) {
       l.read(p);
     }
     notifyListeners();
@@ -110,13 +116,13 @@ class MapLayers extends ChangeNotifier {
 
   Future<void> write(SharedPreferences p) async {
     await host.opacity.write(p);
-    for (final l in _band) {
+    for (final l in _all) {
       await l.write(p);
     }
   }
 
   void reset() {
-    for (final l in _band) {
+    for (final l in _all) {
       l.reset();
     }
     notifyListeners();
@@ -152,8 +158,22 @@ class MapLayers extends ChangeNotifier {
       if (_isOn(l)) ...surface ? l.surfaces() : l.points(),
   ];
 
-  /// Lignes du bandeau des couches affichées.
-  List<Widget> band() => [for (final l in _on) l.band()];
+  /// Couches affichées, la dernière allumée d'abord : c'est elle que montre
+  /// le panneau du bas.
+  List<LayerInfo> infos() {
+    final all = [for (final l in _on) l.info()];
+    final last = all.where((i) => i.id == _last).firstOrNull;
+    return last == null ? all : [last, ...all.where((i) => i != last)];
+  }
+
+  /// Montre la couche [id] dans le panneau du bas.
+  void focus(String id) {
+    _last = id;
+    notifyListeners();
+  }
+
+  /// Prévient quand [infos] change sans que la carte soit à redessiner.
+  Listenable get live => Listenable.merge([for (final l in _on) l.live]);
 
   /// Mentions de source, à la suite de celles du fond [base].
   List<String> credits(List<String> base) {
@@ -176,7 +196,7 @@ class MapLayers extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final l in _band) {
+    for (final l in _all) {
       l.dispose();
     }
     host.opacity.dispose();

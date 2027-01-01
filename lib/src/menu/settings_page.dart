@@ -25,7 +25,7 @@ import 'map_settings.dart';
 import 'menu_theme.dart';
 
 /// Ouvre [page] en fondu : page noire des paramètres (appui long sur le point
-/// jaune, ou « Menu » dans le volet). Le point reste à sa place et la referme.
+/// jaune, ou « Menu » dans la colonne). Le point reste à sa place et la referme.
 void openSettings(BuildContext context, SettingsPage page) =>
     Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -374,7 +374,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       subtitle: Text(
                         '${enabledModelIds.value.length} sur '
                         '${weatherModels.length}'
-                        '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · dans le bandeau et le météogramme'}',
+                        '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · sur la carte et le météogramme'}',
                       ),
                       onTap: () async {
                         await showEnabledModelsPicker(ctx);

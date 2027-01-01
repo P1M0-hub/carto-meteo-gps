@@ -41,43 +41,6 @@ class PlaceActions extends StatelessWidget {
   );
 }
 
-/// Boutons du lieu choisi, dans le bandeau : météogramme et météo en 3D.
-class PlaceButtons extends StatelessWidget {
-  const PlaceButtons({super.key, required this.onGram, this.on3d, this.onFace});
-  final VoidCallback onGram;
-
-  /// Absent quand la 3D n'est pas disponible (ordinateur sans navigateur).
-  final VoidCallback? on3d;
-
-  /// Face en 3D (Spot V3 test) ; absent ailleurs.
-  final VoidCallback? onFace;
-
-  static Widget _button(String label, Widget icon, VoidCallback onTap) =>
-      FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF0A2540),
-          foregroundColor: Colors.white,
-          side: const BorderSide(color: Colors.white70),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          minimumSize: const Size(0, 40),
-        ),
-        icon: icon,
-        label: Text(label),
-        onPressed: onTap,
-      );
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    children: [
-      _button('Météogramme', const GramIcon(size: 18), onGram),
-      if (on3d case final f?) _button('Météo 3D', const Text3d(), f),
-      if (onFace case final f?)
-        _button('Face en 3D', const Icon(Icons.landscape, size: 18), f),
-    ],
-  );
-}
-
 /// Rond bleu nuit cerclé de blanc des icônes météogramme et 3D.
 class RoundBadge extends StatelessWidget {
   const RoundBadge({super.key, required this.child, this.size = 34});

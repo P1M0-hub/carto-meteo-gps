@@ -54,20 +54,15 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: Column(
-            children: [
-              PlaceActions(onGram: () {}, on3d: () {}, onFace: f),
-              PlaceButtons(onGram: () {}, on3d: () {}, onFace: f),
-            ],
+            children: [PlaceActions(onGram: () {}, on3d: () {}, onFace: f)],
           ),
         ),
       ),
     );
     await show(() => taps++);
-    await tester.tap(find.text('Face en 3D'));
     await tester.tap(find.byTooltip('Face en 3D'));
-    expect(taps, 2);
+    expect(taps, 1);
     await show(null);
-    expect(find.text('Face en 3D'), findsNothing);
     expect(find.byTooltip('Face en 3D'), findsNothing);
   });
 }

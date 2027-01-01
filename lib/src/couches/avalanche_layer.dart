@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../avalanche_sheet.dart';
 import '../settings.dart';
 import '../snow.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 
 /// Couleurs officielles de l'échelle européenne du risque d'avalanche.
@@ -112,57 +112,60 @@ class AvalancheLayer extends SwitchLayer {
   }
 
   @override
-  Widget band() {
-    final a = data;
+  LayerInfo info() {
+    final days = data?.days ?? const [];
     final fmt = DateFormat('EEE d', 'fr_FR');
-    return BandRow(
-      host: host,
-      title: 'Risque d\'avalanche',
-      source: 'EAWS · services officiels',
-      opacityId: 'avalanche',
+    return LayerInfo(
+      id: id,
+      source: 'Bulletins officiels',
+      opacity: true,
       busy: _loading,
       onRefresh: load,
       onClose: () => show(false),
-      extra: _error != null
-          ? Text(
-              _error!,
-              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
-            )
-          : null,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final e in avalancheColors.entries)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              color: e.value,
-              child: Text(
-                '${e.key}',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: e.key >= 4 ? Colors.white : Colors.black,
-                ),
-              ),
+      alert: _error,
+      // Un bulletin par jour : le choix reste visible menu fermé.
+      controls: days.isEmpty
+          ? null
+          : Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              children: [
+                for (final (i, d) in days.indexed)
+                  ChoiceChip(
+                    label: Text(fmt.format(d.date)),
+                    selected: _day == i,
+                    onSelected: (_) => update(() => _day = i),
+                  ),
+              ],
             ),
-          const SizedBox(width: 8),
-          if (a != null)
-            for (var i = 0; i < a.days.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: ChoiceChip(
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  labelStyle: const TextStyle(fontSize: 11),
-                  label: Text(fmt.format(a.days[i].date)),
-                  selected: _day == i,
-                  onSelected: (_) => update(() => _day = i),
-                ),
-              ),
-        ],
-      ),
+      legend: const _AvalancheLegend(),
     );
   }
 
   @override
   List<String> get credits => const ['Avalanches : EAWS'];
+}
+
+/// Échelle du risque, de 1 à 5.
+class _AvalancheLegend extends StatelessWidget {
+  const _AvalancheLegend();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final e in avalancheColors.entries)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          color: e.value,
+          child: Text(
+            '${e.key}',
+            style: TextStyle(
+              fontSize: 11,
+              color: e.key >= 4 ? Colors.white : Colors.black,
+            ),
+          ),
+        ),
+    ],
+  );
 }

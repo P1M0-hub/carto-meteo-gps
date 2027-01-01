@@ -22,7 +22,7 @@ import 'tracking.dart' show recordingTrackNames;
 
 /// Paramètres > Enregistrer ma sortie.
 class SortieSettings {
-  /// Module actif (sinon le bouton du volet redevient une simple trace).
+  /// Module actif (sinon le bouton de la carte redevient une simple trace).
   static final enabled = ValueNotifier<bool>(true);
 
   /// Proposer la publication sur Spot.

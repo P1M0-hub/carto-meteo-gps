@@ -3,18 +3,16 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_map/flutter_map.dart';
-import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../menu/flux.dart';
 import '../radar.dart';
 import '../radar_motion.dart';
 import '../snow.dart';
 import '../weather.dart';
 import '../weather_layers.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 import 'time_cursor.dart';
 
@@ -43,6 +41,7 @@ class WeatherGridLayer extends MapLayer {
   WeatherGrid? _grid;
   ui.Image? _image;
   bool _loading = false;
+  bool get loading => _loading;
   String? _error;
 
   /// Précipitations : images radar, radar prolongé, puis prévision (vide si le
@@ -75,12 +74,15 @@ class WeatherGridLayer extends MapLayer {
   bool get _radarShown => shownStep != null && !shownStep!.forecast;
 
   @override
-  void read(SharedPreferences p) =>
-      _dailyModel = modelById(p.getString('dailyModel') ?? 'best_match');
+  void read(SharedPreferences p) => _dailyModel = modelById(
+    p.getString('dailyModel_${mode.name}') ??
+        p.getString('dailyModel') ??
+        'best_match',
+  );
 
   @override
   Future<void> write(SharedPreferences p) =>
-      p.setString('dailyModel', _dailyModel.id);
+      p.setString('dailyModel_${mode.name}', _dailyModel.id);
 
   /// Efface la grille affichée, avant une autre couche.
   void clear() {
@@ -274,88 +276,42 @@ class WeatherGridLayer extends MapLayer {
   }
 
   @override
-  Widget band() {
+  LayerInfo info() {
     final f = _field!;
-    final g = _grid;
-    final daily = f == WeatherField.sunshine;
-    final fmt = DateFormat(daily ? 'EEE d MMM' : 'EEE d · HH:mm', 'fr_FR');
-    final model = switch (f) {
-      WeatherField.sunshine => _dailyModel.name,
-      // Isobares et orages : le modèle automatique a pu prendre le relais.
-      _ when _radarShown => shownStep!.grid.model.name,
-      _ => g?.model.name ?? selectedModel.value.name,
-    };
-    final modelChoices = [for (final m in enabledModels) (m.id, m.name)];
-    final (
-      List<(String, String)> sources,
-      String sourceValue,
-      ValueChanged<String> onSource,
-    ) = switch (f) {
-      WeatherField.sunshine => (
-        modelChoices,
-        _dailyModel.id,
-        (String id) {
+    final sunshine = f == WeatherField.sunshine;
+    return LayerInfo(
+      id: f.name,
+      source: sunshine
+          ? _dailyModel.name
+          // Isobares et orages : le modèle automatique a pu prendre le relais.
+          : _radarShown
+          ? shownStep!.grid.model.name
+          : _grid?.model.name ?? selectedModel.value.name,
+      choices: [for (final m in enabledModels) (m.id, m.name)],
+      choice: sunshine ? _dailyModel.id : selectedModel.value.id,
+      onChoice: (id) async {
+        if (sunshine) {
           update(() => _dailyModel = modelById(id));
           host.save();
-          load();
-        },
-      ),
-      _ => (
-        modelChoices,
-        selectedModel.value.id,
-        (String id) async {
+        } else {
           await setSelectedModel(modelById(id));
           if (mounted) update(() {});
-          load();
-        },
-      ),
-    };
-    final times = this.times;
-    final when = times.isNotEmpty
-        ? ' · ${fmt.format(times[cursor.index])}'
-        : '';
-    return BandRow(
-      host: host,
-      title: '${fluxInfo(f.name).$1}$when',
-      source: model,
-      sources: sources,
-      sourceValue: sourceValue,
-      onSource: onSource,
+        }
+        load();
+      },
       busy: _loading,
       onRefresh: load,
-      opacityId: f.name,
+      opacity: true,
       onClose: onClose,
-      extra: Column(
-        children: [
-          if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(color: Colors.red.shade300, fontSize: 12),
-            ),
-          if (times.length > 1)
-            TimeBar(
-              cursor: cursor,
-              times: times,
-              daily: daily,
-              format: fmt,
-              steps: steps,
-              onIndex: onIndex,
-            ),
-          if (_radarShown && _grid!.times.isEmpty)
-            const Text(
-              'Radar seul : sans prévision, pluie et neige ne sont pas '
-              'distinguées.',
-              style: TextStyle(fontSize: 11, color: Colors.white70),
-            ),
-          if (_radarShown && radarPartial(_shown!.$1))
-            const Text(
-              'Zone grise : hors de portée du radar (l\'Italie ne le partage '
-              'pas). La prévision, elle, couvre toute la carte.',
-              style: TextStyle(fontSize: 11, color: Colors.white70),
-            ),
-        ],
-      ),
-      child: WeatherLegend(field: f),
+      alert: _error,
+      message: _radarShown && _grid!.times.isEmpty
+          ? 'Radar seul : sans prévision, pluie et neige ne sont pas '
+                'distinguées.'
+          : _radarShown && radarPartial(_shown!.$1)
+          ? 'Zone grise : hors de portée du radar (l\'Italie ne le partage '
+                'pas). La prévision, elle, couvre toute la carte.'
+          : null,
+      legend: WeatherLegend(field: f),
     );
   }
 

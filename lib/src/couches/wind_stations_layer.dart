@@ -8,7 +8,7 @@ import '../weather.dart';
 import '../weather_layers.dart';
 import '../wind_stations.dart';
 import '../wind_stations_ui.dart';
-import 'band_row.dart';
+import 'layer_info.dart';
 import 'map_layer.dart';
 
 /// Balises de vent en direct (Spot Vent).
@@ -85,24 +85,18 @@ class WindStationsMapLayer extends SwitchLayer {
   }
 
   @override
-  Widget band() => BandRow(
-    host: host,
-    title: 'Balises de vent en direct',
+  LayerInfo info() => LayerInfo(
+    id: id,
     source: 'winds.mobi, OpenWindMap',
     busy: _loading,
     onRefresh: () => load(force: true),
     onClose: () => show(false),
-    extra: Text(
-      _msg ??
-          (_list.isEmpty && _loading
-              ? 'Chargement des balises…'
-              : 'Moyenne | rafale en km/h · touchez une balise'),
-      style: const TextStyle(fontSize: 12),
-    ),
-    // La légende du vent est déjà là si la couche Vent est affichée.
-    child: windShown()
-        ? const SizedBox.shrink()
-        : const WeatherLegend(field: WeatherField.wind),
+    legend: const WeatherLegend(field: WeatherField.wind),
+    message:
+        _msg ??
+        (_list.isEmpty && _loading
+            ? 'Chargement des balises…'
+            : 'Moyenne | rafale en km/h · touchez une balise'),
   );
 
   @override

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../menu/flux.dart';
 import '../settings.dart';
+import 'layer_info.dart';
 
 /// Nom de Spot auprès des serveurs de cartes.
 const appUserAgent = 'ch.francois.carto_meteo_gps';
@@ -36,7 +37,7 @@ class MapHost {
   /// Cadre la carte sur une trace ; [draw] : la dessine aussi.
   final void Function(List<LatLng> points, {bool draw}) showTrack;
 
-  /// Transparence de chaque couche, réglable dans le bandeau.
+  /// Transparence de chaque couche, réglable dans le panneau du bas.
   final opacity = LayerOpacity();
 
   BuildContext get context => _context();
@@ -91,8 +92,8 @@ class LayerOpacity extends ChangeNotifier {
   }
 }
 
-/// Une couche de la carte : ses données, son dessin, sa ligne du bandeau et
-/// ses crédits.
+/// Une couche de la carte : ses données, son dessin, ce que le panneau
+/// du bas en montre et ses crédits.
 abstract class MapLayer extends ChangeNotifier {
   MapLayer(this.host);
 
@@ -134,8 +135,11 @@ abstract class MapLayer extends ChangeNotifier {
   /// Dessin au-dessus des noms de la carte (repères).
   List<Widget> points() => const [];
 
-  /// Ligne du bandeau du bas : légende, source, boutons.
-  Widget band();
+  /// Ce que le panneau du bas montre de la couche.
+  LayerInfo info();
+
+  /// Prévient quand [info] change sans que la carte soit à redessiner.
+  Listenable? get live => null;
 
   /// Mentions de source.
   List<String> get credits;

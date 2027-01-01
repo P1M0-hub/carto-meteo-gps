@@ -1,0 +1,351 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../couches/layer_info.dart';
+import '../couches/time_cursor.dart';
+import '../settings.dart';
+import '../spot_brand.dart';
+
+/// Panneau du bas : la couche et son modèle, le temps, la recherche et le
+/// soleil. Le soleil l'ouvre ([open] : la légende s'ajoute) avec la colonne
+/// d'icônes. Sans couche, il ne reste que la recherche ; sans couche qui
+/// dépend de l'heure, pas de barre de défilement.
+///
+/// Le panneau ne connaît pas la carte : il montre ce qu'on lui donne et
+/// prévient par ses fonctions « on… ».
+class BottomPanel extends StatelessWidget {
+  const BottomPanel({
+    super.key,
+    required this.open,
+    required this.layers,
+    required this.time,
+    required this.search,
+    required this.credits,
+    required this.onLayer,
+    required this.onChoices,
+    required this.onInfo,
+    required this.onSun,
+    required this.onSunLong,
+  });
+
+  final bool open;
+
+  /// Couches affichées ; le panneau montre la première.
+  final List<LayerInfo> layers;
+  final TimeLine? time;
+  final Widget search;
+  final String credits;
+
+  /// Réglages des couches affichées ; choix du modèle ou de la vue.
+  final VoidCallback onLayer;
+  final ValueChanged<LayerInfo> onChoices;
+  final VoidCallback onInfo;
+  final VoidCallback onSun;
+  final VoidCallback onSunLong;
+
+  /// Largeur à partir de laquelle tout tient sur trois lignes, et largeur
+  /// maximale.
+  static const _threeLines = 620.0;
+  static const maxWidth = 760.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: spotYellow,
+        brightness: Brightness.dark,
+      ).copyWith(primary: spotYellow, onPrimary: Colors.black),
+    );
+    return Theme(
+      data: dark,
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(16),
+        // Un appui à côté d'un bouton ne choisit pas un lieu sur la carte.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(color: Colors.white),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+              child: LayoutBuilder(
+                builder: (context, box) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: _lines(
+                    context,
+                    box.maxWidth >= _threeLines,
+                    // Clavier ouvert : la place va à la recherche.
+                    MediaQuery.viewInsetsOf(context).bottom > 0,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _lines(BuildContext context, bool wide, bool typing) {
+    final layer = typing ? null : layers.firstOrNull;
+    final time = typing ? null : this.time;
+    final legend = open ? layer?.legend : null;
+    final legendBox = legend == null
+        ? null
+        : FittedBox(fit: BoxFit.scaleDown, child: legend);
+    final left = leftHanded.value;
+    final last = [
+      if (wide && legendBox != null) ...[
+        SizedBox(width: 300, child: search),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: legendBox,
+          ),
+        ),
+      ] else if (wide) ...[
+        SizedBox(width: 300, child: search),
+        const Spacer(),
+      ] else
+        Expanded(child: search),
+      if (layer == null && !typing) _info(),
+      const SizedBox(width: 4),
+      _Sun(onTap: onSun, onLongPress: onSunLong, open: open),
+    ];
+    return [
+      if (wide && (layer != null || time != null))
+        Row(
+          children: [
+            if (layer != null) Expanded(child: _layerLine(layer)),
+            if (layer != null && time != null) const SizedBox(width: 16),
+            if (time != null) Expanded(child: TimeArrows(time)),
+          ],
+        )
+      else ...[
+        if (layer != null) _layerLine(layer),
+      ],
+      if (layer?.alert case final alert?) _alert(alert, layer!.zoomIn),
+      if (!wide && legendBox != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
+          child: legendBox,
+        ),
+      if (open && layer?.message != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            layer!.message!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: Colors.white70),
+          ),
+        ),
+      ?layer?.controls,
+      if (time != null) ...[if (!wide) TimeArrows(time), TimeSlider(time)],
+      SizedBox(
+        height: 48,
+        child: Row(children: left ? last.reversed.toList() : last),
+      ),
+      SizedBox(
+        height: 13,
+        child: Align(
+          alignment: left ? Alignment.centerRight : Alignment.centerLeft,
+          child: Text(
+            credits,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textScaler: TextScaler.noScaling,
+            style: const TextStyle(fontSize: 9, color: Colors.white60),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _layerLine(LayerInfo layer) {
+    final more = layers.length - 1;
+    return SizedBox(
+      height: 44,
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.45),
+              child: Tooltip(
+                message: 'Réglages des couches affichées',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onLayer,
+                  child: SizedBox(
+                    height: 44,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            layer.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        if (more > 0)
+                          Text(
+                            ' +$more',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: spotYellow,
+                            ),
+                          ),
+                        const SizedBox(width: 8),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: layer.onChoice == null
+                  ? Text(
+                      layer.source,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.white70,
+                      ),
+                    )
+                  : _choices(layer),
+            ),
+            if (layer.busy)
+              const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            _info(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Modèle ou vue affichés ; un appui ouvre les choix.
+  Widget _choices(LayerInfo layer) => Tooltip(
+    message: layer.choicesTitle,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => onChoices(layer),
+      child: SizedBox(
+        height: 44,
+        child: Center(
+          child: Container(
+            height: 32,
+            padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.white54),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    layer.source,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, size: 22),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _info() => IconButton(
+    tooltip: 'Sources et infos',
+    constraints: const BoxConstraints.tightFor(width: 40, height: 44),
+    padding: EdgeInsets.zero,
+    onPressed: onInfo,
+    icon: const Icon(Icons.info_outline, color: Colors.white, size: 26),
+  );
+
+  Widget _alert(String text, bool zoomIn) {
+    final color = zoomIn ? const Color(0xFFFFD54F) : Colors.red.shade300;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            zoomIn ? Icons.zoom_in : Icons.error_outline,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Le soleil : ouvre et ferme la colonne et la légende ; un appui long ouvre
+/// le menu. Il brille trois fois à l'ouverture de la carte.
+class _Sun extends StatelessWidget {
+  const _Sun({
+    required this.onTap,
+    required this.onLongPress,
+    required this.open,
+  });
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    expanded: open,
+    label: open ? 'Fermer les couches' : 'Ouvrir les couches',
+    child: SizedBox(
+      width: 46,
+      height: 48,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          SpotDot(
+            layout: SpotLayout(
+              origin: Offset.zero,
+              scale: 1,
+              dot: const Rect.fromLTWH(2, 3, 42, 42),
+            ),
+            pulses: 3,
+            onTap: onTap,
+            onLongPress: onLongPress,
+          ),
+        ],
+      ),
+    ),
+  );
+}
