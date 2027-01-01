@@ -112,6 +112,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 - `lib/src/avalanche_bulletin.dart`, `avalanche_sheet.dart` : texte complet des bulletins d'avalanche et fiche du massif
 - `lib/src/map_screen.dart` : écran carte (fond, recherche, GPS et « Ma sortie », assemblage)
 - `lib/src/couches/` : les couches (bloc 2 de la V3), une par fichier : ses données, son dessin, sa ligne du bandeau, ses réglages et ses crédits. `map_layers.dart` les réunit et fixe leur ordre ; `map_layer.dart` : le modèle commun. Ajouter une couche = son fichier, sa place dans `map_layers.dart`, son nom dans `menu/flux.dart`
+- `lib/src/winter_tiles.dart` : couleurs d'hiver d'OpenTopoMap, le fond de Spot Neige
 - `lib/src/rain_snow.dart` : pluie ou neige, la seule règle, donnée aussi à la vue 3D
 - `lib/src/menu/` : menu et réglages (bloc 5 de la V3), séparés de l'écran carte. `map_settings.dart` garde le mode, le fond et les réglages des cartes : le menu les change, la carte les écoute. `flux.dart` : couches proposées par chaque mode. `menu_drawer.dart` : volet. `settings_page.dart`, `map_settings_page.dart` : pages de réglages
 

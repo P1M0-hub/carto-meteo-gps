@@ -40,6 +40,7 @@ import 'snow.dart';
 import 'spot_brand.dart';
 import 'tracking.dart';
 import 'weather_sheet.dart';
+import 'winter_tiles.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -79,6 +80,12 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Fond réellement affiché.
   BaseLayer get _viewLayer => _settings.viewLayer(data: _layers.coversMap);
+
+  /// En couleurs d'hiver ; en mode gris, le fond garde ses couleurs d'origine,
+  /// que le gris remplace.
+  bool get _winter =>
+      winterBase(_viewLayer, _mode) &&
+      !(_settings.greyMode && _layers.coversMap);
 
   // Ma sortie en cours : partage de position, prévision du départ.
   LiveShare? _live;
@@ -1145,7 +1152,7 @@ class _MapScreenState extends State<MapScreen> {
 
   String _attribution() {
     final base = _viewLayer.attribution;
-    final parts = <String>[base];
+    final parts = <String>[if (_winter) '$base, $winterCredit' else base];
     final ov = overlaysFor(_viewLayer.id)
         .where((o) => _settings.overlayIds.contains(o.id));
     if (ov.any((o) => o.id.startsWith('otm'))) {
@@ -1213,8 +1220,12 @@ class _MapScreenState extends State<MapScreen> {
                             BlendMode.dst,
                           ),
                     child: TileLayer(
-                      key: ValueKey(_viewLayer.id),
-                      tileProvider: OfflineTileProvider(_viewLayer.id),
+                      key: ValueKey(
+                        '${_viewLayer.id}${_winter ? '_hiver' : ''}',
+                      ),
+                      tileProvider: _winter
+                          ? WinterTileProvider(_viewLayer.id)
+                          : OfflineTileProvider(_viewLayer.id),
                       urlTemplate: _viewLayer.urlTemplate,
                       maxNativeZoom: _viewLayer.maxNativeZoom,
                       userAgentPackageName: appUserAgent,
