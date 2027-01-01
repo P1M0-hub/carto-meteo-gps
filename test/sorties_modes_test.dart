@@ -184,7 +184,17 @@ void main() {
       }
     }
 
-    await settle();
+    /// Attend [f] : lire et écrire la trace prend plus ou moins de temps selon
+    /// la machine.
+    Future<void> waitFor(Finder f) async {
+      for (var i = 0; i < 50 && f.evaluate().isEmpty; i++) {
+        await settle();
+      }
+      expect(f, findsOneWidget);
+      await settle();
+    }
+
+    await waitFor(find.text('Reprendre'));
     await tester.tap(find.text('Reprendre'));
     await settle();
     // Partage de position : non.
@@ -219,7 +229,7 @@ void main() {
     expect(find.text('REC'), findsOneWidget);
     expect(find.byTooltip('Ma sortie'), findsOneWidget);
     await tester.tap(stop);
-    await settle();
+    await waitFor(find.text('Compléter plus tard'));
     await tester.tap(find.text('Compléter plus tard'));
     await settle();
     final s = store
