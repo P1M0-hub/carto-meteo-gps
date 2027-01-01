@@ -9,11 +9,13 @@ import 'weather.dart';
 import 'weather_layers.dart'
     as layers
     show colorFor, radarColor, radarEstimateColor, windScale;
+import 'wind_alert.dart';
 
 /// Météogramme sur toute l'échéance (5 jours) en 4 bandeaux : température,
 /// soleil, nuages par altitude avec les précipitations, vent en nœuds. En
-/// mode Neige, l'isotherme 0 °C et les cm de neige fraîche s'y ajoutent ; en
-/// mode Vent, le vent passe en premier et en grand.
+/// mode Neige, l'isotherme 0 °C, la limite pluie-neige et les cm de neige
+/// fraîche s'y ajoutent ; en mode Vent, le vent passe en premier et en grand.
+/// Plus de 25 nœuds de vent moyen : alerte au-dessus et heures en rouge.
 class Meteogram extends StatelessWidget {
   const Meteogram({
     super.key,
@@ -45,6 +47,7 @@ class Meteogram extends StatelessWidget {
     }
     final width = hours.length * pxPerHour + MeteogramPainter.left * 2;
     final height = MeteogramPainter.heightFor(mode);
+    final strong = strongWinds(hours);
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -54,6 +57,7 @@ class Meteogram extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (strong.isNotEmpty) _WindAlert(hours, strong),
           SizedBox(
             height: height,
             child: SingleChildScrollView(
@@ -80,6 +84,64 @@ class Meteogram extends StatelessWidget {
             child: _MeteogramKey(
               mode: mode,
               radar: radar.any((r) => r != null),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Alerte vent : les deux premières périodes de plus de 25 nœuds.
+class _WindAlert extends StatelessWidget {
+  const _WindAlert(this.hours, this.winds);
+  final List<HourlyWeather> hours;
+  final List<StrongWind> winds;
+
+  @override
+  Widget build(BuildContext context) {
+    final day = DateFormat('EEEE', 'fr_FR');
+    String period(StrongWind s) {
+      final a = hours[s.from].time;
+      // Une heure de prévision couvre l'heure qui suit.
+      final b = hours[s.to].time.add(const Duration(hours: 1));
+      final sameDay = a.day == b.day || b.hour == 0;
+      return '${day.format(a)} de ${a.hour} h à '
+          '${sameDay ? '' : '${day.format(b)} '}'
+          '${b.hour == 0 ? 'minuit' : '${b.hour} h'}';
+    }
+
+    final max = winds.map((s) => s.kt).reduce(math.max).round();
+    final more = winds.length - 2;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: MeteogramPainter.alertColor,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber, color: Colors.white, size: 24),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$strongWindText : jusqu\'à $max nœuds',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  'Vent moyen, ${winds.take(2).map(period).join(', ')}'
+                  '${more > 0 ? ' et $more autre${more > 1 ? 's' : ''} fois' : ''}',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ],
             ),
           ),
         ],
@@ -144,8 +206,14 @@ class _MeteogramKey extends StatelessWidget {
             line: true,
           ),
         ],
-        if (mode.showsSnow)
+        if (mode.showsSnow) ...[
           dot(MeteogramPainter.freezingColor, 'Isotherme 0 °C', line: true),
+          dot(
+            MeteogramPainter.limitColor,
+            'Limite pluie-neige (estimée)',
+            line: true,
+          ),
+        ],
         dot(MeteogramPainter.sunColor, 'Soleil'),
         dot(
           mode == SpotMode.vent
@@ -206,7 +274,10 @@ class MeteogramPainter extends CustomPainter {
   static const headerH = 34.0;
   static const tempH = 130.0;
   static const sunH = 46.0;
-  static const cloudH = 120.0;
+
+  /// Plus haut en mode Neige, pour séparer l'isotherme de la limite
+  /// pluie-neige (souvent 150 à 400 m au-dessous).
+  double get cloudH => mode.showsSnow ? 180 : 120;
 
   /// Espace entre deux bandeaux : heures, puis unité du suivant.
   static const _gap = 22.0;
@@ -251,7 +322,10 @@ class MeteogramPainter extends CustomPainter {
     Color(0xFF5A5A5A),
   ];
   static const freezingColor = Color(0xFF0D47A1);
-  static const kmhPerKnot = 1.852;
+
+  /// Limite pluie-neige, et alerte vent.
+  static const limitColor = Color(0xFFE65100);
+  static const alertColor = Color(0xFFC62828);
 
   void _text(
     Canvas c,
@@ -875,7 +949,19 @@ class MeteogramPainter extends CustomPainter {
     }
 
     if (mode.showsSnow) {
-      _paintFreezingLevel(c, x, right, yA, maxKm);
+      // Limite d'abord : là où les deux se touchent, l'isotherme reste lisible.
+      _paintAltitude(
+        c,
+        x,
+        right,
+        yA,
+        rainSnowLimits(h),
+        limitColor,
+        below: true,
+      );
+      _paintAltitude(c, x, right, yA, [
+        for (final w in h) w.freezingLevel,
+      ], freezingColor);
       _paintDailySnow(c, x);
     }
     for (final r in [0.0, rMax / 2, rMax]) {
@@ -898,69 +984,60 @@ class MeteogramPainter extends CustomPainter {
     );
   }
 
-  /// Isotherme 0 °C, sur l'échelle d'altitude (km) du bandeau des nuages.
-  void _paintFreezingLevel(
+  /// Une altitude (isotherme 0 °C, limite pluie-neige) heure par heure, sur
+  /// l'échelle en km du bandeau des nuages, et sa valeur vers midi chaque
+  /// jour : au-dessus du trait, ou au-dessous ([below]).
+  void _paintAltitude(
     Canvas c,
     double Function(num) x,
     double right,
     double Function(double) yA,
-    double maxKm,
-  ) {
-    final n = h.length;
-    final fl = Path();
-    var flStarted = false;
-    int? flFirst;
-    for (var i = 0; i < n; i++) {
-      final m = h[i].freezingLevel;
+    List<double> meters,
+    Color color, {
+    bool below = false,
+  }) {
+    double y(double m) => yA((m / 1000).clamp(0, 10));
+    final line = Path();
+    var started = false;
+    for (final (i, m) in meters.indexed) {
       if (m.isNaN) {
-        flStarted = false;
+        started = false;
         continue;
       }
-      final y = yA(math.min(maxKm, math.max(0, m / 1000)));
-      if (!flStarted) {
-        fl.moveTo(x(i), y);
-        flStarted = true;
-      } else {
-        fl.lineTo(x(i), y);
-      }
-      flFirst ??= i;
+      started ? line.lineTo(x(i), y(m)) : line.moveTo(x(i), y(m));
+      started = true;
     }
     c.save();
     c.clipRect(Rect.fromLTRB(left, cloudTop, right, cloudTop + cloudH));
-    c.drawPath(
-      fl,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.5
-        ..strokeJoin = StrokeJoin.round,
-    );
-    c.drawPath(
-      fl,
-      Paint()
-        ..color = freezingColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
-        ..strokeJoin = StrokeJoin.round,
-    );
+    for (final (col, w) in [(Colors.white, 4.5), (color, 2.2)]) {
+      c.drawPath(
+        line,
+        Paint()
+          ..color = col
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
     c.restore();
-    // Altitude de l'isotherme écrite vers midi chaque jour.
-    for (var i = 0; i < n; i++) {
-      if (h[i].time.hour != 13) continue;
-      final m = h[i].freezingLevel;
-      if (m.isNaN) continue;
-      final y = yA(math.min(maxKm, math.max(0, m / 1000)));
+    for (final (i, m) in meters.indexed) {
+      if (h[i].time.hour != 13 || m.isNaN) continue;
+      // Près du bord, l'étiquette reste dans le bandeau.
+      final at = (y(m) + (below ? 11 : -9)).clamp(
+        cloudTop + 8,
+        cloudTop + cloudH - 8,
+      );
       _text(
         c,
         '${(m / 100).round() * 100} m',
-        Offset(x(i), y < cloudTop + 12 ? y + 9 : y - 9),
+        Offset(x(i), at),
         size: 9.5,
-        color: freezingColor,
+        color: color,
         weight: FontWeight.bold,
         background: const Color(0xDDFFFFFF),
       );
     }
-    if (flFirst == null) {
+    if (!below && meters.every((m) => m.isNaN)) {
       _text(
         c,
         'isotherme 0 °C non fournie',
@@ -1095,6 +1172,18 @@ class MeteogramPainter extends CustomPainter {
                 layers.windScale.first.$2.withValues(alpha: 0.35),
         );
       }
+    }
+    // Alerte vent : heures au-dessus de 25 nœuds de vent moyen.
+    for (final s in strongWinds(h)) {
+      final x0 = left + s.from * px, x1 = left + (s.to + 1) * px;
+      c.drawRect(
+        Rect.fromLTRB(x0, windTop, x1, windTop + windH),
+        Paint()..color = alertColor.withValues(alpha: 0.16),
+      );
+      c.drawRect(
+        Rect.fromLTRB(x0, windTop - 4, x1, windTop),
+        Paint()..color = alertColor,
+      );
     }
     _text(
       c,

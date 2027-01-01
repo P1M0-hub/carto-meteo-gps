@@ -30,8 +30,11 @@ Uri _uri(String route, [Map<String, String>? q]) {
 }
 
 class CloudError implements Exception {
-  CloudError(this.message);
+  CloudError(this.message, [this.status]);
   final String message;
+
+  /// Réponse HTTP du serveur.
+  final int? status;
   @override
   String toString() => message;
 }
@@ -93,6 +96,7 @@ Map<String, dynamic> _decode(http.Response res) {
         (res.statusCode == 404
             ? 'Service pas encore installé sur le serveur de Spot'
             : 'Serveur de Spot indisponible (${res.statusCode})'),
+    res.statusCode,
   );
 }
 
@@ -240,54 +244,30 @@ Future<void> reportSortie(String id, String motif) async {
 }
 
 // ------------------------------------------------------ Position en direct
+// (le partage lui-même est dans live_share.dart)
 
-/// Partage de position en direct : la trace part sur le serveur toutes les
-/// 5 minutes ; un lien permet à un proche de la suivre.
-class LiveShare {
-  LiveShare._(this.id, this.token);
+/// Crée un partage : son numéro (dans le lien) et le jeton pour y écrire.
+Future<(String, String)> liveCreate() async {
+  final r = await _post('suivi_creer', {'appareil': await cloudDeviceId()});
+  return (r['id'] as String, r['jeton'] as String);
+}
 
-  final String id;
-  final String token;
-  int _sent = 0;
-  DateTime _lastSend = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _sending = false;
+Future<void> liveSend(
+  String id,
+  String token,
+  List<TrackPoint> points, {
+  bool end = false,
+}) => _post('suivi_envoi', {
+  'id': id,
+  'jeton': token,
+  'points': trackToJson(points),
+  'fin': end,
+});
 
-  static const interval = Duration(minutes: 5);
-
-  /// Lien à envoyer (page web de suivi).
-  String get link => '$spotSite/suivi?id=$id';
-
-  static Future<LiveShare> create() async {
-    final r = await _post('suivi_creer', {'appareil': await cloudDeviceId()});
-    return LiveShare._(r['id'] as String, r['jeton'] as String);
-  }
-
-  /// Envoie les points pas encore partis, si 5 minutes sont passées
-  /// (ou tout de suite avec [force]). Sans réseau, réessaie au prochain point.
-  Future<void> push(
-    List<TrackPoint> pts, {
-    bool force = false,
-    bool end = false,
-  }) async {
-    if (_sending) return;
-    if (!force && !end && DateTime.now().difference(_lastSend) < interval) {
-      return;
-    }
-    _sending = true;
-    try {
-      final fresh = pts.length > _sent ? pts.sublist(_sent) : <TrackPoint>[];
-      await _post('suivi_envoi', {
-        'id': id,
-        'jeton': token,
-        'points': trackToJson(fresh),
-        'fin': end,
-      });
-      _sent = pts.length;
-      _lastSend = DateTime.now();
-    } catch (e) {
-      debugPrint('Partage de position : $e');
-    } finally {
-      _sending = false;
-    }
-  }
+/// Secondes (depuis 1970) du dernier point que le serveur a reçu, 0 s'il n'en
+/// a aucun.
+Future<int> liveLastSecond(String id) async {
+  final pts = (await _get('suivi', {'id': id}))['points'] as List? ?? const [];
+  final last = pts.lastOrNull;
+  return last is List && last.length > 3 ? (last[3] as num? ?? 0).toInt() : 0;
 }

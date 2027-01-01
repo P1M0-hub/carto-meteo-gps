@@ -19,11 +19,11 @@ import 'ma_sortie_pick.dart';
 import 'ma_sortie_net.dart' show forecastSummary;
 import 'ma_sortie_ui.dart';
 import 'track_backup.dart';
-import 'spot_cloud.dart';
 
 import 'geocoding.dart';
 import 'gpx.dart';
 import 'layers.dart';
+import 'live_share.dart';
 import 'faces3d.dart';
 import 'meteo3d.dart';
 import 'map_download.dart';
@@ -111,7 +111,12 @@ class _MapScreenState extends State<MapScreen> {
   TileTint? get _tint => _grey ? null : tintOf(_viewLayer, _mode);
 
   // Ma sortie en cours : partage de position, prévision du départ.
-  LiveShare? _live;
+  LiveShare? _share;
+
+  /// Le partage en cours, null s'il n'y en a pas, s'il est arrêté ou
+  /// si le serveur l'a effacé.
+  LiveShare? get _live =>
+      _share != null && _share!.active && !_share!.expired ? _share : null;
   bool _wantForecast = false;
 
   /// Spot passe en arrière-plan : la trace en cours est écrite tout de suite.
@@ -202,6 +207,8 @@ class _MapScreenState extends State<MapScreen> {
     );
     if (!mounted || resume == null) return;
     if (!await _recorder.restore(r, listen: resume)) return;
+    // Même lien qu'avant l'interruption.
+    if (r.sortie) _share = await LiveShare.restore(r.file.name);
     if (!mounted) return;
     if (resume) {
       _wantForecast = r.sortie && _recorder.meteoPrevue.isEmpty;
@@ -216,6 +223,8 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Réglages et liste de « Ma sortie », puis rappel d'une sortie à compléter.
   Future<void> _loadSorties() async {
+    // Fin d'un partage terminé sans réseau.
+    unawaited(LiveShare.finishPending());
     await SortieSettings.load();
     await SortieStore.instance.load();
     await _restoreShownSorties();
@@ -377,6 +386,7 @@ class _MapScreenState extends State<MapScreen> {
     mapDownload.removeListener(_onMapDownload);
     leftHanded.removeListener(_refresh);
     shownSorties.removeListener(_onShownSorties);
+    _share?.dispose();
     _recorder.dispose();
     super.dispose();
   }
@@ -705,11 +715,27 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _startLiveShare() async {
     try {
-      _live = await LiveShare.create();
-      _live!.push(_recorder.points, force: true);
-      await shareLiveLink(_live!.link);
+      final old = _share;
+      if (old != null) {
+        await old.resume(_recorder.points);
+        if (!old.expired) {
+          if (mounted) {
+            setState(() {});
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Le partage reprend sur le lien déjà envoyé.'),
+              ),
+            );
+          }
+          return;
+        }
+        // Effacé du serveur (plus de 24 h sans nouvelles) : nouveau lien.
+        _share = null;
+      }
+      final live = _share = await LiveShare.create(_recorder.currentFileName!);
+      live.push(_recorder.points, force: true);
+      await shareLiveLink(live.link);
     } catch (e) {
-      _live = null;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Partage de position impossible : $e')),
@@ -735,7 +761,7 @@ class _MapScreenState extends State<MapScreen> {
           content: Text(
             live != null
                 ? 'Tes proches voient ta position pendant la sortie. '
-                      'Continuer à la partager ?'
+                      'Continuer à la partager, sur le même lien ?'
                 : 'Tes proches pourront suivre ta position pendant la '
                       'suite de la sortie.',
           ),
@@ -755,11 +781,16 @@ class _MapScreenState extends State<MapScreen> {
     if (!mounted || ok == null) return;
     if (live != null) {
       if (!ok) {
-        _live = null;
-        await live.push(_recorder.points, end: true);
-        if (mounted) setState(() {});
+        final sent = live.pause(_recorder.points);
+        setState(() {});
+        await sent;
+      } else {
+        await live.push(_recorder.points, force: true);
+        if (!mounted || !live.expired) return;
+        // Plus de 24 h sans nouvelles : le serveur a effacé l'ancien lien.
+        await _startLiveShare();
       }
-    } else if (ok && await explainLiveShare(context)) {
+    } else if (ok && (_share != null || await explainLiveShare(context))) {
       await _startLiveShare();
     }
   }
@@ -855,7 +886,9 @@ class _MapScreenState extends State<MapScreen> {
                   title: const Text('Partager ma position'),
                   onTap: () async {
                     Navigator.pop(ctx);
-                    if (await explainLiveShare(context)) _startLiveShare();
+                    if (_share != null || await explainLiveShare(context)) {
+                      _startLiveShare();
+                    }
                   },
                 ),
             ],
@@ -871,9 +904,9 @@ class _MapScreenState extends State<MapScreen> {
     final pts = List.of(_recorder.points);
     final meteo = _recorder.meteoPrevue;
     final f = await _recorder.stop();
-    final live = _live;
-    _live = null;
-    if (live != null) await live.push(pts, end: true);
+    final share = _share;
+    _share = null;
+    if (share != null) unawaited(share.finish(pts));
     if (!mounted) return;
     if (f == null) {
       ScaffoldMessenger.of(

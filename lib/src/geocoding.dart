@@ -513,7 +513,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       child: Row(
         children: [
           button(
-            'Chercher un lieu',
+            'Chercher un lieu, un sommet',
             Icons.search_rounded,
             Colors.white,
             _focus.requestFocus,
@@ -527,7 +527,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
               cursorColor: spotYellow,
               style: const TextStyle(color: Colors.white, fontSize: 15),
               decoration: const InputDecoration.collapsed(
-                hintText: 'Chercher un lieu',
+                hintText: 'Chercher un lieu, un sommet',
                 hintStyle: TextStyle(color: Colors.white60, fontSize: 15),
               ),
               onChanged: _changed,

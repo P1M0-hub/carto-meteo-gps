@@ -35,7 +35,10 @@ section{position:absolute;left:12px;right:12px;bottom:12px;background:var(--glas
 #situ{font-size:13px;line-height:1.45;color:#d6e6f5;margin:0 0 6px;padding-bottom:6px;border-bottom:1px solid #ffffff22}#situ div+div{margin-top:3px}#situ b{color:#fff;font-weight:600}#situ .ko{color:#ffb3c6}#situ i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 2px;vertical-align:middle}
 #srcrow{display:flex;gap:8px;min-height:0;max-width:460px;margin:2px 0 4px;font-size:14px}#src{flex:1;font-size:15px;min-height:34px;background:#ffffff1f;color:#fff}#src option,#src optgroup{color:#0a2540}#srcrow:has(#src:empty){display:none}
 #radius{min-height:34px;flex:none}
-#banner{position:absolute;left:12px;right:68px;top:64px;z-index:5;background:rgba(10,37,64,.94);border:1.5px solid #ffb3c6;border-radius:12px;padding:8px 12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px #0008}
+#pills{position:absolute;left:112px;right:62px;top:12px;z-index:5;display:flex;flex-wrap:wrap;gap:4px 6px;pointer-events:none}
+#pills div{border-radius:9px;padding:3px 9px;font-size:13px;line-height:1.35;font-weight:600;background:var(--glass);box-shadow:0 1px 5px #0006}#pills div[hidden]{display:none}
+#lim i{display:inline-block;width:16px;height:4px;border-radius:2px;background:#ff6d00;margin-right:6px;vertical-align:middle}#pills #gust{background:#c62828}
+#banner{position:absolute;left:12px;right:68px;top:76px;z-index:5;background:rgba(10,37,64,.94);border:1.5px solid #ffb3c6;border-radius:12px;padding:8px 12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px #0008}
 #banner.info{border-color:#8fd3ff}#bmsg div+div{margin-top:4px}#bretry{margin-top:6px;min-height:32px}
 #opts{border-top:1px solid #ffffff22;margin-top:4px;padding-top:2px}
 section.min #gram,section.min .cop,section.min #srcrow{display:none}
@@ -113,6 +116,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var
   </div>
   <p id="err"></p>
 </section>
+<div id="pills"><div id="gust" role="status" hidden></div><div id="lim" hidden></div></div>
 <div id="banner" hidden><div id="bmsg"></div><button id="bretry" hidden>Réessayer</button></div>
 <!--SPOT_RULES-->
 <!--MAPLIBRE_JS-->
@@ -203,7 +207,10 @@ function snowShares(src, models) {
   const cols = src.precipitation ? [[src.precipitation, src.snowfall]] : models.map(m => [src['precipitation_' + m], src['snowfall_' + m]]);
   return src.time.map((_, i) => { for (const [p, s] of cols) if (p?.[i] > 0 && s?.[i] != null) return Math.min(1, s[i]/SNOW.snowCmPerMm/p[i]); return null; });
 }
-let D = null, h = 0, cells = null, loadSeq = 0, radarHours = new Map(), SAT = null, satNote = '';
+// Alerte vent de Spot : vent moyen de plus de 25 nœuds (lib/src/wind_alert.dart)
+const STRONG_WIND_KT = 25, KMH_PER_KT = 1.852;
+const strongWind = kmh => kmh != null && kmh/KMH_PER_KT > STRONG_WIND_KT;
+let D = null, h = 0, cells = null, ground = null, loadSeq = 0, radarHours = new Map(), SAT = null, satNote = '';
 
 // ---------- situation des sources (dans le « i ») ----------
 const situ = {};
@@ -560,6 +567,10 @@ map.on('load', () => {
   map.addLayer({id:'snow', type:'raster', source:'img-snow', paint:{'raster-opacity':0.8,'raster-fade-duration':0}});
   map.addSource('ring', {type:'geojson', data:ringData()});
   map.addLayer({id:'ring', type:'line', source:'ring', paint:{'line-color':'#ff5c8a','line-width':3,'line-dasharray':[2,1.5]}});
+  // limite pluie-neige : trait orange posé sur le relief, à son altitude
+  map.addSource('limit', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
+  map.addLayer({id:'limit-edge', type:'line', source:'limit', layout:{'line-cap':'round','line-join':'round'}, paint:{'line-color':'#fff','line-width':6,'line-opacity':0.85}});
+  map.addLayer({id:'limit', type:'line', source:'limit', layout:{'line-cap':'round','line-join':'round'}, paint:{'line-color':'#ff6d00','line-width':3.2}});
   map.addLayer(sky3d);
   map.addImage('arrow', arrowIcon(), {sdf:true});
   map.addSource('arrows', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
@@ -581,7 +592,7 @@ function relocate(zoom, name) {
   placeName = name || null; pname.textContent = name || '…';
   if (!name) reverseName(center);
   try { history.replaceState(null, '', '#' + center.lat.toFixed(4) + ',' + center.lon.toFixed(4)); } catch {}
-  cells = null;
+  cells = ground = null;
   map.getSource('ring').setData(ringData());
   setBase(); if (D) render();
   snowKey = null; loadSnow();
@@ -894,8 +905,69 @@ function buildCells() {
     feats.push({x, y, e, n: feats.length});
   }
   if (miss > feats.length/3) return;
-  cells = feats;
+  cells = feats; ground = readGround();
   render();
+}
+
+// ---------- limite pluie-neige sur le relief ----------
+// Altitudes du relief sur une grille serrée (GROUND_N mailles de côté).
+const GROUND_N = 160;
+function readGround() {
+  const g = geo(), n = GROUND_N + 1, z = new Float32Array(n*n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i/GROUND_N*2 - 1)*R, y = (j/GROUND_N*2 - 1)*R;
+    z[j*n + i] = Math.hypot(x, y) > R ? NaN : map.queryTerrainElevation(g.at(y, x)) ?? NaN;
+  }
+  return z;
+}
+// Courbe de niveau du relief à l'altitude alt (« marching squares ») : lignes
+// [x, y] en mètres autour du centre, morceaux mis bout à bout.
+function contour(z, n, alt) {
+  const ends = new Map(), key = p => p[0] + ',' + p[1], segs = [];
+  const cross = (i, j, k, l) => { // point de l'arête (i,j)-(k,l), en mailles
+    const a = z[j*n + i], b = z[l*n + k], f = (alt - a)/(b - a);
+    return [+(i + (k - i)*f).toFixed(4), +(j + (l - j)*f).toFixed(4)];
+  };
+  for (let j = 0; j < n-1; j++) for (let i = 0; i < n-1; i++) {
+    const c = [[i,j],[i+1,j],[i+1,j+1],[i,j+1]], v = c.map(([a, b]) => z[b*n + a]);
+    if (v.some(isNaN)) continue;
+    const cut = [];
+    // arête lue toujours dans le même sens : les mailles voisines tombent sur le même point
+    for (let k = 0; k < 4; k++) { const m = (k+1)%4; if ((v[k] >= alt) !== (v[m] >= alt)) { const [p, q] = k < 2 ? [c[k], c[m]] : [c[m], c[k]]; cut.push(cross(...p, ...q)); } }
+    for (let k = 0; k + 1 < cut.length; k += 2) segs.push([cut[k], cut[k+1]]);
+  }
+  segs.forEach((s, i) => s.forEach(p => { const k = key(p); ends.has(k) ? ends.get(k).push(i) : ends.set(k, [i]); }));
+  const used = new Uint8Array(segs.length), lines = [];
+  const walk = (line, push) => {
+    for (;;) {
+      const p = push === 'push' ? line[line.length-1] : line[0], s = (ends.get(key(p)) || []).find(i => !used[i]);
+      if (s == null) return;
+      used[s] = 1; line[push](key(segs[s][0]) === key(p) ? segs[s][1] : segs[s][0]);
+    }
+  };
+  segs.forEach((s, i) => { if (used[i]) return; used[i] = 1; const line = [...s]; walk(line, 'push'); walk(line, 'unshift'); lines.push(line); });
+  return lines;
+}
+// Trait à l'altitude de la limite, et pastille en haut de la carte.
+let limitKey = null;
+function showLimit(alt) {
+  const el = $('lim'), key = on.rain && ground ? Math.round(alt/20)*20 : null;
+  el.hidden = key == null;
+  if (key === limitKey && key != null && ground === showLimit.ground) return;
+  limitKey = key; showLimit.ground = ground;
+  const g = geo(), m = 2*R/GROUND_N;
+  const lines = key == null ? [] : contour(ground, GROUND_N + 1, key + 0.01).filter(l => l.length > 4).map(l => l.map(([i, j]) => g.at(j*m - R, i*m - R)));
+  map.getSource('limit').setData({type:'Feature', properties:{}, geometry:{type:'MultiLineString', coordinates:lines}});
+  if (key == null) return;
+  let lo = Infinity, hi = -Infinity; for (const z of ground) { if (z < lo) lo = z; if (z > hi) hi = z; }
+  el.innerHTML = key <= lo ? 'Limite pluie-neige sous le relief affiché' : key >= hi ? `Limite pluie-neige au-dessus du relief (${key >= 5900 ? 'plus de 5900' : Math.round(key/100)*100} m)` : `<i></i>Limite pluie-neige ${Math.round(key/100)*100} m`;
+}
+// Alerte vent : au lieu choisi, sinon ailleurs dans le cercle.
+function showWindAlert() {
+  const kt = v => Math.round(v/KMH_PER_KT), here = D.grid[C].hourly.wind_speed_10m[h] ?? 0, m = (N-1)/2;
+  const around = Math.max(...D.grid.map((g, k) => Math.hypot(Math.floor(k/N) - m, k%N - m) > m ? 0 : g.hourly.wind_speed_10m[h] ?? 0));
+  const el = $('gust'); el.hidden = !strongWind(Math.max(here, around));
+  if (!el.hidden) el.textContent = strongWind(here) ? `⚠ Attention vent fort : ${kt(here)} nœuds` : `⚠ Attention vent fort autour : ${kt(around)} nœuds`;
 }
 
 // ---------- nuages stylisés ----------
@@ -1175,6 +1247,7 @@ function render() {
   const pts = P.pts;
   const cl = clouds(pts), line = snowLine(P), drops = cells ? isothermy() : new Map();
   const mid0 = cells?.reduce((a, c) => c.x**2 + c.y**2 < a.x**2 + a.y**2 ? c : a), limit = line(0.5, drops.get(mid0)), lowered = Math.round((line(0.5) - limit)/50)*50;
+  showLimit(limit); showWindAlert();
   sky3d.set(on.cloud ? cl.parts : [], fallingPrecip(cl.base, line, drops));
   setSitu('line', limit <= 0 ? 'neige jusqu\'au niveau de la mer' : limit >= 5900 ? 'au-dessus de 5900 m' : `vers ${Math.round(limit/100)*100} m, estimée au centre d'après la température et les modèles` + (lowered > 0 ? ` ; abaissée d'environ ${lowered} m par isothermie` : ''));
   const cc = skyCover(), sp = sunPos(Date.parse(D.times[h] + ':00Z') - D.off*1000, center.lat, center.lon), night = nightOf(sp.el);
@@ -1227,6 +1300,8 @@ function gram() {
   for (const [i, k] of radarHours) { x.fillStyle = k === 'est' ? '#ffb74d' : '#4dd0e1'; x.fillRect(X(i)-bw/2, 39, bw, 4); }
   if (lo < 0 && hi > 0) { x.strokeStyle = '#8fd3ff88'; x.setLineDash([3,3]); x.beginPath(); x.moveTo(0,Y(0)); x.lineTo(W,Y(0)); x.stroke(); x.setLineDash([]); }
   x.lineWidth = 2; x.strokeStyle = '#ff6b6b'; x.beginPath(); ts.forEach((t,i) => i ? x.lineTo(X(i),Y(t)) : x.moveTo(X(i),Y(t))); x.stroke();
+  // alerte vent : bande rouge au-dessus des flèches
+  x.fillStyle = '#ff5252'; for (let i = 0; i < n; i++) if (strongWind(c.wind_speed_10m[i])) x.fillRect(X(i)-bw/2, Hh - 19, bw, 3);
   // vent, flèches toutes les 3 h
   for (let i = 1; i < n; i += 3) {
     const s = c.wind_speed_10m[i] ?? 0, a = ((c.wind_direction_10m[i] ?? 0) + 180)*Math.PI/180;

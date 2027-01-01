@@ -171,9 +171,18 @@ void main() {
               precipitation: rain < 0.15 ? 0 : rain,
               weatherCode: rain > 0.3 ? 61 : (i % 24 < 10 ? 2 : 0),
               cloudCover: rain > 0.2 ? 90 : 30,
-              windSpeed: 12 + 8 * math.sin(i / 9) + rnd.nextDouble() * 3,
+              // Vent fort vers la 75e heure (alerte).
+              windSpeed:
+                  12 +
+                  8 * math.sin(i / 9) +
+                  rnd.nextDouble() * 3 +
+                  40 * math.exp(-math.pow((i - 75) / 8, 2)),
               windDirection: (200 + 60 * math.sin(i / 20)) % 360,
-              windGusts: 25 + 12 * math.sin(i / 9) + rnd.nextDouble() * 6,
+              windGusts:
+                  25 +
+                  12 * math.sin(i / 9) +
+                  rnd.nextDouble() * 6 +
+                  50 * math.exp(-math.pow((i - 75) / 8, 2)),
               freezingLevel: fl,
               snowDepth: 0.4,
               snowfall: rain < 0.15 ? 0 : snowCm,

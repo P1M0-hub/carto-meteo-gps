@@ -22,6 +22,7 @@ import 'snow_type_sheet.dart';
 import 'spot_brand.dart';
 import 'weather.dart';
 import 'webcam_view.dart';
+import 'wind_alert.dart';
 
 /// Fenêtre de choix du modèle météo. Renvoie vrai si le modèle a changé.
 Future<bool> showModelPicker(BuildContext context) async {
@@ -270,8 +271,17 @@ const pointInfo = <(String, String)>[
         '« — » : donnée absente, réseau coupé ou limite d\'appels atteinte.',
   ),
   (
+    'Limite pluie-neige',
+    'Trait orange du météogramme : altitude estimée où les flocons deviennent '
+        'pluie, sous l\'isotherme 0 °C. Elle suit la neige prévue par le '
+        'modèle et descend lors de fortes pluies sans vent. La vue 3D la '
+        'calcule avec plus de détails : elle peut différer d\'une centaine '
+        'de mètres, davantage dans une vallée étroite.',
+  ),
+  (
     'Vent et avalanche',
-    'Vent moyen et rafales à 10 m, prévus par le modèle choisi. Danger '
+    'Attention vent fort : plus de 25 nœuds (46 km/h) de vent moyen.\n'
+        'Vent moyen et rafales à 10 m, prévus par le modèle choisi. Danger '
         'd\'avalanche : bulletins officiels ; toucher la case ouvre le '
         'bulletin du massif.',
   ),
@@ -749,13 +759,13 @@ class _WeatherPageState extends State<WeatherPage> {
           Text(
             n.windSpeed.isNaN
                 ? '—'
-                : '${(n.windSpeed / 1.852).round()} nds '
+                : '${(n.windSpeed / kmhPerKnot).round()} nds '
                       '${windDirectionName(n.windDirection)}',
             style: big,
           ),
           if (!n.windGusts.isNaN)
             Text(
-              'rafales ${(n.windGusts / 1.852).round()} nds',
+              'rafales ${(n.windGusts / kmhPerKnot).round()} nds',
               style: t.bodySmall,
             ),
         ],
@@ -957,8 +967,8 @@ class _WeatherPageState extends State<WeatherPage> {
                 Text(
                   d.windMax.isNaN
                       ? '—'
-                      : '${(d.windMax / 1.852).round()} nds'
-                            '${d.gustMax.isNaN ? '' : ' (${(d.gustMax / 1.852).round()})'}',
+                      : '${(d.windMax / kmhPerKnot).round()} nds'
+                            '${d.gustMax.isNaN ? '' : ' (${(d.gustMax / kmhPerKnot).round()})'}',
                   style: t.bodySmall,
                 ),
               ],

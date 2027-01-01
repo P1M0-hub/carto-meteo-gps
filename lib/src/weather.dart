@@ -705,6 +705,27 @@ PointWeather parsePointWeather(
   );
 }
 
+/// Limite pluie-neige estimée de chaque heure (m), NaN sans isotherme 0 °C.
+List<double> rainSnowLimits(List<HourlyWeather> hours) {
+  var melt = 0.0;
+  return [
+    for (final w in hours)
+      () {
+        final mm = w.precipitation, falls = !mm.isNaN && mm > 0;
+        final wind = w.windSpeed.isNaN ? 20.0 : w.windSpeed;
+        melt = falls && mm > 2
+            ? melt + mm * ((20 - wind) / 15).clamp(0.0, 1.0)
+            : 0;
+        return rainSnowLimit(
+          freezingLevel: w.freezingLevel,
+          temperature: w.temperature,
+          snowShare: falls ? w.snowShare : double.nan,
+          drop: isothermyDrop(melt),
+        );
+      }(),
+  ];
+}
+
 /// Résumé par jour, calculé à partir des heures.
 List<DailyWeather> dailyFromHours(List<HourlyWeather> hours) {
   final byDay = <String, List<HourlyWeather>>{};

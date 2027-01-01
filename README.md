@@ -27,6 +27,12 @@ Les couches colorées sont lissées (fondu entre les cases). Le curseur du temps
 
 **Mode Vent** : flèches de vent par défaut, plus température, précipitations, nébulosité. **Balises de vent en direct** : mesures des réseaux SLF, OpenWindMap (Pioupiou), FFVL, Holfuy, MétéoSuisse… (flèche, moyenne et rafale), actualisées toutes les 5 minutes. winds.mobi, qui les réunit, interdit toute monétisation de l'appli (vente, publicité).
 
+**Limite pluie-neige** (mode Neige) : trait orange sur le météogramme, sous l'isotherme 0 °C, et sur le relief de la vue 3D, à son altitude. Règle dans `lib/src/rain_snow.dart`.
+
+**Alerte vent** : « Attention vent fort » au-dessus de 25 nœuds de vent moyen, sur le météogramme et dans la vue 3D. Seuil dans `lib/src/wind_alert.dart`.
+
+**Position en direct** : une sortie garde le même lien après une fermeture de Spot, une coupure du réseau ou un arrêt du partage ; les points manqués partent ensuite. Code : `lib/src/live_share.dart`.
+
 **Spotidien** (« La météo au quotidien ») : comme le mode Vent, sans les balises. Hors du mode Neige, le météogramme, la fiche d'un point et la 3D ne montrent plus la neige au sol, les cumuls, l'isotherme 0 °C ni les avalanches ; la neige qui tombe reste affichée.
 
 Fonctions communes :

@@ -78,3 +78,42 @@ PrecipKind precipKind(double snowShare) => snowShare.isNaN || snowShare < 0.3
 
 /// Plutôt de la neige que de la pluie (couleurs de la carte).
 bool mostlySnow(double snowShare) => !snowShare.isNaN && snowShare >= 0.5;
+
+/// Limite pluie-neige estimée (m) d'une heure, d'après l'isotherme 0 °C : les
+/// flocons deviennent gouttes à mi-chemin entre tout en neige et tout en
+/// pluie. Même raisonnement que snowLine() de la page 3D, qui part du profil
+/// complet de température : les deux peuvent différer d'une centaine de mètres.
+///
+/// [snowShare] : part de neige du modèle quand il tombe quelque chose (NaN
+/// sinon) ; elle décale la limite de 1,5 °C au plus. [drop] : abaissement par
+/// isothermie ([isothermyDrop]) ; les modèles en rendent déjà une partie, on
+/// garde la plus basse des deux limites.
+double rainSnowLimit({
+  required double freezingLevel,
+  double temperature = double.nan,
+  double snowShare = double.nan,
+  double drop = 0,
+}) {
+  if (freezingLevel.isNaN) return double.nan;
+  final t = temperature, s = snowShare;
+  final shift = t.isNaN || s.isNaN
+      ? 0.0
+      : (s >= 0.95
+                ? math.max(onlySnowUpTo, t) - onlySnowUpTo
+                : s <= 0.05
+                ? math.min(0, t - onlyRainFrom)
+                : t - (onlyRainFrom - (onlyRainFrom - onlySnowUpTo) * s))
+            .clamp(-1.5, 1.5)
+            .toDouble();
+  const melting = (onlySnowUpTo + onlyRainFrom) / 2;
+  double at(double off) => freezingLevel - (melting + off) / 6.5 * 1000;
+  final z = drop > 0 ? math.min(at(shift), at(0) - drop) : at(shift);
+  return math.max(0, z);
+}
+
+/// Abaissement (m) de la limite par isothermie : la fonte des flocons
+/// refroidit l'air. [melt] : mm tombés sur les heures qui se suivent à plus de
+/// 2 mm/h, pondérés par le calme du vent. Voir isothermy() de la page 3D ;
+/// l'effet supplémentaire des vallées étroites n'est compté que là-bas.
+double isothermyDrop(double melt) =>
+    melt <= 0 ? 0 : (0.5 * 305 * math.sqrt(melt) - 150).clamp(0, 1000);
