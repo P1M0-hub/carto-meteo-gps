@@ -184,7 +184,6 @@ class PlaceSearchBar extends StatefulWidget {
     this.height = 44,
     this.near,
     this.onCleared,
-    this.trailing,
   });
 
   /// Lieu affiché dans le champ (null : champ vide).
@@ -197,9 +196,6 @@ class PlaceSearchBar extends StatefulWidget {
 
   /// Le lieu affiché est retiré.
   final VoidCallback? onCleared;
-
-  /// Au bout de la barre : le météogramme du lieu.
-  final Widget? trailing;
 
   @override
   State<PlaceSearchBar> createState() => _PlaceSearchBarState();
@@ -557,7 +553,6 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
               _toggleFavs,
             ),
           ),
-          ?widget.trailing,
         ],
       ),
     );

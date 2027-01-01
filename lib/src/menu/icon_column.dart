@@ -28,7 +28,7 @@ class IconColumn extends StatelessWidget {
   final VoidCallback onBase;
   final VoidCallback onMenu;
 
-  static double widthFor({required bool wide}) => wide ? 196 : 64;
+  static double widthFor({required bool wide}) => wide ? 212 : 68;
 
   /// Hauteur d'une icône.
   static double _row(bool wide) => wide ? 40 : 51;
@@ -106,7 +106,8 @@ class IconColumn extends StatelessWidget {
       textScaler: TextScaler.noScaling,
       style: TextStyle(
         color: Colors.white,
-        fontSize: wide ? 14.5 : 11.5,
+        fontSize: wide ? 16.7 : 13.2,
+        height: 1.2,
         fontWeight: wide ? FontWeight.w500 : FontWeight.w600,
       ),
     );

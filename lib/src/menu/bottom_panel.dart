@@ -2,13 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../couches/layer_info.dart';
 import '../couches/time_cursor.dart';
+import '../place_actions.dart' show RoundBadge;
 import '../settings.dart';
 import '../spot_brand.dart';
 
-/// Panneau du bas : la couche et son modèle, le temps, la recherche et le
-/// soleil. Le soleil l'ouvre ([open] : la légende s'ajoute) avec la colonne
-/// d'icônes. Sans couche, il ne reste que la recherche ; sans couche qui
-/// dépend de l'heure, pas de barre de défilement.
+/// Panneau du bas : la couche et son modèle, le temps, la recherche, et tout
+/// en bas la ligne des boutons ([actions], infos, position et soleil). Le
+/// soleil l'ouvre ([open] : la légende s'ajoute) avec la colonne d'icônes. Sans
+/// couche, il ne reste que la recherche et les boutons ; sans couche qui dépend
+/// de l'heure, pas de barre de défilement.
 ///
 /// Le panneau ne connaît pas la carte : il montre ce qu'on lui donne et
 /// prévient par ses fonctions « on… ».
@@ -22,7 +24,7 @@ class BottomPanel extends StatelessWidget {
     required this.credits,
     required this.onLayer,
     required this.onChoices,
-    required this.onInfo,
+    required this.actions,
     required this.onSun,
     required this.onSunLong,
   });
@@ -38,7 +40,9 @@ class BottomPanel extends StatelessWidget {
   /// Réglages des couches affichées ; choix du modèle ou de la vue.
   final VoidCallback onLayer;
   final ValueChanged<LayerInfo> onChoices;
-  final VoidCallback onInfo;
+
+  /// Boutons à côté du soleil, dans l'ordre.
+  final List<Widget> actions;
   final VoidCallback onSun;
   final VoidCallback onSunLong;
 
@@ -94,24 +98,14 @@ class BottomPanel extends StatelessWidget {
         ? null
         : FittedBox(fit: BoxFit.scaleDown, child: legend);
     final left = leftHanded.value;
-    final last = [
-      if (wide && legendBox != null) ...[
-        SizedBox(width: 300, child: search),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: legendBox,
-          ),
-        ),
-      ] else if (wide) ...[
-        SizedBox(width: 300, child: search),
-        const Spacer(),
-      ] else
-        Expanded(child: search),
-      if (layer == null && !typing) _info(),
-      const SizedBox(width: 4),
+    // Téléphone couché : la hauteur manque, les boutons suivent la recherche.
+    final oneLine = wide && MediaQuery.sizeOf(context).height < 480;
+    final legendBeside = wide && !oneLine && legendBox != null;
+    final buttons = [
+      ...actions,
       _Sun(onTap: onSun, onLongPress: onSunLong, open: open),
     ];
+    List<Widget> sided(List<Widget> l) => left ? l.reversed.toList() : l;
     return [
       if (wide && (layer != null || time != null))
         Row(
@@ -125,7 +119,7 @@ class BottomPanel extends StatelessWidget {
         if (layer != null) _layerLine(layer),
       ],
       if (layer?.alert case final alert?) _alert(alert, layer!.zoomIn),
-      if (!wide && legendBox != null)
+      if (!legendBeside && legendBox != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
           child: legendBox,
@@ -143,8 +137,32 @@ class BottomPanel extends StatelessWidget {
       if (time != null) ...[if (!wide) TimeArrows(time), TimeSlider(time)],
       SizedBox(
         height: 48,
-        child: Row(children: left ? last.reversed.toList() : last),
+        child: Row(
+          children: sided([
+            if (legendBeside) ...[
+              SizedBox(width: 300, child: search),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: legendBox,
+                ),
+              ),
+            ] else
+              Expanded(child: search),
+            if (oneLine && !typing)
+              for (final b in buttons)
+                Padding(padding: const EdgeInsets.only(left: 6), child: b),
+          ]),
+        ),
       ),
+      if (!oneLine && !typing)
+        SizedBox(
+          height: 48,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: sided(buttons),
+          ),
+        ),
       SizedBox(
         height: 13,
         child: Align(
@@ -230,7 +248,6 @@ class BottomPanel extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               ),
-            _info(),
           ],
         ),
       ),
@@ -272,14 +289,6 @@ class BottomPanel extends StatelessWidget {
     ),
   );
 
-  Widget _info() => IconButton(
-    tooltip: 'Sources et infos',
-    constraints: const BoxConstraints.tightFor(width: 40, height: 44),
-    padding: EdgeInsets.zero,
-    onPressed: onInfo,
-    icon: const Icon(Icons.info_outline, color: Colors.white, size: 26),
-  );
-
   Widget _alert(String text, bool zoomIn) {
     final color = zoomIn ? const Color(0xFFFFD54F) : Colors.red.shade300;
     return Padding(
@@ -309,6 +318,36 @@ class BottomPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Bouton rond de la ligne du bas, de la taille du soleil.
+class PanelButton extends StatelessWidget {
+  const PanelButton({
+    super.key,
+    required this.tip,
+    required this.onTap,
+    required this.child,
+  });
+  final String tip;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tip,
+    child: Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 46,
+          height: 48,
+          child: Center(child: RoundBadge(size: 40, child: child)),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Le soleil : ouvre et ferme la colonne et la légende ; un appui long ouvre

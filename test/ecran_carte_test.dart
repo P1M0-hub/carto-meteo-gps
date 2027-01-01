@@ -108,6 +108,36 @@ void main() {
     await close(t);
   });
 
+  testWidgets('tout en bas, une ligne : 3D, météogramme, i, position, soleil', (
+    t,
+  ) async {
+    addTearDown(() => leftHanded.value = false);
+    for (final size in const [Size(320, 568), phone, Size(1280, 760)]) {
+      leftHanded.value = false;
+      await open(t, size, {'field_neige': 'precipitation'});
+      final row = [
+        find.byTooltip('Vue 3D'),
+        find.byTooltip('Météogramme'),
+        find.byTooltip('Sources et infos'),
+        find.byTooltip('Ma position'),
+        sun,
+      ];
+      List<double> xs() => [for (final f in row) t.getCenter(f).dx];
+      expect(xs(), [...xs()]..sort());
+      for (final f in row) {
+        expect(t.getCenter(f).dy, closeTo(t.getCenter(sun).dy, 2));
+        expect(
+          t.getCenter(f).dy - t.getCenter(find.byType(TextField)).dy,
+          greaterThan(40),
+        );
+      }
+      leftHanded.value = true;
+      await settle(t);
+      expect(xs().reversed, [...xs()]..sort());
+      await close(t);
+    }
+  });
+
   for (final size in const [
     Size(320, 568),
     Size(360, 640),

@@ -34,7 +34,6 @@ import 'menu/map_settings.dart';
 import 'menu/map_settings_page.dart';
 import 'menu/menu_theme.dart';
 import 'menu/settings_page.dart';
-import 'menu/view_switch.dart';
 import 'offline.dart';
 import 'place_actions.dart';
 import 'permissions.dart';
@@ -1101,9 +1100,10 @@ class _MapScreenState extends State<MapScreen> {
 
   // -------------------------------------------------------------- Commandes
 
-  /// Tout ce qui est posé sur la carte : l'interrupteur 2D / 3D en haut, le
-  /// panneau du bas, et, ouverts par le soleil, la colonne d'icônes et les
-  /// boutons de position et de trace. Gaucher : tout passe en miroir.
+  /// Tout ce qui est posé sur la carte : le panneau du bas avec sa ligne de
+  /// boutons, et, ouverts par le soleil, la colonne d'icônes et le bouton de
+  /// trace. En haut, seulement la trace en cours ou affichée. Gaucher : tout
+  /// passe en miroir.
   Widget _controls(BuildContext context, TrackStats stats) {
     final size = MediaQuery.sizeOf(context);
     final wide = _isWide(size);
@@ -1146,8 +1146,6 @@ class _MapScreenState extends State<MapScreen> {
                     ? CrossAxisAlignment.end
                     : CrossAxisAlignment.start,
                 children: [
-                  if (meteo3dAvailable)
-                    ViewSwitch(on3d: () => _show3d(_target)),
                   if (_recorder.recording)
                     Padding(
                       padding: const EdgeInsets.only(top: gap),
@@ -1192,14 +1190,12 @@ class _MapScreenState extends State<MapScreen> {
                     child: Stack(
                       children: [
                         top,
-                        // Version web : ni position ni trace, réservées à
-                        // l'appli Android.
-                        if (showColumn && !kIsWeb)
+                        if (showColumn && _showRecord)
                           Align(
                             alignment: left
                                 ? Alignment.bottomRight
                                 : Alignment.bottomLeft,
-                            child: _gpsButtons(),
+                            child: _recordButton(),
                           ),
                         if (showColumn && !beside)
                           Align(
@@ -1245,7 +1241,6 @@ class _MapScreenState extends State<MapScreen> {
         credits: _attribution(),
         onLayer: _showLayers,
         onChoices: (LayerInfo l) => showLayerChoices(context, l),
-        onInfo: _showInfo,
         onSun: () => setState(() => _menuOpen = !open),
         onSunLong: _openSettings,
         search: PlaceSearchBar(
@@ -1253,62 +1248,65 @@ class _MapScreenState extends State<MapScreen> {
           onSelected: _searchPlace,
           onCleared: () => setState(() => _place = null),
           near: () => _map.camera.center,
-          trailing: Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: Tooltip(
-              message: 'Météogramme',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _showWeather(_target.point, title: _target.name),
-                child: const RoundBadge(size: 36, child: GramIcon()),
-              ),
+        ),
+        actions: [
+          if (meteo3dAvailable)
+            PanelButton(
+              tip: 'Vue 3D',
+              onTap: () => _show3d(_target),
+              child: const Text3d(fontSize: 14),
+            ),
+          PanelButton(
+            tip: 'Météogramme',
+            onTap: () => _showWeather(_target.point, title: _target.name),
+            child: const GramIcon(size: 23),
+          ),
+          PanelButton(
+            tip: 'Sources et infos',
+            onTap: _showInfo,
+            child: const Icon(
+              Icons.info_outline,
+              color: Colors.white,
+              size: 25,
             ),
           ),
-        ),
+          // Version web : pas de position, réservée à l'appli Android.
+          if (!kIsWeb)
+            PanelButton(
+              tip: 'Ma position',
+              onTap: _locate,
+              child: Icon(
+                _follow ? Icons.my_location : Icons.location_searching,
+                color: spotYellow,
+                size: 23,
+              ),
+            ),
+        ],
       );
     },
   );
 
-  /// Ma position et, en Spot Neige, la trace ou « Ma sortie ».
-  Widget _gpsButtons() {
+  /// En Spot Neige, la trace ou « Ma sortie ».
+  Widget _recordButton() {
     final sortie = SortieSettings.enabled.value;
     final rec = _recorder.recording;
-    Widget round(String tip, Widget icon, VoidCallback onTap) => Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: Colors.black.withValues(alpha: 0.7),
-        shape: const CircleBorder(),
-        child: IconButton(
-          tooltip: tip,
-          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-          onPressed: onTap,
-          icon: icon,
+    return Material(
+      color: Colors.black.withValues(alpha: 0.7),
+      shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: sortie
+            ? 'Ma sortie'
+            : rec
+            ? 'Arrêter la trace'
+            : 'Enregistrer une trace',
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        onPressed: sortie ? _onSortieButton : _toggleRecording,
+        icon: RecIcon(
+          size: 24,
+          recording: rec,
+          paused: rec && _recorder.paused,
         ),
       ),
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (_showRecord)
-          round(
-            sortie
-                ? 'Ma sortie'
-                : rec
-                ? 'Arrêter la trace'
-                : 'Enregistrer une trace',
-            RecIcon(size: 24, recording: rec, paused: rec && _recorder.paused),
-            sortie ? _onSortieButton : _toggleRecording,
-          ),
-        round(
-          'Ma position',
-          Icon(
-            _follow ? Icons.my_location : Icons.location_searching,
-            color: spotYellow,
-            size: 24,
-          ),
-          _locate,
-        ),
-      ],
     );
   }
 
