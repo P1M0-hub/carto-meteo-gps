@@ -5,9 +5,9 @@ on:
     branches: [main, 'claude/**']
   workflow_dispatch:
 
-# Branche de « Spot V3 test » : appli d'essai installée à côté de Spot.
+# Branches de « Spot V3 test » : appli d'essai installée à côté de Spot.
 env:
-  SPOT_V3: ${{ github.ref_name == 'claude/project-thread-fa0bn9' }}
+  SPOT_V3: ${{ contains(fromJSON('["claude/project-thread-fa0bn9", "claude/project-thread-2xpspa"]'), github.ref_name) }}
 
 permissions:
   contents: write

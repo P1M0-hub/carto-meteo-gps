@@ -111,6 +111,9 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 - `lib/src/snow.dart` : avalanches, webcams, ensoleillement
 - `lib/src/avalanche_bulletin.dart`, `avalanche_sheet.dart` : texte complet des bulletins d'avalanche et fiche du massif
 - `lib/src/map_screen.dart` : écran carte
+- `lib/src/menu/` : menu et réglages (bloc 5 de la V3), séparés de l'écran carte. `map_settings.dart` garde le mode, le fond et les réglages des cartes : le menu les change, la carte les écoute. `flux.dart` : couches proposées par chaque mode. `menu_drawer.dart` : volet. `settings_page.dart`, `map_settings_page.dart` : pages de réglages
+
+Comparer l'écran de deux versions après un rangement : `test/zz_menu_preview_test.dart` (images de chaque mode).
 
 ## Droits d'auteur
 

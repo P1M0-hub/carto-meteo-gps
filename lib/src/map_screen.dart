@@ -12,9 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'app_only.dart';
 import 'avalanche_sheet.dart';
-import 'contact.dart';
 import 'info_button.dart';
 import 'ma_sortie.dart';
 import 'ma_sortie_pick.dart';
@@ -25,20 +23,21 @@ import 'spot_cloud.dart';
 
 import 'geocoding.dart';
 import 'gpx.dart';
-import 'home_animations.dart';
 import 'home_screen.dart' show showWindyKeyDialog;
 import 'italy_slopes.dart';
 import 'layers.dart';
-import 'legal.dart';
 import 'faces3d.dart';
 import 'meteo3d.dart';
 import 'map_download.dart';
-import 'modes_logo.dart';
+import 'menu/flux.dart';
+import 'menu/map_settings.dart';
+import 'menu/map_settings_page.dart';
+import 'menu/menu_drawer.dart';
+import 'menu/menu_theme.dart';
+import 'menu/settings_page.dart';
 import 'offline.dart';
-import 'om_cache.dart';
 import 'hut_sheet.dart';
 import 'huts.dart';
-import 'install_spot.dart';
 import 'outings.dart';
 import 'place_actions.dart';
 import 'radar.dart';
@@ -46,25 +45,19 @@ import 'radar_motion.dart';
 import 'permissions.dart';
 import 'satellite_snow.dart';
 import 'settings.dart';
-import 'share_spot.dart';
 import 'skitour.dart';
 import 'slf_stations.dart';
 import 'snow.dart';
 import 'snow_info.dart';
 import 'snow_maps.dart';
-import 'sources_page.dart';
 import 'spot_brand.dart';
 import 'spot_server.dart';
 import 'tracking.dart';
-import 'tuto_page.dart';
-import 'updates.dart';
-import 'usage_ping.dart';
 import 'weather.dart';
 import 'weather_layers.dart';
 import 'weather_sheet.dart';
 import 'webcam_view.dart';
 import 'wind_stations.dart';
-import 'v3.dart';
 import 'wind_stations_ui.dart';
 
 const _ua = 'ch.francois.carto_meteo_gps';
@@ -87,7 +80,6 @@ class _MapScreenState extends State<MapScreen> {
   /// à droite de la carte, qui peut rester ouvert. Le point jaune l'ouvre et
   /// le ferme.
   static const _wideMinWidth = 900.0;
-  static const _panelWidth = 320.0;
   bool _panelOpen = true;
   bool _isWide(Size s) => s.width >= _wideMinWidth;
 
@@ -113,26 +105,11 @@ class _MapScreenState extends State<MapScreen> {
   final _afterMove = TileUpdateTransformers.debounce(
     const Duration(milliseconds: 400),
   );
-  BaseLayer _layer = _defaultLayer;
-  static final _defaultLayer = allBaseLayers.firstWhere(
-    (l) => l.id == 'opentopomap',
-  );
 
-  /// Surcouches activées (chemins, remontées, ski de rando…), affichées
-  /// sur le fond auquel elles appartiennent.
-  Set<String> _overlayIds = {};
+  /// Mode, fond de carte et réglages des cartes, partagés avec le menu.
+  final _settings = MapSettings();
+
   bool _slopes = false;
-
-  /// Mode gris : le fond de carte passe en gris quand une couche est
-  /// affichée, pour mieux lire les couleurs.
-  bool _greyMode = true;
-
-  /// Fond utilisé quand une couche est affichée ('same' = le fond choisi).
-  /// Plan IGN par défaut.
-  String _layerBaseId = 'ign_plan';
-
-  /// Fonds proposés dans le menu du volet (réglages des cartes).
-  Set<String> _shownLayerIds = {for (final l in allBaseLayers) l.id};
 
   /// Stations de neige SLF sur la couche « Hauteur de neige ».
   // Version web : l'API des stations SLF refuse les appels depuis un site.
@@ -143,18 +120,7 @@ class _MapScreenState extends State<MapScreen> {
   WeatherModel _dailyModel = weatherModels.first;
 
   /// Fond réellement affiché.
-  BaseLayer get _viewLayer {
-    if (!_anyLayer || _layerBaseId == 'same') return _layer;
-    return allBaseLayers.firstWhere(
-      (l) => l.id == _layerBaseId,
-      orElse: () => _layer,
-    );
-  }
-
-  List<BaseLayer> get _shownLayers => [
-    for (final l in allBaseLayers)
-      if (_shownLayerIds.contains(l.id) || l.id == _layer.id) l,
-  ];
+  BaseLayer get _viewLayer => _settings.viewLayer(data: _anyLayer);
 
   /// Transparence de chaque couche, réglable dans le bandeau du bas.
   final Map<String, double> _opacity = {};
@@ -271,8 +237,6 @@ class _MapScreenState extends State<MapScreen> {
   late final AppLifecycleListener _life;
   bool _reminded = false;
 
-  /// Parties des paramètres ouvertes (les autres ne montrent que leur titre).
-  final Set<String> _openSettingsParts = {};
   int _avaDay = 0;
   bool _avaLoading = false;
   String? _avaError;
@@ -290,7 +254,7 @@ class _MapScreenState extends State<MapScreen> {
   Timer? _clock;
   Timer? _moveDebounce;
 
-  SpotMode _mode = SpotMode.neige;
+  SpotMode get _mode => _settings.mode;
   bool get _neige => _mode == SpotMode.neige;
   bool get _vent => _mode == SpotMode.vent;
 
@@ -302,7 +266,8 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
-    leftHanded.addListener(_onHand);
+    _settings.addListener(_refresh);
+    leftHanded.addListener(_refresh);
     shownSorties.addListener(_onShownSorties);
     _recorder.explain = (kind) async =>
         mounted && await explainLocation(context, kind);
@@ -467,37 +432,16 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _loadPrefs() async {
     final p = await SharedPreferences.getInstance();
-    // Avant le reste : reconnaît une première ouverture.
-    final mode = await loadSpotMode();
-    // OpenTopoMap devient le fond par défaut (une fois, pour tout le monde).
-    if (p.getBool('defaultOpenTopo') != true) {
-      await p.setString('layer', _defaultLayer.id);
-      await p.setBool('defaultOpenTopo', true);
-    }
     // Copernicus devient la source par défaut de la hauteur de neige (une
     // fois : le choix fait ensuite dans le bandeau est gardé).
     if (p.getBool('defaultCopernicus') != true) {
       await p.setString('snowSource', SnowView.satellite.id);
       await p.setBool('defaultCopernicus', true);
     }
-    final id = p.getString('layer');
-    _mode = mode;
+    await _settings.load();
     // Premier affichage sans aucun filtre : l'utilisateur choisit ensuite.
     final fieldName = p.getString('field_$_m') ?? '';
     setState(() {
-      _layer = allBaseLayers.firstWhere(
-        (l) => l.id == id,
-        orElse: () => _defaultLayer,
-      );
-      _overlayIds =
-          (p.getStringList('overlays') ??
-                  [if (p.getBool('hiking') ?? false) 'ch_chemins'])
-              .toSet();
-      _greyMode = p.getBool('greyMode') ?? true;
-      _layerBaseId = p.getString('layerBase') ?? 'ign_plan';
-      if (p.getStringList('shownLayers') case final l?) {
-        _shownLayerIds = l.toSet();
-      }
       _dailyModel = modelById(p.getString('dailyModel') ?? 'best_match');
       _snowView = SnowView.of(p.getString('snowSource'));
       _slfOn = slfAvailable && (p.getBool('slfStations') ?? true);
@@ -568,11 +512,7 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _savePrefs() async {
     final p = await SharedPreferences.getInstance();
-    await p.setString('layer', _layer.id);
-    await p.setStringList('overlays', _overlayIds.toList());
-    await p.setBool('greyMode', _greyMode);
-    await p.setString('layerBase', _layerBaseId);
-    await p.setStringList('shownLayers', _shownLayerIds.toList());
+    await _settings.save();
     await p.setString('dailyModel', _dailyModel.id);
     await p.setString('snowSource', _snowView.id);
     await p.setBool('slfStations', _slfOn);
@@ -590,8 +530,8 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  /// Droitier ou gaucher : le logo et le volet changent de côté.
-  void _onHand() {
+  /// Un réglage partagé avec le menu a changé (fond, côté du volet…).
+  void _refresh() {
     if (mounted) setState(() {});
   }
 
@@ -621,6 +561,7 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   void dispose() {
+    _settings.dispose();
     _clock?.cancel();
     _moveDebounce?.cancel();
     _scrubHide?.cancel();
@@ -632,7 +573,7 @@ class _MapScreenState extends State<MapScreen> {
     _snowMaps.dispose();
     _recorder.removeListener(_onRecorder);
     mapDownload.removeListener(_onMapDownload);
-    leftHanded.removeListener(_onHand);
+    leftHanded.removeListener(_refresh);
     shownSorties.removeListener(_onShownSorties);
     _recorder.dispose();
     super.dispose();
@@ -835,7 +776,7 @@ class _MapScreenState extends State<MapScreen> {
             transitionsBuilder: (_, anim, _, child) =>
                 FadeTransition(opacity: anim, child: child),
             pageBuilder: (_, _, _) => Theme(
-              data: _darkTheme(),
+              data: menuTheme(),
               child: WeatherPage(
                 point: point,
                 mode: _mode,
@@ -1826,61 +1767,13 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Couches proposées dans le volet, dans un ordre fixe.
   List<String> get _fluxIds => [
-    for (final id in _fluxIdsAll)
+    for (final id in fluxOf(_mode))
       if (id != 'outings' || _outingsAvailable) id,
   ];
-
-  List<String> get _fluxIdsAll => _neige
-      // Mode neige : pentes, sorties, webcams, avalanches d'abord ;
-      // pas de température (demande de François).
-      ? const [
-          'slopes',
-          'outings',
-          'webcams',
-          'huts',
-          'avalanche',
-          'wind',
-          'cloudCover',
-          'precipitation',
-          'sunshine',
-          'snowDepth',
-          'freshSnow',
-        ]
-      : [
-          'temperature',
-          'wind',
-          // Spotidien : comme le mode Vent, sans les balises.
-          if (_vent) 'balises',
-          'pressure',
-          'thunder',
-          'cloudCover',
-          'precipitation',
-          'sunshine',
-          'webcams',
-        ];
 
   /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond passe
   /// alors en gris). Sorties, pentes, webcams et refuges gardent le fond choisi.
   bool get _anyLayer => _wField != null || _avalanche;
-
-  (String, IconData) _fluxInfo(String id) => switch (id) {
-    'avalanche' => ('Risque d\'avalanche', Icons.warning_amber_rounded),
-    'webcams' => ('Webcams', Icons.videocam_outlined),
-    'huts' => ('Refuges et cabanes', Icons.cabin),
-    'outings' => ('Sorties ski de rando', Icons.downhill_skiing),
-    'slopes' => ('Pentes > 30°', Icons.terrain),
-    'snowDepth' => ('Hauteur de neige', Icons.ac_unit),
-    'freshSnow' => ('Neige fraîche', Icons.cloudy_snowing),
-    'sunshine' => ('Ensoleillement', Icons.wb_sunny_outlined),
-    'precipitation' => ('Précipitations', Icons.water_drop_outlined),
-    'cloudCover' => ('Nébulosité', Icons.cloud_outlined),
-    'temperature' => ('Température', Icons.thermostat),
-    'wind' => ('Vent', Icons.air),
-    'balises' => ('Balises de vent en direct', Icons.sensors),
-    'pressure' => ('Isobares', Icons.speed),
-    'thunder' => ('Orages', Icons.thunderstorm_outlined),
-    _ => (id, Icons.layers),
-  };
 
   bool _fluxOn(String id) => switch (id) {
     'avalanche' => _avalanche,
@@ -1922,229 +1815,72 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  /// Volet de droite : flux du mode, puis Paramètres, Position, Trace.
-  /// [persistent] : panneau fixe des grands écrans, qui ne se ferme pas seul.
-  Widget _drawer(BuildContext context, {bool persistent = false}) {
-    return Drawer(
-      backgroundColor: Colors.black,
-      width: persistent
-          ? _panelWidth
-          : math.min(_panelWidth, MediaQuery.sizeOf(context).width * 0.82),
-      elevation: persistent ? 0 : null,
-      shape: const RoundedRectangleBorder(),
-      child: Theme(
-        data: _darkTheme(),
-        // Texte clair par défaut : le volet est noir.
-        child: DefaultTextStyle.merge(
-          style: const TextStyle(color: Colors.white),
-          child: StatefulBuilder(
-            builder: (ctx, setDrawer) => SafeArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: Row(
-                      children: [
-                        const SpotSmall(size: 28),
-                        const Spacer(),
-                        Text(
-                          _mode.title,
-                          style: const TextStyle(color: spotYellow),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  key: ValueKey(_shownLayers.length),
-                                  initialValue: _layer.id,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Fond de carte',
-                                    border: OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
-                                  items: [
-                                    for (final l in _shownLayers)
-                                      DropdownMenuItem(
-                                        value: l.id,
-                                        child: Text(
-                                          l.name,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                  ],
-                                  onChanged: (id) {
-                                    setState(
-                                      () => _layer = allBaseLayers.firstWhere(
-                                        (l) => l.id == id,
-                                      ),
-                                    );
-                                    setDrawer(() {});
-                                    _savePrefs();
-                                  },
-                                ),
-                              ),
-                              // Version web : pas de cartes hors ligne, le
-                              // logo ouvre les réglages des cartes. Ailleurs
-                              // ils sont dans Paramètres > Cartes.
-                              if (kIsWeb)
-                                IconButton(
-                                  tooltip: 'Réglages des cartes',
-                                  onPressed: () async {
-                                    await _openMapSettings();
-                                    setDrawer(() {});
-                                  },
-                                  icon: const SpotLogo(size: 30, mono: true),
-                                )
-                              else
-                                _downloadButton(ctx),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        const Divider(color: Colors.white24, height: 8),
-                        for (final id in _fluxIds)
-                          SwitchListTile(
-                            secondary: Icon(_fluxInfo(id).$2),
-                            title: Text(_fluxInfo(id).$1),
-                            value: _fluxOn(id),
-                            onChanged: (_) async {
-                              await _toggleFlux(id, ctx);
-                              setDrawer(() {});
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                  const Divider(color: Colors.white24, height: 1),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        // Version web : enregistrement et position grisés,
-                        // un appui renvoie vers l'appli Android.
-                        if (kIsWeb) ...[
-                          if (_neige)
-                            const AppOnlyButton(
-                              icon: Icons.fiber_manual_record,
-                              label: 'Enregistrer',
-                            ),
-                          const AppOnlyButton(
-                            icon: Icons.location_searching,
-                            label: 'Ma position',
-                          ),
-                        ] else if (_showRecord && SortieSettings.enabled.value)
-                          _sortieButton(() async {
-                            if (!persistent) Navigator.pop(ctx);
-                            await _onSortieButton();
-                          })
-                        else if (_showRecord)
-                          _drawerButton(
-                            Icon(
-                              _recorder.recording
-                                  ? Icons.stop
-                                  : Icons.fiber_manual_record,
-                              color: _recorder.recording
-                                  ? Colors.red
-                                  : spotYellow,
-                              size: 28,
-                            ),
-                            _recorder.recording ? 'Arrêter' : 'Trace',
-                            () async {
-                              if (!persistent) Navigator.pop(ctx);
-                              await _toggleRecording();
-                            },
-                          ),
-                        if (!kIsWeb)
-                          _drawerButton(
-                            Icon(
-                              _follow
-                                  ? Icons.my_location
-                                  : Icons.location_searching,
-                              color: spotYellow,
-                              size: 28,
-                            ),
-                            'Position',
-                            () {
-                              if (!persistent) Navigator.pop(ctx);
-                              _locate();
-                            },
-                          ),
-                        // Paramètres : le logo soleil sobre, comme pour les
-                        // réglages des cartes.
-                        _drawerButton(
-                          const SpotLogo(size: 28, mono: true),
-                          'Menu',
-                          () {
-                            if (!persistent) Navigator.pop(ctx);
-                            _openSettings();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+  /// Le volet du menu. [persistent] : panneau fixe des grands écrans.
+  Widget _menu({bool persistent = false}) => MenuDrawer(
+    persistent: persistent,
+    settings: _settings,
+    flux: _fluxIds,
+    isOn: _fluxOn,
+    onToggle: _toggleFlux,
+    recorder: _recorder,
+    showRecord: _showRecord,
+    following: _follow,
+    onSortie: _onSortieButton,
+    onRecord: _toggleRecording,
+    onLocate: _locate,
+    onDownload: _downloadShownMap,
+    onMapSettings: _openMapSettings,
+    onSettings: _openSettings,
+  );
+
+  Future<void> _openMapSettings() =>
+      openMapSettings(context, settings: _settings, camera: () => _map.camera);
+
+  void _openSettings() => openSettings(
+    context,
+    SettingsPage(
+      settings: _settings,
+      attribution: _attribution,
+      onMode: _setMode,
+      onSorties: _openSorties,
+      onSortieSettings: _refresh,
+      onRestoreTracks: _restoreTracks,
+      onMapSettings: _openMapSettings,
+      onWeatherModel: _loadGrid,
+    ),
+  );
+
+  /// Remet dans « Mes sorties » les traces du dossier choisi.
+  Future<void> _restoreTracks() async {
+    final n = await TrackBackup.restore();
+    if (!mounted || n == null) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          n == 0
+              ? 'Aucune nouvelle trace dans ce dossier.'
+              : '$n trace(s) remise(s) dans Mes sorties.',
         ),
       ),
     );
   }
 
-  /// Télécharge la carte affichée ; un cercle montre la progression.
-  Widget _downloadButton(BuildContext ctx) => ListenableBuilder(
-    listenable: mapDownload,
-    builder: (_, _) => IconButton(
-      tooltip: 'Télécharger la carte affichée',
-      onPressed: () {
-        final cam = _map.camera;
-        showMapDownload(
-          ctx,
-          bounds: cam.visibleBounds,
-          zoom: cam.zoom,
-          base: _viewLayer,
-          overlays: [
-            for (final o in overlaysFor(_viewLayer.id))
-              if (_overlayIds.contains(o.id)) o,
-          ],
-          slopes: _slopes,
-        );
-      },
-      icon: Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(
-            Icons.download,
-            color: spotYellow,
-            size: mapDownload.running ? 18 : 28,
-          ),
-          if (mapDownload.running)
-            SizedBox(
-              width: 30,
-              height: 30,
-              child: CircularProgressIndicator(
-                strokeWidth: 3,
-                color: spotYellow,
-                value: mapDownload.total == 0
-                    ? null
-                    : mapDownload.done / mapDownload.total,
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
+  /// Télécharge la carte affichée, avec ses surcouches.
+  void _downloadShownMap(BuildContext ctx) {
+    final cam = _map.camera;
+    showMapDownload(
+      ctx,
+      bounds: cam.visibleBounds,
+      zoom: cam.zoom,
+      base: _viewLayer,
+      overlays: [
+        for (final o in overlaysFor(_viewLayer.id))
+          if (_settings.overlayIds.contains(o.id)) o,
+      ],
+      slopes: _slopes,
+    );
+  }
 
   /// Annonce la fin du téléchargement de la carte.
   bool _wasDownloading = false;
@@ -2165,840 +1901,6 @@ class _MapScreenState extends State<MapScreen> {
         ),
       ),
     );
-  }
-
-  /// Bouton « Ma sortie » : au repos, REC (clignote) ou Pause, avec la durée.
-  Widget _sortieButton(VoidCallback onTap) {
-    final rec = _recorder.recording;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: 28,
-              child: Center(
-                child: RecIcon(
-                  size: 26,
-                  recording: rec,
-                  paused: rec && _recorder.paused,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            if (!rec)
-              const Text(
-                'Ma sortie',
-                style: TextStyle(fontSize: 12, color: Colors.white),
-              )
-            else ...[
-              Text(
-                _recorder.paused ? 'Pause' : 'REC',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: _recorder.paused ? Colors.white : recRed,
-                  fontWeight: _recorder.paused ? null : FontWeight.bold,
-                  letterSpacing: _recorder.paused ? null : 1,
-                ),
-              ),
-              Text(
-                fmtDuration(_recorder.activeDuration),
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  color: Colors.white70,
-                  fontFeatures: [ui.FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _drawerButton(Widget icon, String label, VoidCallback onTap) =>
-      InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              icon,
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: const TextStyle(fontSize: 12, color: Colors.white),
-              ),
-            ],
-          ),
-        ),
-      );
-
-  ThemeData _darkTheme() => ThemeData(
-    brightness: Brightness.dark,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: spotYellow,
-      brightness: Brightness.dark,
-    ).copyWith(primary: spotYellow, onPrimary: Colors.black),
-    scaffoldBackgroundColor: Colors.black,
-  );
-
-  // ------------------------------------------------------------ Paramètres
-
-  /// Réglages des cartes (petit logo à côté du menu des fonds) : fonds
-  /// proposés, fond des couches et mode gris, téléchargements.
-  Future<void> _openMapSettings() => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => Theme(
-        data: _darkTheme(),
-        child: StatefulBuilder(builder: _mapSettingsPage),
-      ),
-    ),
-  );
-
-  Widget _mapSettingsPage(BuildContext ctx, StateSetter setPage) {
-    void upd(VoidCallback f) {
-      setState(f);
-      setPage(() {});
-      _savePrefs();
-    }
-
-    final title = Theme.of(ctx).textTheme.titleSmall
-        ?.copyWith(color: spotYellow, letterSpacing: 1.5);
-    Widget section(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
-      child: Text(t.toUpperCase(), style: title),
-    );
-    void download(String baseId) {
-      final cam = _map.camera;
-      Navigator.of(ctx).push(
-        MaterialPageRoute<void>(
-          builder: (_) => Theme(
-            data: _darkTheme(),
-            child: DownloadScreen(
-              bounds: cam.visibleBounds,
-              zoom: cam.zoom,
-              baseLayerId: baseId,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        title: const Row(
-          children: [
-            SpotLogo(size: 26, mono: true),
-            SizedBox(width: 10),
-            Text('Réglages des cartes'),
-          ],
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
-          section('Cartes proposées'),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              'Fonds affichés dans le menu « Fond de carte ».',
-              style: TextStyle(color: Colors.white60, fontSize: 13),
-            ),
-          ),
-          for (final (i, l) in allBaseLayers.indexed) ...[
-            CheckboxListTile(
-              dense: true,
-              title: Text(l.name),
-              value: _shownLayerIds.contains(l.id),
-              onChanged: (v) => upd(() {
-                if (v ?? false) {
-                  _shownLayerIds.add(l.id);
-                } else if (_shownLayerIds.length > 1) {
-                  _shownLayerIds.remove(l.id);
-                }
-              }),
-            ),
-            // Après le dernier fond d'une famille : ses surcouches.
-            if (overlaysFor(l.id).isNotEmpty &&
-                (i + 1 == allBaseLayers.length ||
-                    overlaysFor(allBaseLayers[i + 1].id) != overlaysFor(l.id)))
-              Padding(
-                padding: const EdgeInsets.only(left: 40),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.only(left: 16, top: 2),
-                      child: Text(
-                        'Afficher :',
-                        style: TextStyle(color: Colors.white60, fontSize: 13),
-                      ),
-                    ),
-                    for (final o in overlaysFor(l.id))
-                      CheckboxListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        title: Text(o.name),
-                        value: _overlayIds.contains(o.id),
-                        onChanged: (v) => upd(
-                          () => (v ?? false)
-                              ? _overlayIds.add(o.id)
-                              : _overlayIds.remove(o.id),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-          section('Carte pour les couches'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: DropdownButtonFormField<String>(
-              initialValue: _layerBaseId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Fond quand une couche est affichée',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                const DropdownMenuItem(
-                  value: 'same',
-                  child: Text('Le fond choisi dans le menu'),
-                ),
-                for (final l in allBaseLayers)
-                  DropdownMenuItem(
-                    value: l.id,
-                    child: Text(l.name, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (id) => upd(() => _layerBaseId = id ?? 'same'),
-            ),
-          ),
-          CheckboxListTile(
-            title: const Text('Mode gris'),
-            subtitle: const Text('Fond en gris pour mieux lire les couches'),
-            value: _greyMode,
-            onChanged: (v) => upd(() => _greyMode = v ?? true),
-          ),
-          // Version web : pas de stockage de fichiers, donc pas de cartes
-          // hors ligne (le navigateur garde déjà un cache des tuiles vues).
-          if (!kIsWeb) ...[
-            section('Téléchargements'),
-            ListTile(
-              leading: const Icon(Icons.download_for_offline_outlined),
-              title: const Text('Télécharger la zone affichée'),
-              subtitle: Text(
-                'Fond « ${_layer.name} », utilisable sans réseau. '
-                'Les zones déjà téléchargées sont listées et supprimables.',
-              ),
-              onTap: () => download(_layer.id),
-            ),
-            if (_layerBaseId != 'same' && _layerBaseId != _layer.id)
-              ListTile(
-                leading: const Icon(Icons.layers_outlined),
-                title: const Text('Télécharger la carte des couches'),
-                subtitle: Text(
-                  allBaseLayers
-                      .firstWhere(
-                        (l) => l.id == _layerBaseId,
-                        orElse: () => _layer,
-                      )
-                      .name,
-                ),
-                onTap: () => download(_layerBaseId),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// Page noire des paramètres (appui long sur le point jaune). Le point
-  /// reste à sa place et referme la page.
-  Widget _settingSwitch(
-    StateSetter setPage,
-    ValueNotifier<bool> n,
-    String title,
-    String subtitle,
-    Widget icon,
-  ) => SwitchListTile(
-    secondary: icon,
-    title: Text(title),
-    subtitle: Text(subtitle),
-    value: n.value,
-    onChanged: (v) async {
-      await SortieSettings.set(n, v);
-      setPage(() {});
-      if (mounted) setState(() {});
-    },
-  );
-
-  void _openSettings() {
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: true,
-        transitionDuration: const Duration(milliseconds: 250),
-        reverseTransitionDuration: const Duration(milliseconds: 200),
-        transitionsBuilder: (_, anim, _, child) =>
-            FadeTransition(opacity: anim, child: child),
-        pageBuilder: (ctx, _, _) => Theme(
-          data: _darkTheme(),
-          child: StatefulBuilder(builder: _settingsPage),
-        ),
-      ),
-    );
-  }
-
-  Widget _settingsPage(BuildContext ctx, StateSetter setPage) {
-    final size = MediaQuery.sizeOf(ctx);
-    final spot = handLayout(size);
-    final title = Theme.of(ctx).textTheme.titleSmall
-        ?.copyWith(color: spotYellow, letterSpacing: 1.5);
-    Widget section(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
-      child: Text(t.toUpperCase(), style: title),
-    );
-    // Parties repliées : seul le titre s'affiche, un appui les ouvre.
-    // Point rouge de Spot REC, à côté des titres « Ma sortie ».
-    Widget recTitle(String t) => Row(
-      children: [
-        Flexible(child: Text(t.toUpperCase(), style: title)),
-        const SizedBox(width: 6),
-        Container(
-          width: 9,
-          height: 9,
-          decoration: const BoxDecoration(
-            color: recRed,
-            shape: BoxShape.circle,
-          ),
-        ),
-      ],
-    );
-    List<Widget> fold(String t, List<Widget> kids, {bool rec = false}) {
-      final open = _openSettingsParts.contains(t);
-      return [
-        InkWell(
-          onTap: () => setPage(
-            () =>
-                open ? _openSettingsParts.remove(t) : _openSettingsParts.add(t),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: rec
-                      ? recTitle(t)
-                      : Text(t.toUpperCase(), style: title),
-                ),
-                Icon(
-                  open ? Icons.expand_less : Icons.expand_more,
-                  color: spotYellow,
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (open) ...kids,
-        const Divider(color: Colors.white12, height: 1, indent: 16),
-      ];
-    }
-
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          SafeArea(
-            bottom: false,
-            child: ListView(
-              padding: EdgeInsets.only(bottom: size.height - spot.dot.top + 24),
-              children: [
-                // Le mot « Spot » ramène à la carte.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Semantics(
-                      button: true,
-                      label: 'Revenir à la carte',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.of(ctx).maybePop(),
-                        child: const SpotSmall(),
-                      ),
-                    ),
-                  ),
-                ),
-                // Tout en haut : partager le lien de téléchargement.
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 18, 16, 0),
-                  child: ShareSpotButton(),
-                ),
-                // Version web : installer Spot sur ce téléphone.
-                if (installOffer case final offer?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.install_mobile,
-                        color: spotYellow,
-                      ),
-                      title: Text(offer.target.label),
-                      subtitle: Text(offer.target.detail.replaceAll('\n', ' ')),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => showInstallHelp(ctx, offer.target),
-                    ),
-                  ),
-                section('Mode'),
-                // Le logo du mode choisi ; toucher ouvre le panneau des trois.
-                InkWell(
-                  onTap: () async {
-                    final m = await chooseMode(ctx, _mode);
-                    if (m == null || m == _mode) return;
-                    await _setMode(m);
-                    setPage(() {});
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 420),
-                        child: ModeLogo(_mode),
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
-                        child: Text(
-                          'Changer',
-                          style: TextStyle(color: spotYellow, fontSize: 15),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // « Mes sorties » : titre jaune comme les autres parties,
-                // un appui ouvre le tableau. En Spot Neige seulement.
-                if (!kIsWeb && _neige) ...[
-                  const SizedBox(height: 4),
-                  const Divider(color: Colors.white12, height: 1, indent: 16),
-                  InkWell(
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      await _openSorties();
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 18, 8, 6),
-                      child: Row(
-                        children: [
-                          Expanded(child: recTitle('Mes sorties')),
-                          const Icon(Icons.chevron_right, color: spotYellow),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16),
-                ],
-                if (!kIsWeb && _neige)
-                  ...fold('Enregistrer ma sortie', [
-                    _settingSwitch(
-                      setPage,
-                      SortieSettings.enabled,
-                      'Module « Ma sortie »',
-                      'Désactivé : le bouton enregistre une simple trace',
-                      const Padding(
-                        padding: EdgeInsets.all(3),
-                        child: RecIcon(size: 20),
-                      ),
-                    ),
-                    _settingSwitch(
-                      setPage,
-                      SortieSettings.publishEnabled,
-                      'Partage sur Spot',
-                      'Proposer de publier la sortie 7 jours',
-                      const Icon(Icons.public),
-                    ),
-                    _settingSwitch(
-                      setPage,
-                      SortieSettings.liveEnabled,
-                      'Partage en temps réel',
-                      'Proposer d\'envoyer un lien qui suit ma position',
-                      const Icon(Icons.share_location),
-                    ),
-                    _settingSwitch(
-                      setPage,
-                      SortieSettings.anonymous,
-                      'Rester anonyme',
-                      'Ne pas publier les participants (par défaut)',
-                      const Icon(Icons.visibility_off_outlined),
-                    ),
-                    if (TrackBackup.available) ...[
-                      _settingSwitch(
-                        setPage,
-                        SortieSettings.backup,
-                        'Sauvegarde des traces',
-                        'Copie automatique dans Téléchargements/$backupFolder',
-                        const Icon(Icons.save_alt),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.restore),
-                        title: const Text('Restaurer mes traces'),
-                        subtitle: const Text(
-                          'Après une réinstallation : choisir le dossier '
-                          'Téléchargements/$backupFolder',
-                        ),
-                        onTap: () async {
-                          final n = await TrackBackup.restore();
-                          if (!mounted || n == null) return;
-                          setState(() {});
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                n == 0
-                                    ? 'Aucune nouvelle trace dans ce dossier.'
-                                    : '$n trace(s) remise(s) dans Mes sorties.',
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
-                      child: Text(
-                        'Spot diffuse les sorties de façon anonyme et ne garde '
-                        'aucune donnée au-delà de 7 jours : sorties publiées, '
-                        'photos et positions partagées sont effacées du '
-                        'serveur. Les sorties gardées restent sur ce téléphone.',
-                        style: TextStyle(color: Colors.white70, height: 1.35),
-                      ),
-                    ),
-                  ], rec: true),
-                ...fold('Cartes', [
-                  ListTile(
-                    leading: const SpotLogo(size: 26, mono: true),
-                    title: const Text('Réglages des cartes'),
-                    subtitle: const Text(
-                      'Cartes proposées, carte des couches, téléchargements',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await _openMapSettings();
-                      setPage(() {});
-                    },
-                  ),
-                ]),
-                ...fold('Météo', [
-                  ListTile(
-                    leading: const Icon(Icons.auto_awesome),
-                    title: const Text('Choix des modèles'),
-                    subtitle: Text(
-                      '${modelMode.value.label} · ${modelMode.value.detail}',
-                    ),
-                    onTap: () async {
-                      if (await showModelModePicker(ctx)) _loadGrid();
-                      setPage(() {});
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.tune),
-                    title: Text(
-                      modelMode.value == ModelMode.pimo
-                          ? 'Pays par défaut'
-                          : 'Modèle météo par défaut',
-                    ),
-                    subtitle: Text(
-                      '${selectedModel.value.name} · '
-                      '${selectedModel.value.detail}',
-                    ),
-                    onTap: () async {
-                      if (await showModelPicker(ctx)) _loadGrid();
-                      setPage(() {});
-                    },
-                  ),
-                  if (modelMode.value == ModelMode.pimo)
-                    ListTile(
-                      leading: const Icon(Icons.flag_outlined),
-                      title: const Text('Pays utilisés'),
-                      subtitle: Text(
-                        [
-                          for (final c in modelCountries)
-                            if (enabledCountries.value.contains(c.code)) c.name,
-                        ].join(', '),
-                      ),
-                      onTap: () async {
-                        await showCountriesPicker(ctx);
-                        setPage(() {});
-                      },
-                    )
-                  else
-                    ListTile(
-                      leading: const Icon(Icons.checklist),
-                      title: Text(
-                        modelMode.value == ModelMode.auto
-                            ? 'Modèles compilés'
-                            : 'Modèles proposés',
-                      ),
-                      subtitle: Text(
-                        '${enabledModelIds.value.length} sur '
-                        '${weatherModels.length}'
-                        '${modelMode.value == ModelMode.auto ? ' · du plus précis au moins précis' : ' · dans le bandeau et le météogramme'}',
-                      ),
-                      onTap: () async {
-                        await showEnabledModelsPicker(ctx);
-                        setPage(() {});
-                      },
-                    ),
-                  ValueListenableBuilder<double>(
-                    valueListenable: omCallsToday,
-                    builder: (_, n, _) => ListTile(
-                      leading: const Icon(Icons.data_usage),
-                      title: Text(
-                        'Appels Open-Meteo aujourd\'hui : ${n.round()} '
-                        'sur 10 000',
-                      ),
-                      subtitle: const Text(
-                        'Les données déjà chargées sont gardées et ne sont '
-                        'redemandées qu\'à la sortie d\'un nouveau calcul du modèle.',
-                      ),
-                    ),
-                  ),
-                ]),
-                ...fold('Sources', [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-                    child: Text(
-                      'Spot fonctionne avec des flux de données libres. '
-                      'Les modèles les plus précis pour l\'arc alpin sont '
-                      'disponibles. La limitation des modèles gratuits est la '
-                      'durée de la prévision.',
-                      style: TextStyle(color: Colors.white70, height: 1.35),
-                    ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.info_outline),
-                    title: const Text(
-                      'Voir tous les modèles disponibles, leur période et '
-                      'leurs pas',
-                    ),
-                    onTap: () => Navigator.of(ctx).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => Theme(
-                          data: _darkTheme(),
-                          child: const SourcesPage(),
-                        ),
-                      ),
-                    ),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.copyright),
-                    title: const Text(
-                      'Droits d\'auteur et conditions d\'utilisation',
-                    ),
-                    onTap: () => Navigator.of(ctx).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            Theme(data: _darkTheme(), child: const LegalPage()),
-                      ),
-                    ),
-                  ),
-                ]),
-                ...fold('Contact', [
-                  ListTile(
-                    leading: const Icon(Icons.mail_outline),
-                    title: const Text('Envoyer un message à Spot'),
-                    subtitle: const Text('Une idée, un problème, une remarque'),
-                    onTap: () => showContactDialog(ctx),
-                  ),
-                ]),
-                if (updatesSupported)
-                  ...fold('Mises à jour', [
-                    FutureBuilder<String>(
-                      future: installedVersion(),
-                      builder: (_, snap) => ListTile(
-                        leading: const Icon(Icons.system_update_outlined),
-                        title: const Text('Rechercher une mise à jour'),
-                        subtitle: Text(
-                          snap.hasData
-                              ? 'Version installée : ${snap.data}'
-                              : 'Version installée : …',
-                        ),
-                        onTap: () => checkForUpdateManually(ctx),
-                      ),
-                    ),
-                  ]),
-                if (tutosSupported)
-                  ...fold('Tuto', [
-                    ListTile(
-                      leading: const Icon(Icons.play_circle_outline),
-                      title: const Text('Voir le tuto'),
-                      subtitle: const Text(
-                        'Tous les tutos à la suite, ou un seul',
-                      ),
-                      onTap: () => Navigator.of(ctx).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => Theme(
-                            data: _darkTheme(),
-                            child: const TutoPage(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: homeAnimationsEnabled,
-                      builder: (_, on, _) => SwitchListTile(
-                        secondary: const Icon(Icons.movie_outlined),
-                        title: const Text('Tuto à l\'ouverture'),
-                        subtitle: const Text(
-                          'Une vidéo à chaque lancement, à tour de rôle. '
-                          'Toucher l\'écran ouvre la carte.',
-                        ),
-                        value: on,
-                        onChanged: setHomeAnimationsEnabled,
-                      ),
-                    ),
-                  ]),
-                ...fold('Comptes', [
-                  ValueListenableBuilder<bool>(
-                    valueListenable: usageEnabled,
-                    builder: (_, on, _) => SwitchListTile(
-                      secondary: const Icon(Icons.bar_chart_outlined),
-                      title: const Text('Compter mon utilisation'),
-                      subtitle: const Text(
-                        'Anonyme : un signal par jour et les plantages, '
-                        'sans position ni donnée personnelle',
-                      ),
-                      value: on,
-                      onChanged: setUsageEnabled,
-                    ),
-                  ),
-                ]),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Text(
-                    'Sources : ${_attribution()}',
-                    style: const TextStyle(fontSize: 11, color: Colors.white54),
-                  ),
-                ),
-                // Tout en bas : conception PIMO (logo sans fond).
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                  child: Row(
-                    children: [
-                      const Text(
-                        'Conception :',
-                        style: TextStyle(fontSize: 12, color: Colors.white60),
-                      ),
-                      const SizedBox(width: 8),
-                      Image.asset(
-                        'assets/images/pimo.png',
-                        height: 26,
-                        semanticLabel: 'PIMO',
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Jérôme PETER',
-                        style: TextStyle(fontSize: 12, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Text(
-                    spotCopyright,
-                    style: TextStyle(fontSize: 11, color: Colors.white54),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          _handBand(ctx, size),
-        ],
-      ),
-    );
-  }
-
-  /// Bas des paramètres : bandeau noir, un soleil de chaque côté. Toucher
-  /// un côté le choisit et ramène à la carte.
-  Widget _handBand(BuildContext ctx, Size size) {
-    final right = spotLayout(size);
-    Widget label(String text, bool left) {
-      final on = leftHanded.value == left;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: on,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _chooseHand(ctx, left),
-            child: Align(
-              alignment: left ? Alignment.centerLeft : Alignment.centerRight,
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: on ? spotYellow : Colors.white60,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w400,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    final dot = right.dot;
-    // Place prise par le soleil de chaque côté, marge comprise.
-    final side = size.width - dot.left + 12;
-    return Positioned.fill(
-      child: Stack(
-        children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: dot.top - 12,
-            bottom: 0,
-            child: const DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.black,
-                border: Border(top: BorderSide(color: Colors.white24)),
-              ),
-            ),
-          ),
-          Positioned(
-            left: side,
-            right: side,
-            top: dot.top,
-            height: dot.height,
-            child: Row(
-              children: [label('Gaucher', true), label('Droitier', false)],
-            ),
-          ),
-          SpotDot(
-            layout: right.mirrored(size.width),
-            tooltip: 'Gaucher',
-            onTap: () => _chooseHand(ctx, true),
-          ),
-          SpotDot(
-            layout: right,
-            tooltip: 'Droitier',
-            onTap: () => _chooseHand(ctx, false),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _chooseHand(BuildContext ctx, bool left) {
-    setLeftHanded(left);
-    Navigator.pop(ctx);
   }
 
   Future<void> _toggleRecording() async {
@@ -3972,7 +2874,7 @@ class _MapScreenState extends State<MapScreen> {
     final times = _times;
     final when = times.isNotEmpty ? ' · ${fmt.format(times[_gridHour])}' : '';
     return _bandRow(
-      title: '${_fluxInfo(f.name).$1}$when',
+      title: '${fluxInfo(f.name).$1}$when',
       source: model,
       sources: sources,
       sourceValue: sourceValue,
@@ -4365,7 +3267,7 @@ class _MapScreenState extends State<MapScreen> {
     final base = _viewLayer.attribution;
     final parts = <String>[base];
     final ov = overlaysFor(_viewLayer.id)
-        .where((o) => _overlayIds.contains(o.id));
+        .where((o) => _settings.overlayIds.contains(o.id));
     if (ov.any((o) => o.id.startsWith('otm'))) {
       parts.add('Chemins : waymarkedtrails.org');
     }
@@ -4412,7 +3314,7 @@ class _MapScreenState extends State<MapScreen> {
     final wide = _isWide(screen);
     // Sur grand écran, la carte occupe la place laissée par le panneau.
     final size = wide && _panelOpen
-        ? Size(screen.width - _panelWidth, screen.height)
+        ? Size(screen.width - MenuDrawer.panelWidth, screen.height)
         : screen;
     final spot = handLayout(size);
     final left = leftHanded.value;
@@ -4424,8 +3326,8 @@ class _MapScreenState extends State<MapScreen> {
       },
       child: Scaffold(
         key: _scaffoldKey,
-        drawer: wide || !left ? null : _drawer(context),
-        endDrawer: wide || left ? null : _drawer(context),
+        drawer: wide || !left ? null : _menu(),
+        endDrawer: wide || left ? null : _menu(),
         body: _withPanel(
           context,
           wide,
@@ -4453,7 +3355,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 children: [
                   ColorFiltered(
-                    colorFilter: _greyMode && _anyLayer
+                    colorFilter: _settings.greyMode && _anyLayer
                         ? _greyFilter
                         : const ColorFilter.mode(
                             Colors.transparent,
@@ -4468,7 +3370,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
                   for (final o in overlaysFor(_viewLayer.id))
-                    if (_overlayIds.contains(o.id))
+                    if (_settings.overlayIds.contains(o.id))
                       TileLayer(
                         key: ValueKey(o.id),
                         tileProvider: OfflineTileProvider(o.id),
@@ -4608,7 +3510,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ],
                   // Noms des villes et routes en noir par-dessus les couleurs.
-                  if (_greyMode && (_wField != null || _avalanche))
+                  if (_settings.greyMode && (_wField != null || _avalanche))
                     IgnorePointer(
                       child: ColorFiltered(
                         colorFilter: _labelsFilter,
@@ -4957,9 +3859,9 @@ class _MapScreenState extends State<MapScreen> {
     if (!wide) return map;
     return Row(
       children: [
-        if (_panelOpen && leftHanded.value) _drawer(context, persistent: true),
+        if (_panelOpen && leftHanded.value) _menu(persistent: true),
         Expanded(child: map),
-        if (_panelOpen && !leftHanded.value) _drawer(context, persistent: true),
+        if (_panelOpen && !leftHanded.value) _menu(persistent: true),
       ],
     );
   }
