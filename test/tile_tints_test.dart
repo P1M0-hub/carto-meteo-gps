@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -23,6 +25,12 @@ void main() {
     ((115, 205, 222), (115, 205, 222)),
     ((20, 40, 230), (20, 40, 230)),
     ((190, 90, 220), (190, 90, 220)),
+    // Routes : couleur gardée, puis ce qui leur ressemble.
+    ((246, 231, 98), (246, 231, 98)),
+    ((241, 150, 42), (241, 150, 42)),
+    ((215, 201, 86), (215, 201, 86)),
+    ((229, 199, 138), (181, 205, 213)),
+    ((209, 181, 109), (163, 193, 202)),
   ];
 
   test('couleurs d\'hiver', () {
@@ -33,7 +41,7 @@ void main() {
       for (final ((r, g, b), _) in colors) ...[r, g, b, 255],
       9, 9, 9, 0, // transparent : inchangé
     ]);
-    recolor(rgba, TileTint.winter);
+    recolor(rgba, TileTint.winter, width: colors.length + 1);
     expect(rgba, [
       for (final (_, (r, g, b)) in colors) ...[r, g, b, 255],
       9, 9, 9, 0, //
@@ -48,6 +56,38 @@ void main() {
       greaterThan(190),
     );
     expect(winterColor(0, 0, 0, far: true), (0, 0, 0));
+    // Routes vues de loin.
+    expect(winterColor(249, 248, 79, far: true), (249, 248, 79));
+    expect(winterColor(249, 177, 77, far: true), (249, 177, 77));
+  });
+
+  testWidgets('tuile entière : routes et noms comme la référence', (t) async {
+    await t.runAsync(() async {
+      Future<(Uint8List, int)> read(String name) async {
+        final codec = await ui.instantiateImageCodec(
+          File('test/fixtures/$name').readAsBytesSync(),
+        );
+        final image = (await codec.getNextFrame()).image;
+        final data = (await image.toByteData())!;
+        return (Uint8List.sublistView(data), image.width);
+      }
+
+      final (tile, width) = await read('hiver_entree.png');
+      final (wanted, _) = await read('hiver_sortie.png');
+      final source = Uint8List.fromList(tile);
+      recolor(tile, TileTint.winter, width: width);
+      // Arrondis : deux niveaux d'écart au plus.
+      var worst = 0;
+      for (var i = 0; i < tile.length; i++) {
+        worst = math.max(worst, (tile[i] - wanted[i]).abs());
+      }
+      expect(worst, lessThanOrEqualTo(2));
+      final clock = Stopwatch()..start();
+      for (var i = 0; i < 50; i++) {
+        recolor(Uint8List.fromList(source), TileTint.winter, width: width);
+      }
+      debugPrint('Recolorer une tuile : ${clock.elapsedMilliseconds / 50} ms');
+    });
   });
 
   test('adouci : terre pâle, mer gardée', () {

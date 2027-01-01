@@ -10,9 +10,10 @@ import 'package:material_ui/material_ui.dart';
 import 'layers.dart';
 import 'offline.dart';
 import 'settings.dart';
+import 'tile_names.dart';
 
 /// OpenTopoMap aux couleurs du mode : d'hiver pour Spot Neige (terrain du
-/// blanc au bleu, forêts pâles), adouci pour Spot Vent (terre pâle, mer
+/// blanc au bleu, forêts pâles, routes en couleur, noms renforcés), adouci pour Spot Vent (terre pâle, mer
 /// gardée, les flèches de vent s'y lisent mieux).
 ///
 /// Les tuiles gardées sur l'appareil restent celles d'origine, communes aux
@@ -85,8 +86,22 @@ const _Ramp _contours = [
 /// c'est haut, plus c'est brun foncé.
 const farZoom = 10;
 
+/// 1 sur le jaune et l'orange des routes d'OpenTopoMap, reconnus à leurs
+/// proportions vert/rouge et bleu/rouge ; 0 ailleurs. Ils changent de loin.
+double _road(int r, int g, int b, bool far) {
+  final v = g / math.max(r, 1), u = b / math.max(r, 1);
+  double off(double v0, double u0) =>
+      math.sqrt((v - v0) * (v - v0) + (u - u0) * (u - u0));
+  final d = far
+      ? math.min(off(.995, .317), off(.71, .31))
+      : math.min(off(.94, .40), off(.62, .17));
+  return ((.09 - d) / .045).clamp(0.0, 1.0) *
+      (far ? (r - 210) / 25 : (r - 160) / 35).clamp(0.0, 1.0);
+}
+
 /// Couleur d'hiver d'un pixel (0 à 255 par canal). [far] : vue de loin
-/// ([farZoom]), où le brun des montagnes devient de la neige.
+/// ([farZoom]), où le brun des montagnes devient de la neige. Les routes
+/// gardent leur couleur.
 (int, int, int) winterColor(int r, int g, int b, {bool far = false}) {
   double c(double v) => v.clamp(0.0, 1.0);
   var l = (.3 * r + .59 * g + .11 * b) / 255;
@@ -102,11 +117,13 @@ const farZoom = 10;
   final violet = far ? 0.0 : c((math.min(r, b) - g - 35) / 30);
   final ground = _at(_ground, l), forest = _at(_forest, l);
   final contour = _at(_contours, l);
+  final road = _road(r, g, b, far);
   int mix(int from, double ground, double forest, double contour) {
     var o = ground * (1 - green) + forest * green;
     o = o * (1 - orange) + contour * orange;
     o = o * (1 - water) + from * water;
     o = o * (1 - violet) + from * violet;
+    o = o * (1 - road) + from * road;
     return o.clamp(0.0, 255.0).floor();
   }
 
@@ -142,8 +159,15 @@ const _slots = 1 << 14;
 typedef _Colors = ({Uint32List from, Uint32List to}); // 0 = case libre
 final _known = <(TileTint, bool), _Colors>{};
 
-/// Recolore sur place les pixels RVBA.
-void recolor(Uint8List rgba, TileTint tint, {bool far = false}) {
+/// Recolore sur place les pixels RVBA d'une tuile large de [width].
+void recolor(
+  Uint8List rgba,
+  TileTint tint, {
+  required int width,
+  bool far = false,
+}) {
+  // Les noms se cherchent sur les couleurs d'origine.
+  final names = tint == TileTint.winter ? TileNames.find(rgba, width) : null;
   final known = _known.putIfAbsent((
     tint,
     far,
@@ -164,7 +188,35 @@ void recolor(Uint8List rgba, TileTint tint, {bool far = false}) {
     }
     px[i] = known.to[slot];
   }
+  names?.paint(rgba);
 }
+
+typedef _Job = ({Uint8List rgba, TileTint tint, int width, bool far});
+
+Uint8List _recolorJob(_Job j) {
+  recolor(j.rgba, j.tint, width: j.width, far: j.far);
+  return j.rgba;
+}
+
+/// Recolore hors du fil de l'affichage (dans le navigateur, entre deux
+/// images), pour que la carte reste fluide. Deux tuiles à la fois au plus.
+Future<Uint8List> _recolorAside(_Job job) async {
+  while (_running >= 2) {
+    final turn = Completer<void>();
+    _waiting.add(turn);
+    await turn.future;
+  }
+  _running++;
+  try {
+    return await compute(_recolorJob, job);
+  } finally {
+    _running--;
+    if (_waiting.isNotEmpty) _waiting.removeAt(0).complete();
+  }
+}
+
+int _running = 0;
+final _waiting = <Completer<void>>[];
 
 /// Tuiles du fond [layerId], recolorées.
 class TintedTileProvider extends OfflineTileProvider {
@@ -259,8 +311,12 @@ class TintedImage extends ImageProvider<TintedImage> {
     } finally {
       original.dispose();
     }
-    final rgba = Uint8List.sublistView(data);
-    recolor(rgba, tint, far: far);
+    final rgba = await _recolorAside((
+      rgba: Uint8List.sublistView(data),
+      tint: tint,
+      width: width,
+      far: far,
+    ));
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(
       rgba,
