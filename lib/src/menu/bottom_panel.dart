@@ -7,7 +7,7 @@ import '../settings.dart';
 import '../spot_brand.dart';
 
 /// Panneau du bas : la couche et son modèle, le temps, la recherche, et tout
-/// en bas la ligne des boutons ([actions], infos, position et soleil). Le
+/// en bas la ligne des boutons ([actions], puis le soleil). Le
 /// soleil l'ouvre ([open] : la légende s'ajoute) avec la colonne d'icônes. Sans
 /// couche, il ne reste que la recherche et les boutons ; sans couche qui dépend
 /// de l'heure, pas de barre de défilement.
@@ -320,15 +320,18 @@ class BottomPanel extends StatelessWidget {
   }
 }
 
-/// Bouton rond de la ligne du bas, de la taille du soleil.
+/// Bouton rond de la ligne du bas, de la taille du soleil. Gris si [enabled]
+/// est faux ; [onTap] dit alors ce qui manque.
 class PanelButton extends StatelessWidget {
   const PanelButton({
     super.key,
     required this.tip,
     required this.onTap,
     required this.child,
+    this.enabled = true,
   });
   final String tip;
+  final bool enabled;
   final VoidCallback onTap;
   final Widget child;
 
@@ -337,13 +340,24 @@ class PanelButton extends StatelessWidget {
     message: tip,
     child: Semantics(
       button: true,
+      enabled: enabled,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
           width: 46,
           height: 48,
-          child: Center(child: RoundBadge(size: 40, child: child)),
+          child: Center(
+            child: enabled
+                ? RoundBadge(size: 40, child: child)
+                : Opacity(
+                    opacity: 0.4,
+                    child: ColorFiltered(
+                      colorFilter: ColorFilter.saturation(0),
+                      child: RoundBadge(size: 40, child: child),
+                    ),
+                  ),
+          ),
         ),
       ),
     ),

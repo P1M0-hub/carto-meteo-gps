@@ -184,6 +184,7 @@ class PlaceSearchBar extends StatefulWidget {
     this.height = 44,
     this.near,
     this.onCleared,
+    this.onInfo,
   });
 
   /// Lieu affiché dans le champ (null : champ vide).
@@ -196,6 +197,9 @@ class PlaceSearchBar extends StatefulWidget {
 
   /// Le lieu affiché est retiré.
   final VoidCallback? onCleared;
+
+  /// Petit « i » au bout de la barre : sources et infos de la carte.
+  final VoidCallback? onInfo;
 
   @override
   State<PlaceSearchBar> createState() => _PlaceSearchBarState();
@@ -486,19 +490,24 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
     final h = widget.height;
     final showList =
         _favs || (_focus.hasFocus && (_results.isNotEmpty || _error != null));
-    Widget button(String tip, IconData icon, Color color, VoidCallback onTap) =>
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Tooltip(
-            message: tip,
-            child: SizedBox(
-              width: 34,
-              height: h,
-              child: Icon(icon, size: 24, color: color),
-            ),
-          ),
-        );
+    Widget button(
+      String tip,
+      IconData icon,
+      Color color,
+      VoidCallback onTap, {
+      double size = 24,
+    }) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Tooltip(
+        message: tip,
+        child: SizedBox(
+          width: 34,
+          height: h,
+          child: Icon(icon, size: size, color: color),
+        ),
+      ),
+    );
     final bar = Container(
       height: h,
       padding: const EdgeInsets.only(left: 4, right: 4),
@@ -553,6 +562,14 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
               _toggleFavs,
             ),
           ),
+          if (widget.onInfo case final onInfo?)
+            button(
+              'Sources et infos',
+              Icons.info_outline,
+              Colors.white70,
+              onInfo,
+              size: 19,
+            ),
         ],
       ),
     );

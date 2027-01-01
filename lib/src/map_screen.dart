@@ -440,9 +440,20 @@ class _MapScreenState extends State<MapScreen> {
     pl.name == 'Point choisi' ? null : pl.name,
   );
 
-  /// Lieu choisi, sinon le centre de la carte : pour le météogramme et la 3D.
-  Place get _target =>
-      _place ?? Place(name: 'Centre de la carte', point: _view.$1);
+  /// Ouvre [show] pour le lieu choisi ; sans lieu, dit comment en choisir un.
+  void _withPlace(void Function(Place) show) {
+    if (_place case final pl?) return show(pl);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 3),
+          content: Text(
+            'Choisis d\'abord un lieu : touche la carte ou cherche-le.',
+          ),
+        ),
+      );
+  }
 
   void _show3d(Place pl) => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -1190,12 +1201,18 @@ class _MapScreenState extends State<MapScreen> {
                     child: Stack(
                       children: [
                         top,
+                        // Enregistrer : contre la colonne d'icônes.
                         if (showColumn && _showRecord)
                           Align(
                             alignment: left
-                                ? Alignment.bottomRight
-                                : Alignment.bottomLeft,
-                            child: _recordButton(),
+                                ? Alignment.bottomLeft
+                                : Alignment.bottomRight,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: columnWidth + gap,
+                              ),
+                              child: _recordButton(),
+                            ),
                           ),
                         if (showColumn && !beside)
                           Align(
@@ -1247,29 +1264,31 @@ class _MapScreenState extends State<MapScreen> {
           place: place,
           onSelected: _searchPlace,
           onCleared: () => setState(() => _place = null),
+          onInfo: _showInfo,
           near: () => _map.camera.center,
         ),
         actions: [
           if (meteo3dAvailable)
             PanelButton(
               tip: 'Vue 3D',
-              onTap: () => _show3d(_target),
+              enabled: place != null,
+              onTap: () => _withPlace(_show3d),
               child: const Text3d(fontSize: 14),
             ),
           PanelButton(
             tip: 'Météogramme',
-            onTap: () => _showWeather(_target.point, title: _target.name),
+            enabled: place != null,
+            onTap: () =>
+                _withPlace((pl) => _showWeather(pl.point, title: pl.name)),
             child: const GramIcon(size: 23),
           ),
-          PanelButton(
-            tip: 'Sources et infos',
-            onTap: _showInfo,
-            child: const Icon(
-              Icons.info_outline,
-              color: Colors.white,
-              size: 25,
+          if (faces3dAvailable)
+            PanelButton(
+              tip: 'Vue des faces',
+              enabled: place != null,
+              onTap: () => _withPlace(_showFace),
+              child: const Icon(Icons.landscape, color: Colors.white, size: 25),
             ),
-          ),
           // Version web : pas de position, réservée à l'appli Android.
           if (!kIsWeb)
             PanelButton(

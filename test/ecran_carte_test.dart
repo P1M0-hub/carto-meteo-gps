@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:carto_meteo_gps/src/couches/time_cursor.dart';
 import 'package:carto_meteo_gps/src/map_screen.dart';
+import 'package:carto_meteo_gps/src/menu/bottom_panel.dart';
 import 'package:carto_meteo_gps/src/menu/icon_column.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/spot_brand.dart';
@@ -108,7 +109,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('tout en bas, une ligne : 3D, météogramme, i, position, soleil', (
+  testWidgets('tout en bas, une ligne : 3D, météogramme, position, soleil', (
     t,
   ) async {
     addTearDown(() => leftHanded.value = false);
@@ -118,7 +119,6 @@ void main() {
       final row = [
         find.byTooltip('Vue 3D'),
         find.byTooltip('Météogramme'),
-        find.byTooltip('Sources et infos'),
         find.byTooltip('Ma position'),
         sun,
       ];
@@ -136,6 +136,41 @@ void main() {
       expect(xs().reversed, [...xs()]..sort());
       await close(t);
     }
+  });
+
+  testWidgets('sans lieu choisi, météogramme et 3D sont gris', (t) async {
+    await open(t, phone);
+    PanelButton button(String tip) => t.widget(
+      find.byWidgetPredicate((w) => w is PanelButton && w.tip == tip),
+    );
+    expect(button('Vue 3D').enabled, isFalse);
+    expect(button('Météogramme').enabled, isFalse);
+    expect(button('Ma position').enabled, isTrue);
+    await tap(t, find.byTooltip('Météogramme'));
+    expect(find.textContaining('Choisis d\'abord un lieu'), findsOneWidget);
+    await t.tapAt(const Offset(150, 300));
+    await settle(t);
+    expect(button('Vue 3D').enabled, isTrue);
+    expect(button('Météogramme').enabled, isTrue);
+    // Le « i » est dans la barre de recherche.
+    expect(
+      t.getCenter(find.byTooltip('Sources et infos')).dy,
+      closeTo(t.getCenter(find.byType(TextField)).dy, 2),
+    );
+    await close(t);
+  });
+
+  testWidgets('Enregistrer : contre la colonne, des deux côtés', (t) async {
+    addTearDown(() => leftHanded.value = false);
+    await open(t, phone);
+    final record = find.byTooltip('Ma sortie');
+    expect(record, findsNothing);
+    await tap(t, sun);
+    expect(t.getRect(column).left - t.getRect(record).right, closeTo(8, 1));
+    leftHanded.value = true;
+    await settle(t);
+    expect(t.getRect(record).left - t.getRect(column).right, closeTo(8, 1));
+    await close(t);
   });
 
   for (final size in const [
