@@ -114,6 +114,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var
   <p id="err"></p>
 </section>
 <div id="banner" hidden><div id="bmsg"></div><button id="bretry" hidden>Réessayer</button></div>
+<!--SPOT_RULES-->
 <!--MAPLIBRE_JS-->
 <script>
 {
@@ -156,6 +157,8 @@ const SKY = {0:'Ciel clair',1:'Peu nuageux',2:'Partiellement nuageux',3:'Couvert
 
 // Point de départ donné par Spot : window.SPOT_START dans l'appli Android,
 // ?lat=…&lon=…&nom=… dans Spot web ; sinon #lat,lon dans l'adresse.
+// Règle pluie ou neige, commune à tout Spot (lib/src/rain_snow.dart)
+const SNOW = window.SPOT_RAIN_SNOW;
 const START = window.SPOT_START || (() => {
   const q = new URLSearchParams(location.search), lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon'));
   if (!isFinite(lat) || !isFinite(lon)) return null;
@@ -195,10 +198,10 @@ function mergeModels(r, models = MODELS) {
 }
 // Part de neige de chaque heure (0 à 1) : neige et précipitations du même
 // modèle (AROME HD donne les précipitations sans la neige), null si aucun
-// modèle ne donne les deux. Open-Meteo : 1 mm d'eau = 0,7 cm de neige.
+// modèle ne donne les deux. Les nombres viennent de Spot (lib/src/rain_snow.dart).
 function snowShares(src, models) {
   const cols = src.precipitation ? [[src.precipitation, src.snowfall]] : models.map(m => [src['precipitation_' + m], src['snowfall_' + m]]);
-  return src.time.map((_, i) => { for (const [p, s] of cols) if (p?.[i] > 0 && s?.[i] != null) return Math.min(1, s[i]/0.7/p[i]); return null; });
+  return src.time.map((_, i) => { for (const [p, s] of cols) if (p?.[i] > 0 && s?.[i] != null) return Math.min(1, s[i]/SNOW.snowCmPerMm/p[i]); return null; });
 }
 let D = null, h = 0, cells = null, loadSeq = 0, radarHours = new Map(), SAT = null, satNote = '';
 
@@ -1055,11 +1058,11 @@ function snowLine(P) {
   for (const g of D.grid) {
     const s = g.hourly.snow_share[h], t = g.hourly.temperature_2m[h];
     if (!(g.hourly.precipitation[h] > 0) || s == null || t == null) continue;
-    sum += s >= 0.95 ? Math.max(0, t) : s <= 0.05 ? Math.min(0, t - 2) : t - (2 - 2*s); n++;
+    sum += s >= 0.95 ? Math.max(SNOW.onlySnowUpTo, t) - SNOW.onlySnowUpTo : s <= 0.05 ? Math.min(0, t - SNOW.onlyRainFrom) : t - (SNOW.onlyRainFrom - (SNOW.onlyRainFrom - SNOW.onlySnowUpTo)*s); n++;
   }
   const off = n ? Math.max(-1.5, Math.min(1.5, sum/n)) : 0;
   // de haut en bas : sous une couche douce, la pluie reste pluie
-  const scan = o => Array.from({length: 21}, (_, k) => { let z = 6000; while (z > 0 && P.T(z) - o <= k/10) z -= 20; return z; });
+  const scan = o => Array.from({length: 21}, (_, k) => { let z = 6000; while (z > 0 && P.T(z) - o <= SNOW.onlySnowUpTo + (SNOW.onlyRainFrom - SNOW.onlySnowUpTo)*k/20) z -= 20; return z; });
   const zs = scan(off), raw = scan(0);
   return (f, drop = 0) => { const k = Math.round(f*20); return drop > 0 ? Math.max(0, Math.min(zs[k], raw[k] - drop)) : zs[k]; };
 }

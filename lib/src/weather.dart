@@ -5,7 +5,12 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'hourly_series.dart';
 import 'om_cache.dart';
+import 'rain_snow.dart';
+
+export 'hourly_series.dart' show pickSeries;
+export 'rain_snow.dart';
 
 /// Météo via Open-Meteo (gratuit, sans clé, usage non commercial).
 
@@ -540,8 +545,6 @@ class PointWeather {
   }
 }
 
-double _d(dynamic v) => (v as num?)?.toDouble() ?? double.nan;
-
 List<T> _col<T>(
   Map<String, dynamic> h,
   String k,
@@ -605,27 +608,28 @@ PointWeather parsePointWeather(
   final h = j['hourly'] as Map<String, dynamic>;
   final times = (h['time'] as List).cast<String>();
   final n = times.length;
-  final temp = _col(h, 'temperature_2m', _d, n);
-  final app = _col(h, 'apparent_temperature', _d, n);
-  final pp = _col(h, 'precipitation_probability', _d, n);
-  final pr = _col(h, 'precipitation', _d, n);
+  final temp = _col(h, 'temperature_2m', seriesValue, n);
+  final app = _col(h, 'apparent_temperature', seriesValue, n);
+  final pp = _col(h, 'precipitation_probability', seriesValue, n);
+  final pr = _col(h, 'precipitation', seriesValue, n);
   final wc = _col(h, 'weather_code', (v) => (v as num?)?.toInt(), n);
-  final cc = _col(h, 'cloud_cover', _d, n);
-  final ws = _col(h, 'wind_speed_10m', _d, n);
-  final wd = _col(h, 'wind_direction_10m', _d, n);
-  final wg = _col(h, 'wind_gusts_10m', _d, n);
-  final fl = _col(h, 'freezing_level_height', _d, n);
-  final sd = _col(h, 'snow_depth', _d, n);
-  final sf = _col(h, 'snowfall', _d, n);
-  final rn = _col(h, 'rain', _d, n);
-  final sh = _col(h, 'showers', _d, n);
+  final cc = _col(h, 'cloud_cover', seriesValue, n);
+  final ws = _col(h, 'wind_speed_10m', seriesValue, n);
+  final wd = _col(h, 'wind_direction_10m', seriesValue, n);
+  final wg = _col(h, 'wind_gusts_10m', seriesValue, n);
+  final fl = _col(h, 'freezing_level_height', seriesValue, n);
+  final sd = _col(h, 'snow_depth', seriesValue, n);
+  final sf = _col(h, 'snowfall', seriesValue, n);
+  final rn = _col(h, 'rain', seriesValue, n);
+  final sh = _col(h, 'showers', seriesValue, n);
   final day = _col(h, 'is_day', (v) => v is num ? v != 0 : null, n);
-  final sun = _col(h, 'sunshine_duration', _d, n);
-  final low = _col(h, 'cloud_cover_low', _d, n);
-  final mid = _col(h, 'cloud_cover_mid', _d, n);
-  final high = _col(h, 'cloud_cover_high', _d, n);
+  final sun = _col(h, 'sunshine_duration', seriesValue, n);
+  final low = _col(h, 'cloud_cover_low', seriesValue, n);
+  final mid = _col(h, 'cloud_cover_mid', seriesValue, n);
+  final high = _col(h, 'cloud_cover_high', seriesValue, n);
   final levels = [
-    for (final l in cloudPressureLevels) _col(h, 'cloud_cover_${l}hPa', _d, n),
+    for (final l in cloudPressureLevels)
+      _col(h, 'cloud_cover_${l}hPa', seriesValue, n),
   ];
 
   final t0 = now ?? DateTime.now();
@@ -823,9 +827,6 @@ Map<String, Map<String, dynamic>> splitModels(
   };
 }
 
-double _first(Iterable<double> vs) =>
-    vs.firstWhere((v) => !v.isNaN, orElse: () => double.nan);
-
 /// Compile plusieurs prévisions, de la plus précise à la moins précise :
 /// pour chaque heure et chaque variable, la valeur du premier modèle qui la
 /// donne.
@@ -841,7 +842,7 @@ PointWeather mergeChain(WeatherModel model, List<PointWeather> ws) {
   final hours = <HourlyWeather>[];
   for (final t in times) {
     final xs = [for (final m in byTime) ?m[t]];
-    double f(double Function(HourlyWeather) g) => _first(xs.map(g));
+    double f(double Function(HourlyWeather) g) => firstKnown(xs.map(g));
     final src = xs.firstWhere(
       (x) => !x.temperature.isNaN,
       orElse: () => xs.first,
@@ -902,7 +903,7 @@ PointWeather mergeChain(WeatherModel model, List<PointWeather> ws) {
     daily: dailyFromHours(hours.where((x) => x.hasData).toList()),
     sunrises: sr,
     sunsets: ss,
-    freshSnow3d: _first(ws.map((w) => w.freshSnow3d)),
+    freshSnow3d: firstKnown(ws.map((w) => w.freshSnow3d)),
   );
 }
 
@@ -968,8 +969,13 @@ const snowWaterModel = 'ecmwf_ifs025';
 double parseSnowDensity(Map<String, dynamic> j, {DateTime? now}) {
   final h = j['hourly'] as Map<String, dynamic>? ?? const {};
   final times = (h['time'] as List? ?? const []).cast<String>();
-  final water = _col(h, 'snow_depth_water_equivalent', _d, times.length);
-  final depth = _col(h, 'snow_depth', _d, times.length);
+  final water = _col(
+    h,
+    'snow_depth_water_equivalent',
+    seriesValue,
+    times.length,
+  );
+  final depth = _col(h, 'snow_depth', seriesValue, times.length);
   final t0 = now ?? DateTime.now();
   var out = double.nan;
   for (var i = 0; i < times.length; i++) {
@@ -1108,26 +1114,6 @@ double _stepAtLeast(double v) =>
   );
 }
 
-/// Série d'une variable : avec plusieurs modèles, pour chaque heure la
-/// valeur du premier (le plus précis) qui la donne.
-List<double> pickSeries(
-  Map<String, dynamic> h,
-  String key,
-  List<String> models,
-) {
-  if (models.length == 1) {
-    return [for (final v in (h[key] as List?) ?? const []) _d(v)];
-  }
-  final series = [
-    for (final m in models) (h['${key}_$m'] as List?) ?? const [],
-  ];
-  final n = series.fold<int>(0, (a, s) => math.max(a, s.length));
-  return [
-    for (var k = 0; k < n; k++)
-      _first([for (final s in series) k < s.length ? _d(s[k]) : double.nan]),
-  ];
-}
-
 /// Récupère une grille d'environ [cols] x [rows] points couvrant la zone
 /// visible.
 Future<WeatherGrid> fetchWeatherGrid({
@@ -1235,49 +1221,6 @@ Future<WeatherGrid> fetchWeatherGrid({
     dLat: g.dLat,
     dLon: g.dLon,
   );
-}
-
-/// Neige fraîche d'Open-Meteo : 1 mm d'eau donne 0,7 cm de neige (7 cm pour
-/// 10 mm).
-const snowCmPerMm = 0.7;
-
-/// Part de neige d'après la température (°C) : tout en neige jusqu'à 0 °C,
-/// tout en pluie à partir de 2 °C. 0 si elle est inconnue.
-double snowShareFromTemperature(double t) =>
-    t.isNaN ? 0 : ((2 - t) / 2).clamp(0.0, 1.0);
-
-/// Part de neige de chaque heure : celle du premier modèle qui donne à la fois
-/// des précipitations et la neige (les deux doivent venir du même modèle), à
-/// défaut d'après la température.
-List<double> snowShareSeries(Map<String, dynamic> h, List<String> models) {
-  final mm = pickSeries(h, 'precipitation', models);
-  final temp = pickSeries(h, 'temperature_2m', models);
-  double at(List? l, int k) => l != null && k < l.length ? _d(l[k]) : double.nan;
-  final byModel = [
-    for (final s in models.length == 1 ? [''] : [for (final m in models) '_$m'])
-      (h['precipitation$s'] as List?, h['snowfall$s'] as List?),
-  ];
-  return [
-    for (var k = 0; k < mm.length; k++)
-      if (!(mm[k] > 0))
-        0
-      else
-        _first([
-          for (final (p, s) in byModel)
-            at(p, k) > 0 && !at(s, k).isNaN
-                ? precipSnowShare(at(p, k), at(s, k))
-                : double.nan,
-          snowShareFromTemperature(at(temp, k)),
-        ]),
-  ];
-}
-
-/// Part des précipitations [mm] tombée en neige, d'après la neige
-/// fraîche [snowCm] du même modèle ([snowCmPerMm]). 0 si rien ne tombe ou
-/// si le modèle ne donne pas la neige.
-double precipSnowShare(double mm, double snowCm) {
-  if (mm.isNaN || mm <= 0 || snowCm.isNaN || snowCm <= 0) return 0;
-  return math.min(1, snowCm / snowCmPerMm / mm);
 }
 
 /// Codes météo WMO -> (emoji, libellé).

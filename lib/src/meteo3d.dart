@@ -119,6 +119,10 @@ Future<String> meteo3dHtml(LatLng point, String? name, SpotMode mode) async {
         '<!--MAPLIBRE_CSS-->',
         '<style>$css</style>\n<script>window.SPOT_START=$start;</script>',
       )
+      .replaceFirst(
+        '<!--SPOT_RULES-->',
+        '<script>window.SPOT_RAIN_SNOW=${jsonEncode(rainSnowRule)};</script>',
+      )
       .replaceFirst('<!--MAPLIBRE_JS-->', '<script>$js</script>');
 }
 

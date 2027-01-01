@@ -554,7 +554,7 @@ double Function(LatLng) snowShareFrom(
           );
     if (!share.isNaN) return share;
     final deg = ht < 0 ? double.nan : mean(temp!, p, (c) => c.values[ht]);
-    return deg.isNaN ? 0 : ((2 - deg) / 2).clamp(0.0, 1.0);
+    return snowShareFromTemperature(deg);
   };
 }
 

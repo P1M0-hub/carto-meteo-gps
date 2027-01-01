@@ -1,0 +1,185 @@
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../menu/flux.dart';
+import '../weather.dart';
+import 'avalanche_layer.dart';
+import 'colour_layers.dart';
+import 'huts_layer.dart';
+import 'map_layer.dart';
+import 'outings_layer.dart';
+import 'slopes_layer.dart';
+import 'webcams_layer.dart';
+import 'wind_stations_layer.dart';
+
+/// Toutes les couches de la carte : lesquelles sont allumées, dans quel ordre
+/// elles se dessinent, et leurs réglages gardés pour chaque mode.
+///
+/// Ajouter une couche : son fichier dans ce dossier, sa place ici, et son nom
+/// dans menu/flux.dart.
+class MapLayers extends ChangeNotifier {
+  MapLayers(this.host) {
+    for (final l in [host.opacity, ..._band]) {
+      l.addListener(notifyListeners);
+    }
+    for (final l in _band) {
+      l.init();
+    }
+  }
+
+  final MapHost host;
+  late final colours = ColourLayers(host);
+  late final balises = WindStationsMapLayer(
+    host,
+    windShown: () => colours.field == WeatherField.wind,
+  );
+  late final avalanche = AvalancheLayer(host);
+  late final slopes = SlopesLayer(host);
+  late final outings = OutingsLayer(host);
+  late final webcams = WebcamsLayer(host);
+  late final huts = HutsLayer(host);
+
+  /// Ordre des lignes du bandeau.
+  late final _band = <MapLayer>[
+    colours,
+    balises,
+    avalanche,
+    slopes,
+    outings,
+    webcams,
+    huts,
+  ];
+  late final _switches = {
+    for (final l in _band.whereType<SwitchLayer>()) l.id: l,
+  };
+
+  bool _isOn(MapLayer l) => l is SwitchLayer ? l.on : colours.on;
+  Iterable<MapLayer> get _on => _band.where(_isOn);
+
+  /// Couches proposées dans le menu, dans un ordre fixe.
+  List<String> get menu => [
+    for (final id in fluxOf(host.mode))
+      if (_switches[id]?.available ?? true) id,
+  ];
+
+  /// Une couche météo, neige ou avalanche est-elle affichée ? (le fond passe
+  /// alors en gris). Sorties, pentes, webcams et refuges gardent le fond choisi.
+  bool get coversMap => colours.on || avalanche.on;
+
+  bool isOn(String id) => _switches[id]?.on ?? colours.field?.name == id;
+
+  /// Allume ou éteint une couche depuis le menu.
+  Future<void> toggle(String id, BuildContext ctx) async {
+    final v = !isOn(id);
+    if (v) await _countUse(id);
+    final l = _switches[id];
+    if (l == null) {
+      // Une seule couche colorée à la fois.
+      colours.show(v ? WeatherField.values.byName(id) : null);
+      return;
+    }
+    if (v && ctx.mounted) await l.beforeOn(ctx);
+    l.show(v);
+  }
+
+  /// Nombre d'activations de chaque couche, par mode.
+  Future<void> _countUse(String id) async {
+    final p = await SharedPreferences.getInstance();
+    final key = 'use_${host.mode.name}_$id';
+    await p.setInt(key, (p.getInt(key) ?? 0) + 1);
+  }
+
+  // -------------------------------------------------------------- Réglages
+
+  void read(SharedPreferences p) {
+    host.opacity.read(p);
+    for (final l in _band) {
+      l.read(p);
+    }
+    notifyListeners();
+  }
+
+  /// Charge les couches gardées allumées, une fois la carte à sa taille.
+  void start() {
+    colours.showSaved(menu);
+    for (final l in _switches.values) {
+      if (l.on) l.start();
+    }
+  }
+
+  Future<void> write(SharedPreferences p) async {
+    await host.opacity.write(p);
+    for (final l in _band) {
+      await l.write(p);
+    }
+  }
+
+  void reset() {
+    for (final l in _band) {
+      l.reset();
+    }
+    notifyListeners();
+  }
+
+  // ----------------------------------------------------------------- Carte
+
+  void onMoved() {
+    for (final l in _on.toList()) {
+      l.onMoved();
+    }
+  }
+
+  void onResume() {
+    for (final l in _on.toList()) {
+      l.onResume();
+    }
+  }
+
+  bool onTap(LatLng p) => avalanche.onTap(p) || colours.onTap(p);
+
+  /// Couleurs, sous les noms de la carte : les pentes au-dessus.
+  List<Widget> surfaces() => _draw([avalanche, colours, slopes], surface: true);
+
+  /// Mesures, sous les traces.
+  List<Widget> measures() => _draw([colours, balises]);
+
+  /// Lieux, au-dessus des traces.
+  List<Widget> places() => _draw([huts, outings, webcams]);
+
+  List<Widget> _draw(List<MapLayer> order, {bool surface = false}) => [
+    for (final l in order)
+      if (_isOn(l)) ...surface ? l.surfaces() : l.points(),
+  ];
+
+  /// Lignes du bandeau des couches affichées.
+  List<Widget> band() => [for (final l in _on) l.band()];
+
+  /// Mentions de source, à la suite de celles du fond [base].
+  List<String> credits(List<String> base) {
+    final out = [...base];
+    for (final c in [
+      if (slopes.on) ...slopes.credits,
+      ...colours.credits,
+      if (balises.on) ...balises.credits,
+      ...colours.radarCredits,
+      for (final l in [avalanche, webcams, huts, outings])
+        if (l.on) ...l.credits,
+    ]) {
+      // « © IGN » : déjà cité avec le fond.
+      if (!out.contains(c) && !base.first.contains(c.replaceFirst('© ', ''))) {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
+  @override
+  void dispose() {
+    for (final l in _band) {
+      l.dispose();
+    }
+    host.opacity.dispose();
+    super.dispose();
+  }
+}

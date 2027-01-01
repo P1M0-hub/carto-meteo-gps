@@ -55,22 +55,11 @@ const Scale snowPrecipScale = [
   (60, Color(0xFF3A1590)),
 ];
 
-/// Type de précipitation d'après la part tombée en neige.
-enum PrecipKind { rain, mixed, snow }
-
-PrecipKind precipKind(double snowShare) => snowShare.isNaN || snowShare < 0.3
-    ? PrecipKind.rain
-    : snowShare > 0.7
-    ? PrecipKind.snow
-    : PrecipKind.mixed;
-
 /// Couleur des précipitations [mm] (mm/h) selon leur type : nuancier pluie,
 /// nuancier neige à partir de la moitié en neige. Null sous 0,2 mm/h.
 Color? precipColor(double mm, double snowShare) {
   if (mm.isNaN || mm < precipitationScale.first.$1) return null;
-  final s = !snowShare.isNaN && snowShare >= 0.5
-      ? snowPrecipScale
-      : precipitationScale;
+  final s = mostlySnow(snowShare) ? snowPrecipScale : precipitationScale;
   Color c = s.first.$2;
   for (final (min, col) in s) {
     if (mm >= min) c = col;
