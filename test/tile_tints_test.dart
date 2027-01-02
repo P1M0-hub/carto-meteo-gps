@@ -59,6 +59,11 @@ void main() {
     // Routes vues de loin.
     expect(winterColor(249, 248, 79, far: true), (249, 248, 79));
     expect(winterColor(249, 177, 77, far: true), (249, 177, 77));
+    // Témoins de la référence (hiver_v4.py).
+    expect(winterColor(200, 120, 60, far: true), (249, 252, 254));
+    expect(winterColor(174, 204, 96, far: true), (223, 239, 243));
+    expect(winterColor(232, 222, 160, far: true), (242, 249, 247));
+    expect(winterColor(170, 60, 20, far: true), (227, 241, 249));
   });
 
   testWidgets('tuile entière : routes et noms comme la référence', (t) async {

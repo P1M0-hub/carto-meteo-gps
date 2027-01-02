@@ -639,6 +639,24 @@ void main() {
     await shot(t, '$n-8-infos');
   });
 
+  scene('neige-ensemble', SpotMode.neige, {}, (t, n) async {
+    for (final (name, c, z) in const [
+      ('arc', LatLng(45.9, 8.5), 5.6),
+      ('sud', LatLng(45.3, 6.6), 7.0),
+      ('nord', LatLng(45.4, 6.4), 8.0),
+      ('pres', LatLng(45.9, 6.7), 9.2),
+      ('fondu', LatLng(45.9, 6.7), 9.5),
+      ('topo', LatLng(45.9, 6.7), 10.0),
+    ]) {
+      await move(t, c, z);
+      await shot(t, '$n-$name');
+    }
+    await move(t, const LatLng(45.4, 6.4), 8);
+    await sun(t);
+    await tap(t, find.text('Pluie'));
+    await shot(t, '$n-pluie');
+  });
+
   // TRACES : une vraie réponse de l'IGN, autour de La Grave.
   scene(
     'neige-traces',

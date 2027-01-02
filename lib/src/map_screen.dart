@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'alps_overview.dart';
 import 'couches/layer_info.dart';
 import 'couches/map_layer.dart';
 import 'couches/map_layers.dart';
@@ -1543,13 +1544,15 @@ class _MapScreenState extends State<MapScreen> {
                           Colors.transparent,
                           BlendMode.dst,
                         ),
-                  child: TileLayer(
-                    key: ValueKey('${base.id}${tint?.name ?? ''}'),
-                    tileProvider: baseTiles(base, tint),
-                    urlTemplate: base.urlTemplate,
-                    maxNativeZoom: base.maxNativeZoom,
-                    userAgentPackageName: appUserAgent,
-                  ),
+                  child: tint == TileTint.winter
+                      ? WinterBase(base: base, userAgent: appUserAgent)
+                      : TileLayer(
+                          key: ValueKey('${base.id}${tint?.name ?? ''}'),
+                          tileProvider: baseTiles(base, tint),
+                          urlTemplate: base.urlTemplate,
+                          maxNativeZoom: base.maxNativeZoom,
+                          userAgentPackageName: appUserAgent,
+                        ),
                 ),
                 for (final o in overlaysFor(base.id))
                   if (_settings.overlayIds.contains(o.id))
@@ -1561,6 +1564,7 @@ class _MapScreenState extends State<MapScreen> {
                       userAgentPackageName: appUserAgent,
                     ),
                 ..._layers.surfaces(),
+                if (tint == TileTint.winter) const OverviewNames(),
                 // Noms des villes et routes en noir par-dessus les couleurs.
                 if (_grey)
                   IgnorePointer(

@@ -23,14 +23,15 @@ import 'tile_names.dart';
 /// réaffiche sans attendre ([KeptTileImage]) ; dans le navigateur, la couleur
 /// est refaite à l'affichage ([TintedImage]).
 enum TileTint {
-  winter('couleurs d\'hiver', 'hiver1'),
-  soft('adouci', 'doux1');
+  winter('couleurs d\'hiver', 'hiver1', 'hiver2'),
+  soft('adouci', 'doux1', 'doux1');
 
-  const TileTint(this.label, this.stored);
+  const TileTint(this.label, this.stored, this.storedFar);
   final String label;
 
-  /// Nom des tuiles gardées. Changer le numéro quand les couleurs changent.
-  final String stored;
+  /// Nom des tuiles gardées, de près et de loin ([farZoom]). Changer le numéro
+  /// quand les couleurs changent.
+  final String stored, storedFar;
 }
 
 /// Couleurs du fond [base] en mode [mode] ; null : celles d'origine.
@@ -116,6 +117,9 @@ double _road(int r, int g, int b, bool far) {
   // l'altitude.
   final brown = far ? c((r - b - 30) / 60) : 0.0;
   l += (math.min(1, r / 255 * 1.15) - l) * brown;
+  // Ombres plus claires, pour suivre la carte d'ensemble (alps_overview.dart).
+  // Reconnaît aussi le brun très foncé, mais pas le noir des noms.
+  if (far) l += (1 - l) * .45 * c(((r - b) / math.max(r, 30) - .12) / .2);
   // Nature du pixel, avec des passages progressifs. Le 45 : sans lui, les
   // forêts au soleil (jaune-beige) deviendraient grises.
   final green = c(math.min(g - r + 45, g - b - 25) / 30) * (1 - brown);
@@ -298,7 +302,9 @@ class _TopoTileProvider extends OfflineTileProvider {
     final c = coordinates, tint = this.tint;
     if (!kIsWeb) {
       return KeptTileImage(
-        name: '${tint?.stored ?? 'origine'}_${c.z}_${c.x}_${c.y}',
+        name:
+            '${(c.z <= farZoom ? tint?.storedFar : tint?.stored) ?? 'origine'}'
+            '_${c.z}_${c.x}_${c.y}',
         tint: tint,
         far: c.z <= farZoom,
         cancelled: cancelLoading,

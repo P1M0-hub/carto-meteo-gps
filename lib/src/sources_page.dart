@@ -143,6 +143,18 @@ class SourcesPage extends StatelessWidget {
       '1 à 9 km',
     ],
     [
+      'Carte d\'ensemble des Alpes (Spot Neige, vue de loin)',
+      'Routes, lacs, frontières et noms : © OpenStreetMap contributors (ODbL), '
+          'obtenus par Overture Maps (16 décembre 2026). Relief : Terrain '
+          'Tiles de Mapzen (AWS Open Data) ; Europe terrain data produced '
+          'using Copernicus data and information funded by the European Union '
+          '- EU-DEM layers ; Austria terrain data © offene Daten Österreichs – '
+          'Digitales Geländemodell (DGM) Österreich ; SRTM terrain data '
+          'courtesy of the U.S. Geological Survey',
+      'OpenStreetMap, Mapzen',
+      '—',
+    ],
+    [
       'Sorties ski de rando',
       'Sorties publiées sur camptocamp.org et ses sites partenaires '
           '(skitour.fr, gipfelbuch.ch, bivouak.net, gulliver.it, '

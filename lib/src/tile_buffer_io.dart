@@ -12,6 +12,7 @@ import 'tile_buffer.dart';
 const _maxAge = Duration(days: 30);
 const _index = 'index.txt';
 const _pref = 'tileBufferMb';
+final _outdated = RegExp(r'^hiver1_(\d|10)_');
 
 /// Les tuiles gardées : un fichier par tuile et, à côté, leurs consultations.
 class TileBuffer {
@@ -60,8 +61,9 @@ class TileBuffer {
       if (f is! File) continue;
       final name = f.uri.pathSegments.last;
       if (name == _index) continue;
-      if (name.endsWith('.tmp')) {
-        await f.delete(); // écriture interrompue
+      // Écriture interrompue ; anciennes couleurs d'hiver de loin.
+      if (name.endsWith('.tmp') || _outdated.hasMatch(name)) {
+        await f.delete();
         continue;
       }
       final s = await f.stat();
