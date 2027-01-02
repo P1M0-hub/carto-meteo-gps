@@ -11,7 +11,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'kept_files.dart';
 import 'layers.dart';
+import 'om_cache.dart';
 
 /// Cartes hors ligne : les tuiles téléchargées sont rangées dans le dossier
 /// de l'app (`tiles/couche/z/x/y`) et lues avant le réseau.
@@ -25,6 +27,7 @@ Future<void> initOffline() async {
   try {
     final base = await getApplicationSupportDirectory();
     _tilesDir = Directory('${base.path}/tiles');
+    await initKept(base);
   } catch (_) {}
 }
 
@@ -119,7 +122,25 @@ class OfflineZone {
     required this.maxZoom,
     required this.sources,
     required this.date,
+    this.point,
+    this.content = const [],
+    this.missing = const [],
+    this.updated,
+    this.complete = true,
   });
+
+  /// « Préparer sa sortie » : lieu de la météo, contenu demandé, ce qui n'a
+  /// pas pu être chargé, et heure des données (voir trip/trip_prep.dart).
+  final LatLng? point;
+  final List<String> content;
+  final List<String> missing;
+  final DateTime? updated;
+
+  /// Faux tant que le téléchargement n'est pas allé au bout.
+  final bool complete;
+
+  bool get isTrip => content.isNotEmpty;
+
   final String name;
   final LatLngBounds bounds;
   final int minZoom;
@@ -152,6 +173,14 @@ class OfflineZone {
     'maxZoom': maxZoom,
     'sources': sources,
     'date': date.toIso8601String(),
+    if (isTrip) ...{
+      'lat': point?.latitude,
+      'lon': point?.longitude,
+      'content': content,
+      'missing': missing,
+      'updated': updated?.toIso8601String(),
+      'complete': complete,
+    },
   };
 
   static OfflineZone fromJson(Map<String, dynamic> j) => OfflineZone(
@@ -164,6 +193,13 @@ class OfflineZone {
     maxZoom: (j['maxZoom'] as num).toInt(),
     sources: (j['sources'] as List).cast<String>(),
     date: DateTime.tryParse('${j['date']}') ?? DateTime.now(),
+    point: j['lat'] is num && j['lon'] is num
+        ? LatLng((j['lat'] as num).toDouble(), (j['lon'] as num).toDouble())
+        : null,
+    content: (j['content'] as List? ?? const []).cast<String>(),
+    missing: (j['missing'] as List? ?? const []).cast<String>(),
+    updated: DateTime.tryParse('${j['updated']}'),
+    complete: j['complete'] as bool? ?? true,
   );
 }
 
@@ -181,7 +217,7 @@ Future<List<OfflineZone>> loadZones() async {
   }
 }
 
-Future<void> _saveZones(List<OfflineZone> zones) async {
+Future<void> saveZones(List<OfflineZone> zones) async {
   final p = await SharedPreferences.getInstance();
   await p.setString(
     'offlineZones',
@@ -200,10 +236,29 @@ Future<int> offlineSize() async {
   return total;
 }
 
-/// Supprime une zone et ses tuiles.
+/// Prévisions gardées : celles des sorties encore préparées.
+Future<void> keepTripWeather(List<OfflineZone> zones) => omKeepPoints([
+  for (final z in zones)
+    if (z.content.contains('meteo')) ?z.point,
+]);
+
+/// Supprime une zone et ses tuiles, sauf celles d'une autre zone.
 Future<void> deleteZone(OfflineZone zone) async {
+  final zones = await loadZones();
+  zones.removeWhere((z) => z.name == zone.name && z.date == zone.date);
+  await saveZones(zones);
+  if (zone.isTrip) {
+    await keepTripWeather(zones);
+    await deleteKept(Kept.huts, hutsKeyOf(zone));
+  }
   for (final id in zone.sources) {
+    final used = {
+      for (final o in zones)
+        if (o.sources.contains(id) && o.bounds.isOverlapping(zone.bounds))
+          ...tilesFor(o.bounds, o.minZoom, o.maxZoom),
+    };
     for (final (z, x, y) in tilesFor(zone.bounds, zone.minZoom, zone.maxZoom)) {
+      if (used.contains((z, x, y))) continue;
       final f = _tileFile(id, z, x, y);
       if (f != null && f.existsSync()) {
         try {
@@ -212,10 +267,10 @@ Future<void> deleteZone(OfflineZone zone) async {
       }
     }
   }
-  final zones = await loadZones();
-  zones.removeWhere((z) => z.name == zone.name && z.date == zone.date);
-  await _saveZones(zones);
 }
+
+/// Liste des refuges d'une zone, parmi les données gardées.
+String hutsKeyOf(OfflineZone z) => 'zone ${z.date.toIso8601String()}';
 
 /// Écart minimum entre deux demandes, tous téléchargements confondus : reste
 /// sous les 600 demandes par minute de swisstopo (wmts.geo.admin.ch).
@@ -241,7 +296,12 @@ class TileDownloader extends ChangeNotifier {
 
   void cancel() => _cancel = true;
 
-  Future<void> run(OfflineZone zone, List<OfflineSource> sources) async {
+  /// [save] : ajoute la zone à la liste à la fin.
+  Future<void> run(
+    OfflineZone zone,
+    List<OfflineSource> sources, {
+    bool save = true,
+  }) async {
     if (_tilesDir == null) {
       error = 'Téléchargement impossible sur cet appareil.';
       notifyListeners();
@@ -301,11 +361,11 @@ class TileDownloader extends ChangeNotifier {
     }
     // Arrêté en route : la zone est gardée, marquée incomplète, pour que ses
     // tuiles restent supprimables. Relancée, elle remplace l'ancienne.
-    if (done > 0) {
+    if (save && done > 0) {
       final zones = await loadZones();
       zones.removeWhere(zone.sameArea);
       zones.add(_cancel ? zone.incomplete() : zone);
-      await _saveZones(zones);
+      await saveZones(zones);
     }
     running = false;
     notifyListeners();

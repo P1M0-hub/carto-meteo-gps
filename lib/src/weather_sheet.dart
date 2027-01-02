@@ -526,7 +526,35 @@ class _WeatherPageState extends State<WeatherPage> {
                           ),
                         );
                       }
-                      return _content(context, snap.data!);
+                      final content = _content(context, snap.data!);
+                      final at = widget.debugWeather == null
+                          ? weatherFetchedAt(widget.point)
+                          : null;
+                      // Le plus long délai normal entre deux mises à jour ;
+                      // au-delà, la prévision est relue sans réseau.
+                      if (at == null ||
+                          DateTime.now().difference(at) < omMaxAge) {
+                        return content;
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Prévision chargée '
+                              '${DateFormat('EEEE d MMMM à HH:mm', 'fr_FR').format(at)}, '
+                              'pas mise à jour depuis.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: spotYellow,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          content,
+                        ],
+                      );
                     },
                   ),
                   _webcams(context),

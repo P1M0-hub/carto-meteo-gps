@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import 'kept_files.dart';
 import 'outings.dart';
 import 'spot_server.dart';
 
@@ -71,6 +72,34 @@ class Hut {
 
   /// « Fermé », « Détruit »… ; nul si utilisable ou inconnu.
   final String? closed;
+
+  Map<String, dynamic> toJson() => {
+    'c2c': c2cId,
+    'ri': riId,
+    'url': riUrl,
+    'name': name,
+    'kind': kind.name,
+    'lat': position.latitude,
+    'lon': position.longitude,
+    'ele': elevation,
+    'region': region,
+    'closed': closed,
+  };
+
+  static Hut fromJson(Map<String, dynamic> j) => Hut(
+    c2cId: j['c2c'] as int?,
+    riId: j['ri'] as int?,
+    riUrl: j['url'] as String?,
+    name: '${j['name']}',
+    kind: HutKind.values.byName('${j['kind']}'),
+    position: LatLng(
+      (j['lat'] as num).toDouble(),
+      (j['lon'] as num).toDouble(),
+    ),
+    elevation: j['ele'] as int?,
+    region: j['region'] as String?,
+    closed: j['closed'] as String?,
+  );
 
   String? get c2cUrl =>
       c2cId == null ? null : 'https://www.camptocamp.org/waypoints/$c2cId';
@@ -456,15 +485,27 @@ class HutsResult {
   final String? missing;
 }
 
+/// Une fiche ([keep]) reste sur l'appareil, pour la relire sans réseau.
+Future<http.Response> _fetch(
+  http.Client c,
+  Uri uri, {
+  Map<String, String>? headers,
+  required bool keep,
+}) {
+  Future<http.Response> get() =>
+      c.get(uri, headers: headers).timeout(const Duration(seconds: 25));
+  return keep ? keptGet(Kept.huts, uri, get) : get();
+}
+
 Future<Map> _getRi(http.Client c, String path, Map<String, String> q) async {
-  final res = await c
-      .get(
-        Uri.parse('$_riApi/$path').replace(
-          queryParameters: {...q, 'format': 'geojson', 'format_texte': 'texte'},
-        ),
-        headers: kIsWeb ? null : {'User-Agent': outingsUserAgent},
-      )
-      .timeout(const Duration(seconds: 25));
+  final res = await _fetch(
+    c,
+    Uri.parse('$_riApi/$path').replace(
+      queryParameters: {...q, 'format': 'geojson', 'format_texte': 'texte'},
+    ),
+    headers: kIsWeb ? null : {'User-Agent': outingsUserAgent},
+    keep: path == 'point',
+  );
   if (res.statusCode != 200) {
     throw Exception('refuges.info a répondu ${res.statusCode}');
   }
@@ -475,15 +516,15 @@ Future<Map> _getRi(http.Client c, String path, Map<String, String> q) async {
 
 Future<Map> _get(http.Client c, String path, Map<String, String> q) async {
   final viaServer = serverHas('huts');
-  final res = await c
-      .get(
-        viaServer
-            ? serverUri('c2c', {'path': path, ...q})
-            : Uri.parse('$_api$path')
-                  .replace(queryParameters: q.isEmpty ? null : q),
-        headers: viaServer ? null : {'User-Agent': outingsUserAgent},
-      )
-      .timeout(const Duration(seconds: 25));
+  final res = await _fetch(
+    c,
+    viaServer
+        ? serverUri('c2c', {'path': path, ...q})
+        : Uri.parse('$_api$path')
+              .replace(queryParameters: q.isEmpty ? null : q),
+    headers: viaServer ? null : {'User-Agent': outingsUserAgent},
+    keep: path.startsWith('/waypoints/'),
+  );
   if (res.statusCode != 200) {
     throw Exception('Camptocamp a répondu ${res.statusCode}');
   }

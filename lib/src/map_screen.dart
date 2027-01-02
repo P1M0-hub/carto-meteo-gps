@@ -41,6 +41,10 @@ import 'settings.dart';
 import 'snow.dart';
 import 'spot_brand.dart';
 import 'tracking.dart';
+import 'trip/trip_button.dart';
+import 'trip/trip_frame.dart';
+import 'trip/trip_prep.dart';
+import 'trip/trip_sheets.dart';
 import 'weather.dart' show useModelOf;
 import 'weather_sheet.dart';
 import 'tile_tints.dart';
@@ -129,6 +133,12 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Icônes météogramme et 3D sous le lieu choisi : 10 secondes.
   bool _placeActions = false;
+
+  /// « Préparer sa sortie » : le cadre est posé sur la carte.
+  bool _framing = false;
+
+  /// Zone préparée dont le contour est affiché.
+  OfflineZone? _shownZone;
   Timer? _placeActionsHide;
   List<TrackPoint>? _shownTrack;
   bool _follow = false;
@@ -153,6 +163,10 @@ class _MapScreenState extends State<MapScreen> {
         mounted && await explainLocation(context, kind);
     _recorder.addListener(_onRecorder);
     mapDownload.addListener(_onMapDownload);
+    if (!kIsWeb) {
+      tripPrep.addListener(_onTrip);
+      tripPrep.load();
+    }
     _recorder.onPoint = _onRecordedPoint;
     _life = AppLifecycleListener(
       onHide: _recorder.flush,
@@ -383,6 +397,7 @@ class _MapScreenState extends State<MapScreen> {
     _layers.dispose();
     _recorder.removeListener(_onRecorder);
     mapDownload.removeListener(_onMapDownload);
+    tripPrep.removeListener(_onTrip);
     leftHanded.removeListener(_refresh);
     shownSorties.removeListener(_onShownSorties);
     _share?.dispose();
@@ -656,6 +671,143 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
   }
+
+  // ---------------------------------------------------- Préparer sa sortie
+
+  void _onTripButton() {
+    if (tripPrep.running) {
+      showTripProgress(context, tripPrep);
+    } else if (tripPrep.zones.isEmpty) {
+      _startFrame();
+    } else {
+      showTripZones(
+        context,
+        tripPrep,
+        onShow: _showZone,
+        onUpdate: _runTrip,
+        onNew: _startFrame,
+      );
+    }
+  }
+
+  void _startFrame() => setState(() {
+    _framing = true;
+    _follow = false;
+    _shownZone = null;
+  });
+
+  Future<void> _chooseTripContent(LatLngBounds b) async {
+    // Le lieu choisi, s'il est dans le cadre ; sinon le milieu de la zone.
+    final place = _place;
+    final inside = place != null && b.contains(place.point);
+    final point = inside ? place.point : b.center;
+    final name = ValueNotifier(
+      inside && place.name != 'Point choisi' ? place.name : 'Ma zone',
+    );
+    if (name.value == 'Ma zone') {
+      unawaited(
+        reverseGeocode(point).then((n) {
+          if (n != null) name.value = n;
+        }, onError: (_) {}),
+      );
+    }
+    final zone = await showTripContent(
+      context,
+      bounds: b,
+      name: name,
+      point: point,
+      base: _viewLayer,
+      // Pentes, avalanches et refuges sont des couches de Spot Neige.
+      parts: _neige ? TripPart.values : const [TripPart.carte, TripPart.meteo],
+    );
+    if (zone == null || !mounted) return;
+    setState(() => _framing = false);
+    await _runTrip(zone);
+  }
+
+  Future<void> _runTrip(OfflineZone zone) {
+    setState(() => _shownZone = zone);
+    return tripPrep.run(zone);
+  }
+
+  /// Montre la zone avec sa carte, la seule qui s'affiche sans réseau.
+  void _showZone(OfflineZone z) {
+    final base = allBaseLayers
+        .where((l) => z.sources.contains(l.id))
+        .firstOrNull;
+    final change = base != null && base.id != _viewLayer.id;
+    if (change) _settings.update(() => _settings.layer = base);
+    setState(() {
+      _shownZone = z;
+      _follow = false;
+    });
+    _map.fitCamera(
+      CameraFit.bounds(
+        bounds: z.bounds,
+        padding: const EdgeInsets.fromLTRB(30, 70, 30, 260),
+        maxZoom: z.maxZoom.toDouble(),
+      ),
+    );
+    if (change) _say('Fond de carte : ${base.name}, celui de la zone.');
+  }
+
+  void _say(String text) => ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  /// Annonce la fin de la préparation.
+  bool _wasPreparing = false;
+  void _onTrip() {
+    final ended = _wasPreparing && !tripPrep.running;
+    _wasPreparing = tripPrep.running;
+    if (!mounted) return;
+    final z = tripPrep.current;
+    if (_shownZone != null && z == null) setState(() => _shownZone = null);
+    if (!ended || z == null) return;
+    _say(
+      !z.complete
+          ? 'Téléchargement de ${z.name} arrêté. Le sac à dos permet de le '
+                'reprendre.'
+          : z.missing.isNotEmpty
+          ? '${z.name} : téléchargement fini, mais il manque des données. Le '
+                'sac à dos dit lesquelles.'
+          : '${z.name} est prête, même sans réseau.',
+    );
+  }
+
+  /// Contour jaune et nom de la zone préparée.
+  List<Widget> _zoneLayers(OfflineZone z) => [
+    PolygonLayer(
+      polygons: [
+        Polygon(
+          points: [
+            z.bounds.northWest,
+            z.bounds.northEast,
+            z.bounds.southEast,
+            z.bounds.southWest,
+          ],
+          borderColor: spotYellow,
+          borderStrokeWidth: 2.5,
+        ),
+      ],
+    ),
+    MarkerLayer(
+      markers: [
+        Marker(
+          point: z.bounds.northWest,
+          width: 180,
+          height: 30,
+          alignment: Alignment.topRight,
+          child: IgnorePointer(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TripLabel(z.name),
+            ),
+          ),
+        ),
+      ],
+    ),
+  ];
 
   Future<void> _toggleRecording() async {
     if (_recorder.recording) {
@@ -1248,10 +1400,22 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _panel(bool open) => ListenableBuilder(
-    listenable: _layers.live,
+    listenable: Listenable.merge([_layers.live, if (!kIsWeb) tripPrep]),
     builder: (context, _) {
       final place = _place;
       return BottomPanel(
+        status: !kIsWeb && tripPrep.running
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
+                child: Text(
+                  '${tripPrep.current?.name ?? 'Ma zone'} · encore '
+                  '${tripPrep.remaining}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14),
+                ),
+              )
+            : null,
         open: open,
         layers: _layers.infos(),
         time: _layers.colours.timeLine,
@@ -1289,6 +1453,8 @@ class _MapScreenState extends State<MapScreen> {
               onTap: () => _withPlace(_showFace),
               child: const Icon(Icons.landscape, color: Colors.white, size: 25),
             ),
+          // Version web : pas de téléchargement.
+          if (!kIsWeb) TripButton(prep: tripPrep, onTap: _onTripButton),
           // Version web : pas de position, réservée à l'appli Android.
           if (!kIsWeb)
             PanelButton(
@@ -1353,9 +1519,12 @@ class _MapScreenState extends State<MapScreen> {
     final base = _viewLayer, tint = _tint;
     return PopScope(
       // Pendant un enregistrement, le retour Android demande avant de fermer.
-      canPop: !_recorder.recording,
+      // Le cadre posé, il le retire.
+      canPop: !_recorder.recording && !_framing,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _confirmQuit();
+        if (didPop) return;
+        if (_framing) return setState(() => _framing = false);
+        _confirmQuit();
       },
       child: Scaffold(
         body: Stack(
@@ -1426,6 +1595,7 @@ class _MapScreenState extends State<MapScreen> {
                 if (_allShown case final all when all.isNotEmpty)
                   ..._shownTrackLayers(all),
                 ..._layers.places(),
+                if (_shownZone case final z? when !_framing) ..._zoneLayers(z),
                 // Trace en cours d'enregistrement, au-dessus des couches météo
                 // et des sorties, juste sous la position.
                 if (_recorder.points.isNotEmpty) ..._liveTrackLayers(pos),
@@ -1546,7 +1716,17 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ],
             ),
-            _controls(context, stats),
+            if (_framing)
+              Positioned.fill(
+                child: TripFrame(
+                  map: _map,
+                  start: _place?.point,
+                  onClose: () => setState(() => _framing = false),
+                  onChoose: _chooseTripContent,
+                ),
+              )
+            else
+              _controls(context, stats),
           ],
         ),
       ),

@@ -5,6 +5,7 @@ import 'dart:ui' show Color;
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import 'kept_files.dart';
 import 'om_cache.dart';
 import 'spot_server.dart';
 import 'weather.dart';
@@ -16,10 +17,11 @@ Future<dynamic> _getJson(
   Uri uri, {
   Map<String, String>? headers,
   String source = 'Le serveur',
+  Kept? keep,
 }) async {
-  final res = await http
-      .get(uri, headers: headers)
-      .timeout(const Duration(seconds: 25));
+  Future<http.Response> get() =>
+      http.get(uri, headers: headers).timeout(const Duration(seconds: 25));
+  final res = keep == null ? await get() : await keptGet(keep, uri, get);
   if (res.statusCode == 429) {
     throw Exception('$source : trop de demandes, réessayez plus tard');
   }
@@ -248,6 +250,7 @@ Future<AvalancheDay?> _fetchDay(DateTime day) async {
         '/eaws_bulletins/$d/$d.ratings.json',
       ),
       source: 'EAWS',
+      keep: Kept.avalanche,
     );
     final m = (j as Map)['maxDangerRatings'] as Map? ?? const {};
     final ratings = <String, int>{
@@ -274,6 +277,7 @@ Future<AvalancheData> fetchAvalanche() async {
             '/micro-regions/${c}_micro-regions.geojson.json',
           ),
           source: 'EAWS',
+          keep: Kept.avalanche,
         ).catchError((_) => null),
     ]);
     if (files.every((j) => j == null)) {
@@ -286,6 +290,7 @@ Future<AvalancheData> fetchAvalanche() async {
       final j = await _getJson(
         Uri.https('regions.avalanches.org', '/micro-regions_names/fr.json'),
         source: 'EAWS',
+        keep: Kept.avalanche,
       );
       _namesCache = {
         for (final e in (j as Map).entries) '${e.key}': '${e.value}',

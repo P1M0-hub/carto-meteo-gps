@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../hut_sheet.dart';
 import '../huts.dart';
+import '../trip/trip_prep.dart';
 import 'layer_info.dart';
 import 'map_layer.dart';
 
@@ -80,8 +81,15 @@ class HutsLayer extends SwitchLayer {
         _msg = notes.isEmpty ? null : notes.join(' · ');
       });
     } catch (_) {
-      if (mounted && req == _req) {
-        update(() => _msg = 'Refuges indisponibles (réseau ?)');
+      // Sans réseau : ceux des sorties préparées.
+      final kept = await keptHuts(b);
+      if (mounted && on && req == _req) {
+        update(() {
+          if (kept.isNotEmpty) _list = kept;
+          _msg = kept.isNotEmpty
+              ? 'sans réseau, ceux de la sortie préparée'
+              : 'Refuges indisponibles (réseau ?)';
+        });
       }
     } finally {
       if (mounted && req == _req) update(() => _loading = false);

@@ -27,9 +27,13 @@ class BottomPanel extends StatelessWidget {
     required this.actions,
     required this.onSun,
     required this.onSunLong,
+    this.status,
   });
 
   final bool open;
+
+  /// Ligne tout en haut, pendant un téléchargement.
+  final Widget? status;
 
   /// Couches affichées ; le panneau montre la première.
   final List<LayerInfo> layers;
@@ -107,6 +111,7 @@ class BottomPanel extends StatelessWidget {
     ];
     List<Widget> sided(List<Widget> l) => left ? l.reversed.toList() : l;
     return [
+      if (status != null && !typing && !oneLine) status!,
       if (wide && (layer != null || time != null))
         Row(
           children: [

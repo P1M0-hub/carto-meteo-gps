@@ -97,6 +97,31 @@ const _maxStoredChars = 3000000;
 const _prefsKey = 'omCache.v1';
 const _callsKey = 'omCalls';
 
+/// Points des sorties préparées (« lat,lon », 3 décimales) : leurs prévisions
+/// restent sur l'appareil plusieurs jours, pour s'afficher sans réseau.
+Set<String> _kept = {};
+const _keptKey = 'omKept';
+const omKeptAge = Duration(days: 6);
+
+bool _isKept(String key) => _kept.contains(key.split('@').last);
+
+/// Remplace la liste des points à garder.
+Future<void> omKeepPoints(Iterable<LatLng> points) async {
+  await _load();
+  _kept = {
+    for (final p in points) '${_fmt(p.latitude, 3)},${_fmt(p.longitude, 3)}',
+  };
+  final p = await SharedPreferences.getInstance();
+  await p.setStringList(_keptKey, _kept.toList());
+  _scheduleSave();
+}
+
+/// Écrit tout de suite, sans attendre les deux secondes habituelles.
+Future<void> omSaveNow() {
+  _saveTimer?.cancel();
+  return _save();
+}
+
 /// Pour les tests : vide tout et change la source du temps.
 @visibleForTesting
 void omCacheReset() {
@@ -104,9 +129,17 @@ void omCacheReset() {
   _runs.clear();
   _metaPending.clear();
   _loaded = true;
+  _kept = {};
   _blockedUntil = null;
   omCallsToday.value = 0;
   _callsDay = '';
+}
+
+/// Pour les tests : comme un nouveau lancement, tout est relu de l'appareil.
+@visibleForTesting
+void omForgetForTest() {
+  omCacheReset();
+  _loaded = false;
 }
 
 /// Pour les tests : impose l'heure de disponibilité du dernier run.
@@ -126,6 +159,7 @@ Future<void> _load() async {
   _loaded = true;
   try {
     final p = await SharedPreferences.getInstance();
+    _kept = (p.getStringList(_keptKey) ?? const []).toSet();
     final raw = p.getString(_prefsKey);
     if (raw != null) {
       final j = jsonDecode(raw);
@@ -137,7 +171,8 @@ Future<void> _load() async {
           final t = DateTime.fromMillisecondsSinceEpoch(
             (v['t'] as num?)?.toInt() ?? 0,
           );
-          if (now.difference(t) > omMaxAge) continue;
+          final max = _isKept('${e.key}') ? omKeptAge : omMaxAge;
+          if (now.difference(t) > max) continue;
           final data = v['j'];
           if (data is Map<String, dynamic>) {
             _mem['${e.key}'] = _Entry(t, data);
@@ -163,9 +198,14 @@ void _scheduleSave() {
 
 Future<void> _save() async {
   try {
-    // Les plus récentes d'abord, jusqu'à la taille maximale.
+    // Les sorties préparées, puis les plus récentes, jusqu'à la taille
+    // maximale.
+    int rank(String k) => _isKept(k) ? 0 : 1;
     final entries = _mem.entries.toList()
-      ..sort((a, b) => b.value.fetched.compareTo(a.value.fetched));
+      ..sort((a, b) {
+        final r = rank(a.key) - rank(b.key);
+        return r != 0 ? r : b.value.fetched.compareTo(a.value.fetched);
+      });
     final out = <String, dynamic>{};
     var size = 0;
     for (final e in entries) {

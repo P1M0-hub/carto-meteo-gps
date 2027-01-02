@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'kept_files.dart';
 import 'snow.dart';
 
 /// Texte complet du bulletin d'avalanche d'un massif, au format CAAML v6 :
@@ -341,8 +342,12 @@ Future<dynamic> _get(Uri uri, http.Client? client) async {
       DateTime.now().difference(hit.$1) < const Duration(minutes: 20)) {
     return hit.$2;
   }
-  final res = await (client?.get(uri) ?? http.get(uri)).timeout(
-    const Duration(seconds: 15),
+  final res = await keptGet(
+    Kept.avalanche,
+    uri,
+    () => (client?.get(uri) ?? http.get(uri)).timeout(
+      const Duration(seconds: 15),
+    ),
   );
   if (res.statusCode != 200) {
     throw Exception('${uri.host} a répondu ${res.statusCode}');

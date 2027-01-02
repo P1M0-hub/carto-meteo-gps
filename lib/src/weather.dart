@@ -994,6 +994,12 @@ Future<PointWeather> fetchWeather(
   }
 }
 
+/// Heure à laquelle la prévision de [p] a été chargée (null : pas encore).
+DateTime? weatherFetchedAt(LatLng p) {
+  final m = selectedModel.value;
+  return omFetchedAt([p], _pointParams, m.isCompiled ? m.chain : [m.id]);
+}
+
 // ---------------------------------------------------------------------------
 // Quantité d'eau contenue dans la neige au sol.
 
