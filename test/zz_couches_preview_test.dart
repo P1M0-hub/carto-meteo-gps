@@ -638,7 +638,7 @@ void main() {
     await t.tapAt(at(t, 46.3, 7.6));
     await shot(t, '$n-7-zone');
     await back(t);
-    await tap(t, find.byTooltip('Sources et infos'));
+    await tap(t, find.text('Sources et infos'));
     await shot(t, '$n-8-infos');
   });
 
@@ -686,6 +686,11 @@ void main() {
       await tap(t, find.text('Val Thorens'));
       await sun(t);
       await shot(t, '$n-2');
+      await tap(t, find.text('Pluie'));
+      await sun(t);
+      await shot(t, '$n-3');
+      await tap(t, find.byTooltip(RegExp('la légende')));
+      await shot(t, '$n-4');
     },
   );
 

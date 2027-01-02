@@ -343,6 +343,10 @@ void main() {
 
   testWidgets('du sac à dos au contenu, puis retour au cadre', (t) async {
     await open(t, const Size(360, 760));
+    // Le sac à dos apparaît avec un lieu choisi.
+    expect(button, findsNothing);
+    await t.tapAt(const Offset(150, 250));
+    await settle(t);
     await shot(t, '1-bouton');
     await t.tap(button);
     await settle(t);

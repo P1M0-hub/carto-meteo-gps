@@ -115,14 +115,14 @@ class TripButton extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
             child: SizedBox(
-              width: 46,
-              height: 48,
+              width: RoundBadge.button,
+              height: RoundBadge.button,
               child: Stack(
                 alignment: Alignment.center,
                 children: prep.running
                     ? [
                         SizedBox.square(
-                          dimension: 42,
+                          dimension: 44,
                           child: CircularProgressIndicator(
                             value: prep.percent / 100,
                             strokeWidth: 4,
@@ -141,11 +141,14 @@ class TripButton extends StatelessWidget {
                         ),
                       ]
                     : [
-                        const RoundBadge(size: 40, child: BackpackIcon()),
+                        const RoundBadge(
+                          size: RoundBadge.button,
+                          child: BackpackIcon(size: 28),
+                        ),
                         if (ready)
                           const Positioned(
                             right: 0,
-                            bottom: 2,
+                            bottom: 0,
                             child: CircleAvatar(
                               radius: 8.5,
                               backgroundColor: spotYellow,

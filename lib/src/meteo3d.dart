@@ -11,6 +11,7 @@ import 'country_grid.dart';
 import 'meteo3d_bridge.dart';
 import 'meteo3d_frame.dart'
     if (dart.library.js_interop) 'meteo3d_frame_web.dart';
+import 'logos.dart';
 import 'place_actions.dart';
 import 'settings.dart' show SpotMode;
 import 'satellite_snow.dart' show askSatelliteUpdate;
@@ -225,7 +226,10 @@ class _Meteo3dPageState extends State<Meteo3dPage> {
               message: 'Météogramme',
               child: GestureDetector(
                 onTap: widget.onGram ?? () => Navigator.of(context).maybePop(),
-                child: const RoundBadge(size: 42, child: GramIcon(size: 24)),
+                child: const RoundBadge(
+                  size: 42,
+                  child: LogoIcon(ViewLogo.gram, size: 29),
+                ),
               ),
             ),
           ),

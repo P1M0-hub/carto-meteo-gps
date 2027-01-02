@@ -10,6 +10,7 @@ import 'geocoding.dart';
 import 'info_button.dart';
 import 'faces3d.dart';
 import 'meteo3d.dart';
+import 'logos.dart';
 import 'place_actions.dart';
 import 'radar_point.dart';
 import 'meteogram.dart';
@@ -465,7 +466,7 @@ class _WeatherPageState extends State<WeatherPage> {
                         ActionChip(
                           avatar: const RoundBadge(
                             size: 24,
-                            child: Text3d(fontSize: 9),
+                            child: LogoIcon(ViewLogo.meteo3d, size: 17),
                           ),
                           label: const Text('Météo en 3D'),
                           onPressed: () async {
@@ -485,7 +486,10 @@ class _WeatherPageState extends State<WeatherPage> {
                       // Relief précis autour du point (Spot V3 test).
                       if (faces3dAvailable)
                         ActionChip(
-                          avatar: const Icon(Icons.landscape, size: 20),
+                          avatar: const RoundBadge(
+                            size: 24,
+                            child: LogoIcon(ViewLogo.face, size: 16),
+                          ),
                           label: const Text('Face en 3D'),
                           onPressed: () async {
                             final name = await _name;

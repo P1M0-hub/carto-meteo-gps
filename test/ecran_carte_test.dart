@@ -62,6 +62,10 @@ void main() {
   final legend = find.byTooltip(RegExp('la légende'));
   const phone = Size(412, 892);
 
+  // Le lieu choisi a les mêmes logos, sur la carte.
+  Finder button(String tip) =>
+      find.descendant(of: bottom, matching: find.byTooltip(tip));
+
   testWidgets('le modèle et la légende s\'ouvrent sans le menu latéral', (
     t,
   ) async {
@@ -83,17 +87,12 @@ void main() {
       (await SharedPreferences.getInstance()).getBool('basOuvert'),
       isFalse,
     );
-    // Le trait blanc est entre la recherche et les boutons.
-    final y = t.getCenter(find.byKey(const ValueKey('trait'))).dy;
-    expect(y, greaterThan(t.getCenter(find.byType(TextField)).dy));
-    expect(y, lessThan(t.getCenter(sun).dy));
     await close(t);
   });
 
   testWidgets('le soleil ouvre et ferme la colonne', (t) async {
     await open(t, phone);
     expect(column, findsNothing);
-    expect(find.text('3D'), findsOneWidget);
     await tap(t, sun);
     expect(column, findsOneWidget);
     await tap(t, sun);
@@ -134,7 +133,7 @@ void main() {
     await settle(t);
     expect(t.getCenter(column).dx, lessThan(100));
     expect(t.getCenter(sun).dx, lessThan(100));
-    expect(t.getCenter(find.text('3D')).dx, greaterThan(300));
+    expect(t.getCenter(find.byType(TextField)).dx, greaterThan(200));
     await close(t);
 
     leftHanded.value = false;
@@ -143,33 +142,73 @@ void main() {
     await close(t);
   });
 
-  testWidgets('tout en bas, une ligne : 3D, météogramme, position, soleil', (
-    t,
-  ) async {
+  testWidgets('les logos dans l\'ordre, puis le trait, la recherche, l\'étoile '
+      'et le soleil', (t) async {
     addTearDown(() => leftHanded.value = false);
+    addTearDown(() => recentPlaces.value = const []);
+    recentPlaces.value = const [
+      Place(name: 'La Grave', point: LatLng(45.045, 6.306)),
+    ];
     for (final size in const [Size(320, 568), phone, Size(1280, 760)]) {
       leftHanded.value = false;
       await open(t, size, {'field_neige': 'precipitation'});
-      final row = [
-        find.byTooltip('Vue 3D'),
-        find.byTooltip('Météogramme'),
-        find.byTooltip('Ma position'),
+      final logos = [
+        button('Météogramme'),
+        button('Vue 3D'),
+        button('Préparer sa sortie'),
+        button('Ma position'),
+      ];
+      final search = [
+        find.byType(TextField),
+        button('Lieux favoris et derniers lieux'),
         sun,
       ];
-      List<double> xs() => [for (final f in row) t.getCenter(f).dx];
-      expect(xs(), [...xs()]..sort());
-      for (final f in row) {
-        expect(t.getCenter(f).dy, closeTo(t.getCenter(sun).dy, 2));
-        expect(
-          t.getCenter(f).dy - t.getCenter(find.byType(TextField)).dy,
-          greaterThan(40),
-        );
+      final line = t.getCenter(find.byKey(const ValueKey('trait'))).dy;
+      for (final row in [logos, search]) {
+        List<double> xs() => [for (final f in row) t.getCenter(f).dx];
+        expect(xs(), [...xs()]..sort());
+        leftHanded.value = true;
+        await settle(t);
+        expect(xs().reversed, [...xs()]..sort());
+        leftHanded.value = false;
+        await settle(t);
+        for (final f in row) {
+          final y = t.getCenter(f).dy;
+          expect(y, closeTo(t.getCenter(row.first).dy, 2));
+          expect(y, row == logos ? lessThan(line) : greaterThan(line));
+        }
       }
-      leftHanded.value = true;
-      await settle(t);
-      expect(xs().reversed, [...xs()]..sort());
+      expect(t.getSize(logos.first).width, 46);
       await close(t);
     }
+  });
+
+  testWidgets('un seul flux à la fois ; les repères s\'ajoutent', (t) async {
+    await open(t, phone, {'field_neige': 'precipitation', 'avalanche': true});
+    List<String> shown() => [
+      for (final i in t.widget<BottomPanel>(bottom).layers) i.id,
+    ];
+    // Deux flux gardés d'une ancienne version : un seul reste.
+    expect(shown(), ['precipitation']);
+    await tap(t, sun);
+    await tap(t, find.text('Refuges'));
+    await tap(t, find.text('Avalan.'));
+    expect(shown(), ['avalanche', 'huts']);
+    await tap(t, find.text('Vent'));
+    expect(shown(), ['wind', 'huts']);
+    await tap(t, find.text('Vent'));
+    expect(shown(), ['huts']);
+    await close(t);
+  });
+
+  testWidgets('« Sources et infos » sous la légende', (t) async {
+    await open(t, phone, {'field_neige': 'precipitation'});
+    final info = find.text('Sources et infos');
+    expect(info, findsNothing);
+    await tap(t, legend);
+    await tap(t, info);
+    expect(find.text('Mentions'), findsOneWidget);
+    await close(t);
   });
 
   testWidgets('à l\'ouverture, le dernier lieu est choisi', (t) async {
@@ -186,25 +225,32 @@ void main() {
     await close(t);
   });
 
-  testWidgets('sans lieu choisi, météogramme et 3D sont gris', (t) async {
+  testWidgets('sans lieu : pas de logos, un message dans la recherche', (
+    t,
+  ) async {
     await open(t, phone);
-    PanelButton button(String tip) => t.widget(
-      find.byWidgetPredicate((w) => w is PanelButton && w.tip == tip),
-    );
-    expect(button('Vue 3D').enabled, isFalse);
-    expect(button('Météogramme').enabled, isFalse);
-    expect(button('Ma position').enabled, isTrue);
-    await tap(t, find.byTooltip('Météogramme'));
-    expect(find.textContaining('Choisis d\'abord un lieu'), findsOneWidget);
+    final invite = find.textContaining('Choisis un lieu', findRichText: true);
+    final line = find.byKey(const ValueKey('trait'));
+    final views = ['Météogramme', 'Vue 3D', 'Préparer sa sortie'].map(button);
+    expect(invite, findsOneWidget);
+    expect(line, findsNothing);
+    for (final v in views) {
+      expect(v, findsNothing);
+    }
+    expect(button('Ma position'), findsOneWidget);
+    final low = t.getSize(bottom).height;
     await t.tapAt(const Offset(150, 300));
     await settle(t);
-    expect(button('Vue 3D').enabled, isTrue);
-    expect(button('Météogramme').enabled, isTrue);
-    // Le « i » est dans la barre de recherche.
-    expect(
-      t.getCenter(find.byTooltip('Sources et infos')).dy,
-      closeTo(t.getCenter(find.byType(TextField)).dy, 2),
-    );
+    expect(invite, findsNothing);
+    expect(line, findsOneWidget);
+    for (final v in views) {
+      expect(v, findsOneWidget);
+    }
+    expect(button('Ma position'), findsOneWidget);
+    expect(t.getSize(bottom).height, greaterThan(low + 50));
+    await tap(t, find.byTooltip('Retirer ce lieu'));
+    expect(invite, findsOneWidget);
+    expect(t.getSize(bottom).height, low);
     await close(t);
   });
 
@@ -278,6 +324,10 @@ void main() {
     testWidgets('${size.width.round()}×${size.height.round()} : tout tient', (
       t,
     ) async {
+      addTearDown(() => recentPlaces.value = const []);
+      recentPlaces.value = const [
+        Place(name: 'La Grave', point: LatLng(45.045, 6.306)),
+      ];
       await open(t, size, {
         'field_neige': 'precipitation',
         'avalanche': true,
@@ -297,7 +347,7 @@ void main() {
         expect(items, findsNWidgets(14));
         for (final e in items.evaluate()) {
           final r = t.getRect(find.byWidget(e.widget));
-          expect(r.height, greaterThanOrEqualTo(22));
+          expect(r.height, greaterThanOrEqualTo(20));
           expect(box.contains(r.topLeft), isTrue);
           expect(box.contains(r.bottomRight), isTrue);
         }

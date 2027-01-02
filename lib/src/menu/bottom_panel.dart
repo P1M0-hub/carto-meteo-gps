@@ -7,11 +7,12 @@ import '../settings.dart';
 import '../spot_brand.dart';
 import 'flux.dart';
 
-/// Panneau du bas : la couche et son modèle, le temps, la recherche, et tout
-/// en bas, sous un trait blanc, la ligne des boutons ([actions], puis le
-/// soleil, qui ouvre le menu latéral). Un bouton de couleurs, sur la ligne de la
-/// couche, montre ensemble le modèle et la légende. Sans couche, il ne reste que la recherche et les
-/// boutons ; sans couche qui dépend de l'heure, pas de barre de défilement.
+/// Panneau du bas : la couche et son modèle, le temps, la ligne
+/// des logos ([actions]) puis, sous un trait blanc, la recherche, l'étoile et le
+/// soleil, qui ouvre le menu latéral. Un bouton de couleurs, sur la ligne de la
+/// couche, montre ensemble le modèle et la légende. Sans
+/// couche, il ne reste que les logos et la recherche ; sans couche qui dépend de
+/// l'heure, pas de barre de défilement.
 ///
 /// Le panneau ne connaît pas la carte : il montre ce qu'on lui donne et
 /// prévient par ses fonctions « on… ».
@@ -30,6 +31,7 @@ class BottomPanel extends StatelessWidget {
     required this.actions,
     required this.onSun,
     required this.onSunLong,
+    required this.onInfo,
     this.status,
   });
 
@@ -53,14 +55,17 @@ class BottomPanel extends StatelessWidget {
   final VoidCallback onLayer;
   final ValueChanged<LayerInfo> onChoices;
 
-  /// Boutons à côté du soleil, dans l'ordre.
+  /// Logos au-dessus de la recherche, dans l'ordre ; aucun sans lieu choisi.
   final List<Widget> actions;
   final VoidCallback onSun;
   final VoidCallback onSunLong;
 
+  /// Sources et infos, avec la légende.
+  final VoidCallback onInfo;
+
   /// Largeur à partir de laquelle tout tient sur trois lignes, et largeur
   /// maximale.
-  static const _threeLines = 620.0;
+  static const _threeLines = 560.0;
   static const maxWidth = 760.0;
 
   @override
@@ -112,11 +117,7 @@ class BottomPanel extends StatelessWidget {
     final left = leftHanded.value;
     // Téléphone couché : la hauteur manque, les boutons suivent la recherche.
     final oneLine = wide && MediaQuery.sizeOf(context).height < 480;
-    final legendBeside = wide && !oneLine && legendBox != null;
-    final buttons = [
-      ...actions,
-      _Sun(onTap: onSun, onLongPress: onSunLong, open: open),
-    ];
+    final sun = _Sun(onTap: onSun, onLongPress: onSunLong, open: open);
     List<Widget> sided(List<Widget> l) => left ? l.reversed.toList() : l;
     return [
       if (status != null && !typing && !oneLine) status!,
@@ -132,57 +133,64 @@ class BottomPanel extends StatelessWidget {
         if (layer != null) _layerLine(layer),
       ],
       if (layer?.alert case final alert?) _alert(alert, layer!.zoomIn),
-      if (!legendBeside && legendBox != null)
+      if (legendOpen && layer != null) ...[
+        if (!wide && legendBox != null) legendBox,
         Padding(
-          padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
-          child: legendBox,
-        ),
-      if (legendOpen && layer?.message != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Text(
-            layer!.message!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Colors.white70),
-          ),
-        ),
-      ?layer?.controls,
-      if (time != null) ...[if (!wide) TimeArrows(time), TimeSlider(time)],
-      SizedBox(
-        height: 48,
-        child: Row(
-          children: sided([
-            if (legendBeside) ...[
-              SizedBox(width: 300, child: search),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: legendBox,
-                ),
-              ),
-            ] else
-              Expanded(child: search),
-            if (oneLine && !typing)
-              for (final b in buttons)
-                Padding(padding: const EdgeInsets.only(left: 6), child: b),
-          ]),
-        ),
-      ),
-      if (!oneLine && !typing) ...[
-        Container(
-          key: const ValueKey('trait'),
-          height: 2,
-          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-          color: Colors.white,
-        ),
-        SizedBox(
-          height: 48,
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: sided(buttons),
+            children: [
+              if (wide && legendBox != null) ...[
+                Expanded(
+                  flex: 2,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: legendBox,
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              if (!wide || layer.message != null)
+                Expanded(
+                  child: Text(
+                    layer.message ?? '',
+                    style: const TextStyle(fontSize: 12, color: Colors.white70),
+                  ),
+                ),
+              const SizedBox(width: 8),
+              _InfoButton(onInfo),
+            ],
           ),
         ),
       ],
+      ?layer?.controls,
+      if (time != null) ...[if (!wide) TimeArrows(time), TimeSlider(time)],
+      if (!oneLine && !typing && actions.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: sided(actions),
+          ),
+        ),
+        Container(
+          key: const ValueKey('trait'),
+          height: 2,
+          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+          color: Colors.white,
+        ),
+      ],
+      SizedBox(
+        height: 50,
+        child: Row(
+          children: sided([
+            Expanded(child: search),
+            const SizedBox(width: 8),
+            if (oneLine && !typing)
+              for (final b in actions) ...[b, const SizedBox(width: 8)],
+            sun,
+          ]),
+        ),
+      ),
       SizedBox(
         height: 13,
         child: Align(
@@ -295,17 +303,16 @@ class BottomPanel extends StatelessWidget {
 
   /// Ouvre et ferme la légende, ou le texte court d'une couche sans légende.
   List<Widget> _legendButton(LayerInfo layer) => [
-    if (layer.views.isEmpty || layer.legend != null || layer.message != null)
-      _LegendButton(
-        name: layer.legend == null
-            ? 'les détails'
-            : layer.views.isEmpty && layer.onChoice != null
-            ? 'le modèle et la légende'
-            : 'la légende',
-        colours: layer.legend != null,
-        open: legendOpen,
-        onTap: onLegend,
-      ),
+    _LegendButton(
+      name: layer.legend == null
+          ? 'les détails'
+          : layer.views.isEmpty && layer.onChoice != null
+          ? 'le modèle et la légende'
+          : 'la légende',
+      colours: layer.legend != null,
+      open: legendOpen,
+      onTap: onLegend,
+    ),
   ];
 
   static const _busy = Padding(
@@ -529,6 +536,29 @@ class _LegendButton extends StatelessWidget {
   }
 }
 
+/// « Sources et infos » : ce que montre la couche, et les sources.
+class _InfoButton extends StatelessWidget {
+  const _InfoButton(this.onTap);
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    onPressed: onTap,
+    style: OutlinedButton.styleFrom(
+      foregroundColor: Colors.white,
+      side: const BorderSide(color: Colors.white54),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      minimumSize: const Size(0, 34),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    icon: const Icon(Icons.info_outline, size: 19, color: spotYellow),
+    label: const Text(
+      'Sources et infos',
+      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
 /// Vues d'une couche, côte à côte ; celle qui est affichée en jaune.
 class _Views extends StatelessWidget {
   const _Views(this.layer);
@@ -585,18 +615,15 @@ class _Views extends StatelessWidget {
   );
 }
 
-/// Bouton rond de la ligne du bas, de la taille du soleil. Gris si [enabled]
-/// est faux ; [onTap] dit alors ce qui manque.
+/// Bouton rond de la ligne des logos.
 class PanelButton extends StatelessWidget {
   const PanelButton({
     super.key,
     required this.tip,
     required this.onTap,
     required this.child,
-    this.enabled = true,
   });
   final String tip;
-  final bool enabled;
   final VoidCallback onTap;
   final Widget child;
 
@@ -605,24 +632,12 @@ class PanelButton extends StatelessWidget {
     message: tip,
     child: Semantics(
       button: true,
-      enabled: enabled,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: SizedBox(
-          width: 46,
-          height: 48,
-          child: Center(
-            child: enabled
-                ? RoundBadge(size: 40, child: child)
-                : Opacity(
-                    opacity: 0.4,
-                    child: ColorFiltered(
-                      colorFilter: ColorFilter.saturation(0),
-                      child: RoundBadge(size: 40, child: child),
-                    ),
-                  ),
-          ),
+        child: SizedBox.square(
+          dimension: RoundBadge.button,
+          child: RoundBadge(size: RoundBadge.button, child: child),
         ),
       ),
     ),
@@ -648,7 +663,7 @@ class _Sun extends StatelessWidget {
     label: open ? 'Fermer les couches' : 'Ouvrir les couches',
     child: SizedBox(
       width: 46,
-      height: 48,
+      height: 50,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -656,7 +671,7 @@ class _Sun extends StatelessWidget {
             layout: SpotLayout(
               origin: Offset.zero,
               scale: 1,
-              dot: const Rect.fromLTWH(2, 3, 42, 42),
+              dot: const Rect.fromLTWH(0, 2, 46, 46),
             ),
             pulses: 3,
             onTap: onTap,

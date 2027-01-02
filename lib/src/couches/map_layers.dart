@@ -74,18 +74,22 @@ class MapLayers extends ChangeNotifier {
 
   bool isOn(String id) => _switches[id]?.on ?? colours.field?.name == id;
 
-  /// Allume ou éteint une couche depuis le menu.
+  /// Allume ou éteint une couche depuis le menu. Les flux (météo, neige,
+  /// avalanche) couvrent la carte : en choisir un éteint l'autre. Les repères
+  /// (pentes, refuges, webcams…) s'ajoutent.
   Future<void> toggle(String id, BuildContext ctx) async {
     final v = !isOn(id);
     if (v) await _countUse(id);
     if (v) _last = id;
     final l = _switches[id];
     if (l == null) {
-      // Une seule couche colorée à la fois.
+      // Un seul flux à la fois.
+      if (v && avalanche.on) avalanche.show(false);
       colours.show(v ? WeatherField.values.byName(id) : null);
       return;
     }
     if (v && ctx.mounted) await l.beforeOn(ctx);
+    if (v && l == avalanche) colours.show(null);
     l.show(v);
   }
 
@@ -109,6 +113,8 @@ class MapLayers extends ChangeNotifier {
   /// Charge les couches gardées allumées, une fois la carte à sa taille.
   void start() {
     colours.showSaved(menu);
+    // Réglages d'avant : deux flux allumés ensemble.
+    if (colours.on && avalanche.on) avalanche.show(false);
     for (final l in _switches.values) {
       if (l.on) l.start();
     }

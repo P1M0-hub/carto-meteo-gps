@@ -8,7 +8,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'favorites.dart';
+import 'place_actions.dart' show RoundBadge;
 import 'places_offline.dart';
+import 'settings.dart';
 import 'spot_brand.dart';
 
 /// Recherche de lieu par son nom : d'abord dans la base embarquée
@@ -187,7 +189,8 @@ class PlaceSearchBar extends StatefulWidget {
     this.height = 44,
     this.near,
     this.onCleared,
-    this.onInfo,
+    this.onLocate,
+    this.locateIcon = Icons.my_location,
   });
 
   /// Lieu affiché dans le champ (null : champ vide).
@@ -201,8 +204,9 @@ class PlaceSearchBar extends StatefulWidget {
   /// Le lieu affiché est retiré.
   final VoidCallback? onCleared;
 
-  /// Petit « i » au bout de la barre : sources et infos de la carte.
-  final VoidCallback? onInfo;
+  /// « Ma position », dans la barre tant qu'aucun lieu n'est choisi.
+  final VoidCallback? onLocate;
+  final IconData locateIcon;
 
   @override
   State<PlaceSearchBar> createState() => _PlaceSearchBarState();
@@ -523,12 +527,13 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
         ),
       ),
     );
+    final invite = widget.place == null && !_focus.hasFocus;
     final bar = Container(
       height: h,
       padding: const EdgeInsets.only(left: 4, right: 4),
-      decoration: const ShapeDecoration(
-        shape: StadiumBorder(),
-        color: Colors.white12,
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        color: invite ? spotYellow.withValues(alpha: .18) : Colors.white12,
       ),
       child: Row(
         children: [
@@ -540,19 +545,28 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
           ),
           const SizedBox(width: 2),
           Expanded(
-            child: TextField(
-              controller: _ctrl,
-              focusNode: _focus,
-              textInputAction: TextInputAction.search,
-              cursorColor: spotYellow,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-              decoration: const InputDecoration.collapsed(
-                hintText: 'Chercher un lieu, un sommet',
-                hintStyle: TextStyle(color: Colors.white60, fontSize: 15),
-              ),
-              onChanged: _changed,
-              onSubmitted: _submitted,
-              onTapOutside: (_) => _focus.unfocus(),
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                TextField(
+                  controller: _ctrl,
+                  focusNode: _focus,
+                  textInputAction: TextInputAction.search,
+                  cursorColor: spotYellow,
+                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                  decoration: InputDecoration.collapsed(
+                    hintText: invite ? null : 'Chercher un lieu, un sommet',
+                    hintStyle: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 15,
+                    ),
+                  ),
+                  onChanged: _changed,
+                  onSubmitted: _submitted,
+                  onTapOutside: (_) => _focus.unfocus(),
+                ),
+                if (invite) const IgnorePointer(child: _PlaceInvite()),
+              ],
             ),
           ),
           if (_busy)
@@ -564,30 +578,44 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
                 color: spotYellow,
               ),
             ),
+          if (widget.onLocate case final f? when widget.place == null)
+            button('Ma position', widget.locateIcon, spotYellow, f),
           // Croix : retire le lieu choisi de la carte.
           if (widget.place != null && widget.onCleared != null)
             button('Retirer ce lieu', Icons.close, Colors.white70, _clear),
-          // Étoile : ouvre ou ferme la liste des lieux favoris.
-          TapRegion(
-            groupId: _favGroup,
-            child: button(
-              'Lieux favoris et derniers lieux',
-              _favs ? Icons.star_rounded : Icons.star_outline_rounded,
-              favoriteColor,
-              _toggleFavs,
-            ),
-          ),
-          if (widget.onInfo case final onInfo?)
-            button(
-              'Sources et infos',
-              Icons.info_outline,
-              Colors.white70,
-              onInfo,
-              size: 19,
-            ),
         ],
       ),
     );
+    // Étoile : ouvre ou ferme la liste ; pleine si le lieu est un favori.
+    final star = TapRegion(
+      groupId: _favGroup,
+      child: Tooltip(
+        message: 'Lieux favoris et derniers lieux',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggleFavs,
+          child: ListenableBuilder(
+            listenable: favorites,
+            builder: (_, _) => RoundBadge(
+              size: RoundBadge.button,
+              child: Icon(
+                _favs ||
+                        switch (widget.place) {
+                          final p? => isFavorite(p.point),
+                          _ => false,
+                        }
+                    ? Icons.star_rounded
+                    : Icons.star_outline_rounded,
+                size: 29,
+                color: favoriteColor,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final left = leftHanded.value;
+    final line = [Expanded(child: bar), const SizedBox(width: 8), star];
     // Les lieux trouvés s'affichent dans une fenêtre flottante au-dessus de
     // la barre, par-dessus la carte. Elle compte comme une partie du champ :
     // la toucher ne ferme pas le clavier, et le lieu touché est choisi.
@@ -600,11 +628,11 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
           final w = math.min(MediaQuery.sizeOf(context).width - 20, 440.0);
           return CompositedTransformFollower(
             link: _link,
-            targetAnchor: Alignment.topLeft,
-            followerAnchor: Alignment.bottomLeft,
+            targetAnchor: left ? Alignment.topRight : Alignment.topLeft,
+            followerAnchor: left ? Alignment.bottomRight : Alignment.bottomLeft,
             offset: const Offset(0, -8),
             child: Align(
-              alignment: Alignment.bottomLeft,
+              alignment: left ? Alignment.bottomRight : Alignment.bottomLeft,
               child: SizedBox(
                 width: w,
                 // Toucher ailleurs ferme la liste des favoris.
@@ -619,8 +647,40 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
             ),
           );
         },
-        child: bar,
+        child: Row(children: left ? line.reversed.toList() : line),
       ),
     );
   }
+}
+
+/// Sans lieu choisi, dans la barre de recherche. Demande de François : des
+/// utilisateurs ne savaient pas qu'on peut consulter la météo d'un lieu.
+class _PlaceInvite extends StatelessWidget {
+  const _PlaceInvite();
+
+  @override
+  Widget build(BuildContext context) => const FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text.rich(
+      TextSpan(
+        text: 'Choisis un lieu',
+        style: TextStyle(
+          color: spotYellow,
+          fontSize: 15,
+          height: 1.2,
+          fontWeight: FontWeight.bold,
+        ),
+        children: [
+          TextSpan(
+            text: '\npour voir sa météo, sa 3D et sa face',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

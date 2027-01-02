@@ -37,6 +37,7 @@ import 'menu/map_settings_page.dart';
 import 'menu/menu_theme.dart';
 import 'menu/settings_page.dart';
 import 'offline.dart';
+import 'logos.dart';
 import 'place_actions.dart';
 import 'permissions.dart';
 import 'settings.dart';
@@ -463,21 +464,6 @@ class _MapScreenState extends State<MapScreen> {
 
   void _showFace(Place pl) =>
       openFaces3d(context, pl.point, pl.name == unnamedPlace ? null : pl.name);
-
-  /// Ouvre [show] pour le lieu choisi ; sans lieu, dit comment en choisir un.
-  void _withPlace(void Function(Place) show) {
-    if (_place case final pl?) return show(pl);
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        const SnackBar(
-          duration: Duration(seconds: 3),
-          content: Text(
-            'Choisis d\'abord un lieu : touche la carte ou cherche-le.',
-          ),
-        ),
-      );
-  }
 
   void _show3d(Place pl) => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -1406,6 +1392,9 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  IconData get _positionIcon =>
+      _follow ? Icons.my_location : Icons.location_searching;
+
   Widget _panel(bool open, bool wide) => ListenableBuilder(
     listenable: Listenable.merge([_layers.live, if (!kIsWeb) tripPrep]),
     builder: (context, _) {
@@ -1439,48 +1428,44 @@ class _MapScreenState extends State<MapScreen> {
         onChoices: (LayerInfo l) => showLayerChoices(context, l),
         onSun: () => setState(() => _menuOpen = !open),
         onSunLong: _openSettings,
+        onInfo: _showInfo,
         search: PlaceSearchBar(
           place: place,
           onSelected: _searchPlace,
           onCleared: () => setState(() => _place = null),
-          onInfo: _showInfo,
           near: () => _map.camera.center,
+          onLocate: kIsWeb ? null : _locate,
+          locateIcon: _positionIcon,
         ),
         actions: [
-          if (meteo3dAvailable)
+          if (place != null) ...[
             PanelButton(
-              tip: 'Vue 3D',
-              enabled: place != null,
-              onTap: () => _withPlace(_show3d),
-              child: const Text3d(fontSize: 14),
+              tip: 'Météogramme',
+              onTap: () => _showWeather(place.point, title: place.name),
+              child: const LogoIcon(ViewLogo.gram, size: 32),
             ),
-          PanelButton(
-            tip: 'Météogramme',
-            enabled: place != null,
-            onTap: () =>
-                _withPlace((pl) => _showWeather(pl.point, title: pl.name)),
-            child: const GramIcon(size: 23),
-          ),
-          if (faces3dAvailable)
-            PanelButton(
-              tip: 'Vue des faces',
-              enabled: place != null,
-              onTap: () => _withPlace(_showFace),
-              child: const Icon(Icons.landscape, color: Colors.white, size: 25),
-            ),
-          // Version web : pas de téléchargement.
-          if (!kIsWeb) TripButton(prep: tripPrep, onTap: _onTripButton),
-          // Version web : pas de position, réservée à l'appli Android.
-          if (!kIsWeb)
-            PanelButton(
-              tip: 'Ma position',
-              onTap: _locate,
-              child: Icon(
-                _follow ? Icons.my_location : Icons.location_searching,
-                color: spotYellow,
-                size: 23,
+            if (meteo3dAvailable)
+              PanelButton(
+                tip: 'Vue 3D',
+                onTap: () => _show3d(place),
+                child: const LogoIcon(ViewLogo.meteo3d, size: 32),
               ),
-            ),
+            if (faces3dAvailable)
+              PanelButton(
+                tip: 'Vue des faces',
+                onTap: () => _showFace(place),
+                child: const LogoIcon(ViewLogo.face, size: 31),
+              ),
+            // Version web : ni téléchargement, ni position.
+            if (!kIsWeb) ...[
+              TripButton(prep: tripPrep, onTap: _onTripButton),
+              PanelButton(
+                tip: 'Ma position',
+                onTap: _locate,
+                child: Icon(_positionIcon, color: spotYellow, size: 28),
+              ),
+            ],
+          ],
         ],
       );
     },
