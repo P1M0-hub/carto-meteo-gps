@@ -5,25 +5,32 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'layers.dart';
 import 'offline.dart';
 import 'settings.dart';
+import 'tile_buffer.dart';
 import 'tile_names.dart';
 
 /// OpenTopoMap aux couleurs du mode : d'hiver pour Spot Neige (terrain du
 /// blanc au bleu, forêts pâles, routes en couleur, noms renforcés), adouci pour Spot Vent (terre pâle, mer
 /// gardée, les flèches de vent s'y lisent mieux).
 ///
-/// Les tuiles gardées sur l'appareil restent celles d'origine, communes aux
-/// trois modes ; la couleur est changée à l'affichage.
+/// Sur Android, une tuile déjà vue est gardée dans ses couleurs et se
+/// réaffiche sans attendre ([KeptTileImage]) ; dans le navigateur, la couleur
+/// est refaite à l'affichage ([TintedImage]).
 enum TileTint {
-  winter('couleurs d\'hiver'),
-  soft('adouci');
+  winter('couleurs d\'hiver', 'hiver1'),
+  soft('adouci', 'doux1');
 
-  const TileTint(this.label);
+  const TileTint(this.label, this.stored);
   final String label;
+
+  /// Nom des tuiles gardées. Changer le numéro quand les couleurs changent.
+  final String stored;
 }
 
 /// Couleurs du fond [base] en mode [mode] ; null : celles d'origine.
@@ -191,6 +198,45 @@ void recolor(
   names?.paint(rgba);
 }
 
+/// Travaux sur les tuiles, hors du fil de l'affichage (dans le navigateur,
+/// entre deux images). La tuile demandée en dernier passe d'abord : c'est celle
+/// qu'on regarde. Une tuile qui n'est plus utile est sautée.
+class _Turns {
+  _Turns(this.atOnce, {this.longest});
+  final int atOnce;
+
+  /// Au-delà, les plus anciens travaux en attente sont abandonnés.
+  final int? longest;
+  int _running = 0;
+  final _waiting = <Completer<bool>>[];
+
+  Future<T?> run<T>(Future<T> Function() job, [bool Function()? gone]) async {
+    if (_running >= atOnce) {
+      final turn = Completer<bool>();
+      _waiting.add(turn);
+      if (longest case final n? when _waiting.length > n) {
+        _waiting.removeAt(0).complete(false);
+      }
+      if (!await turn.future) return null;
+    } else {
+      _running++;
+    }
+    try {
+      return gone?.call() ?? false ? null : await job();
+    } finally {
+      // La place passe directement au suivant.
+      if (_waiting.isNotEmpty) {
+        _waiting.removeLast().complete(true);
+      } else {
+        _running--;
+      }
+    }
+  }
+}
+
+final _colouring = _Turns(kIsWeb ? 2 : 3);
+final _saving = _Turns(1, longest: 80);
+
 typedef _Job = ({Uint8List rgba, TileTint tint, int width, bool far});
 
 Uint8List _recolorJob(_Job j) {
@@ -198,42 +244,258 @@ Uint8List _recolorJob(_Job j) {
   return j.rgba;
 }
 
-/// Recolore hors du fil de l'affichage (dans le navigateur, entre deux
-/// images), pour que la carte reste fluide. Deux tuiles à la fois au plus.
-Future<Uint8List> _recolorAside(_Job job) async {
-  while (_running >= 2) {
-    final turn = Completer<void>();
-    _waiting.add(turn);
-    await turn.future;
-  }
-  _running++;
-  try {
-    return await compute(_recolorJob, job);
-  } finally {
-    _running--;
-    if (_waiting.isNotEmpty) _waiting.removeAt(0).complete();
-  }
+typedef _Pixels = ({Uint8List rgba, int width, int height});
+
+_Pixels _paintJob(({Uint8List png, TileTint tint, bool far}) j) {
+  final tile = img
+      .decodePng(j.png)!
+      .convert(format: img.Format.uint8, numChannels: 4);
+  final rgba = tile.getBytes(order: img.ChannelOrder.rgba);
+  recolor(rgba, j.tint, width: tile.width, far: j.far);
+  return (rgba: rgba, width: tile.width, height: tile.height);
 }
 
-int _running = 0;
-final _waiting = <Completer<void>>[];
+Uint8List _pngJob(_Pixels p) => img.encodePng(
+  img.Image.fromBytes(
+    width: p.width,
+    height: p.height,
+    bytes: p.rgba.buffer,
+    bytesOffset: p.rgba.offsetInBytes,
+    numChannels: 4,
+  ).convert(numChannels: 3),
+  level: 4,
+);
 
-/// Tuiles du fond [layerId], recolorées.
-class TintedTileProvider extends OfflineTileProvider {
-  TintedTileProvider(super.layerId, this.tint);
-  final TileTint tint;
+Future<ui.Image> _imageOf(Uint8List rgba, int width, int height) {
+  final done = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    rgba,
+    width,
+    height,
+    ui.PixelFormat.rgba8888,
+    done.complete,
+  );
+  return done.future;
+}
+
+/// Tuiles du fond [base], aux couleurs [tint]. OpenTopoMap passe par la
+/// mémoire tampon de l'appareil.
+TileProvider baseTiles(BaseLayer base, TileTint? tint) =>
+    base.id == 'opentopomap'
+    ? _TopoTileProvider(base.id, tint)
+    : OfflineTileProvider(base.id);
+
+class _TopoTileProvider extends OfflineTileProvider {
+  _TopoTileProvider(super.layerId, this.tint);
+  final TileTint? tint;
 
   @override
   ImageProvider getImageWithCancelLoadingSupport(
     TileCoordinates coordinates,
     TileLayer options,
     Future<void> cancelLoading,
-  ) => TintedImage(
-    super.getImageWithCancelLoadingSupport(coordinates, options, cancelLoading),
-    tint: tint,
-    far: coordinates.z <= farZoom,
-    cancelled: cancelLoading,
-  );
+  ) {
+    final c = coordinates, tint = this.tint;
+    if (!kIsWeb) {
+      return KeptTileImage(
+        name: '${tint?.stored ?? 'origine'}_${c.z}_${c.x}_${c.y}',
+        tint: tint,
+        far: c.z <= farZoom,
+        cancelled: cancelLoading,
+        download: () => topoTile(
+          getTileUrl(c, options),
+          client: tileClient,
+          headers: headers,
+          cancelled: cancelLoading,
+          keep: tint != null,
+        ),
+      );
+    }
+    final original = super.getImageWithCancelLoadingSupport(
+      coordinates,
+      options,
+      cancelLoading,
+    );
+    return tint == null
+        ? original
+        : TintedImage(
+            original,
+            tint: tint,
+            far: c.z <= farZoom,
+            cancelled: cancelLoading,
+          );
+  }
+}
+
+/// La tuile d'origine : celle déjà reçue, sinon demandée au serveur. [keep] :
+/// la garder aussi dans le cache commun des cartes, où un autre mode la
+/// retrouve.
+Future<Uint8List> topoTile(
+  String url, {
+  required http.Client client,
+  required Map<String, String> headers,
+  Future<void>? cancelled,
+  bool keep = true,
+}) async {
+  final cache = BuiltInMapCachingProvider.getOrCreateInstance();
+  Uint8List? old;
+  try {
+    final kept = await cache.getTile(url);
+    if (kept != null && !kept.metadata.isStale) return kept.bytes;
+    old = kept?.bytes;
+  } catch (_) {} // tuile abîmée : redemandée
+  final request = http.AbortableRequest(
+    'GET',
+    Uri.parse(url),
+    abortTrigger: cancelled,
+  )..headers.addAll(headers);
+  final http.Response r;
+  try {
+    r = await http.Response.fromStream(await client.send(request));
+  } on http.ClientException {
+    if (old != null) return old; // hors réseau : mieux qu'un trou
+    rethrow;
+  }
+  if (r.statusCode != 200) {
+    throw NetworkImageLoadException(statusCode: r.statusCode, uri: request.url);
+  }
+  if (keep) {
+    try {
+      await cache.putTile(
+        url: url,
+        metadata: CachedMapTileMetadata.fromHttpHeaders(r.headers),
+        bytes: r.bodyBytes,
+      );
+    } catch (_) {}
+  }
+  return r.bodyBytes;
+}
+
+/// Une tuile de la mémoire tampon, affichée aussitôt ; sinon reçue, colorée,
+/// affichée, puis gardée sous [name].
+@immutable
+class KeptTileImage extends ImageProvider<KeptTileImage> {
+  const KeptTileImage({
+    required this.name,
+    required this.tint,
+    required this.download,
+    this.far = false,
+    this.cancelled,
+  });
+  final String name;
+  final TileTint? tint;
+  final bool far;
+  final Future<Uint8List> Function() download;
+
+  /// Se termine si la tuile n'est plus utile.
+  final Future<void>? cancelled;
+
+  @override
+  Future<KeptTileImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    KeptTileImage key,
+    ImageDecoderCallback decode,
+  ) {
+    var loaded = false, gone = false;
+    void forget() => PaintingBinding.instance.imageCache.evict(key);
+    // Une tuile abandonnée en route ne doit pas rester, vide, en mémoire.
+    cancelled?.then((_) {
+      gone = true;
+      if (!loaded) forget();
+    });
+    return _TileCompleter(() async {
+      try {
+        final image = await _load(decode, () => gone);
+        if (image != null) {
+          loaded = true;
+          return image;
+        }
+      } catch (_) {
+        if (!gone) {
+          scheduleMicrotask(forget);
+          rethrow;
+        }
+      }
+      // Abandonnée : un point transparent.
+      scheduleMicrotask(forget);
+      return _decoded(TileProvider.transparentImage, decode);
+    }());
+  }
+
+  static Future<ui.Image> _decoded(
+    Uint8List bytes,
+    ImageDecoderCallback decode,
+  ) async {
+    final codec = await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    try {
+      return (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  /// null : plus utile.
+  Future<ui.Image?> _load(
+    ImageDecoderCallback decode,
+    bool Function() gone,
+  ) async {
+    final buffer = TileBuffer.instance;
+    final kept = await buffer.read(name);
+    if (gone()) return null;
+    if (kept != null) {
+      try {
+        final image = await _decoded(kept, decode);
+        unawaited(_refresh());
+        return image;
+      } catch (_) {} // tuile abîmée : refaite
+    }
+    final png = await download();
+    if (gone()) return null;
+    final tint = this.tint;
+    if (tint == null) {
+      final image = await _decoded(png, decode);
+      unawaited(buffer.write(name, png));
+      return image;
+    }
+    final px = await _colouring.run(
+      () => compute(_paintJob, (png: png, tint: tint, far: far)),
+      gone,
+    );
+    if (px == null) return null;
+    final image = await _imageOf(px.rgba, px.width, px.height);
+    unawaited(_keep(px));
+    return image;
+  }
+
+  /// Après l'affichage, une à la fois.
+  Future<void> _keep(_Pixels px) async {
+    try {
+      final png = await _saving.run(() => compute(_pngJob, px));
+      if (png != null) await TileBuffer.instance.write(name, png);
+    } catch (_) {}
+  }
+
+  /// La tuile gardée a vieilli : la nouvelle servira la prochaine fois.
+  Future<void> _refresh() async {
+    try {
+      final buffer = TileBuffer.instance;
+      if (!await buffer.isOld(name)) return;
+      final png = await download();
+      final tint = this.tint;
+      if (tint == null) return await buffer.write(name, png);
+      await _keep(await compute(_paintJob, (png: png, tint: tint, far: far)));
+    } catch (_) {} // hors réseau : l'ancienne reste
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeptTileImage && other.name == name;
+
+  @override
+  int get hashCode => name.hashCode;
 }
 
 /// L'image [source] aux couleurs [tint]. Seule l'image recolorée reste en
@@ -259,10 +521,11 @@ class TintedImage extends ImageProvider<TintedImage> {
 
   @override
   ImageStreamCompleter loadImage(TintedImage key, ImageDecoderCallback decode) {
-    var loaded = false;
+    var loaded = false, gone = false;
     void forget() => PaintingBinding.instance.imageCache.evict(key);
     // Une tuile abandonnée en route ne doit pas rester, vide, en mémoire.
     cancelled?.then((_) {
+      gone = true;
       if (!loaded) forget();
     });
     return _TileCompleter(() async {
@@ -273,7 +536,11 @@ class TintedImage extends ImageProvider<TintedImage> {
           scheduleMicrotask(forget);
           return original;
         }
-        final image = await _recolored(original);
+        final image = await _recolored(original, () => gone);
+        if (image == null) {
+          scheduleMicrotask(forget);
+          return await _imageOf(Uint8List(4), 1, 1);
+        }
         loaded = true;
         return image;
       } catch (_) {
@@ -303,7 +570,8 @@ class TintedImage extends ImageProvider<TintedImage> {
     return done.future;
   }
 
-  Future<ui.Image> _recolored(ui.Image original) async {
+  /// null : plus utile.
+  Future<ui.Image?> _recolored(ui.Image original, bool Function() gone) async {
     final width = original.width, height = original.height;
     final ByteData data;
     try {
@@ -311,21 +579,16 @@ class TintedImage extends ImageProvider<TintedImage> {
     } finally {
       original.dispose();
     }
-    final rgba = await _recolorAside((
-      rgba: Uint8List.sublistView(data),
-      tint: tint,
-      width: width,
-      far: far,
-    ));
-    final done = Completer<ui.Image>();
-    ui.decodeImageFromPixels(
-      rgba,
-      width,
-      height,
-      ui.PixelFormat.rgba8888,
-      done.complete,
+    final rgba = await _colouring.run(
+      () => compute(_recolorJob, (
+        rgba: Uint8List.sublistView(data),
+        tint: tint,
+        width: width,
+        far: far,
+      )),
+      gone,
     );
-    return done.future;
+    return rgba == null ? null : _imageOf(rgba, width, height);
   }
 
   @override

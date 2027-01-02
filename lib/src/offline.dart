@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/retry.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -36,9 +37,14 @@ File? _tileFile(String layerId, int z, int x, int y) {
   return d == null ? null : File('${d.path}/$layerId/$z/$x/$y');
 }
 
+/// Connexion aux serveurs de cartes, commune à toutes les couches et gardée
+/// ouverte : la carte recrée ses couches à chaque affichage, et rouvrir une
+/// connexion à chaque fois ralentirait l'arrivée des tuiles.
+final tileClient = RetryClient(http.Client());
+
 /// Lit d'abord la tuile téléchargée, sinon la demande au serveur.
 class OfflineTileProvider extends NetworkTileProvider {
-  OfflineTileProvider(this.layerId);
+  OfflineTileProvider(this.layerId) : super(httpClient: tileClient);
   final String layerId;
 
   @override

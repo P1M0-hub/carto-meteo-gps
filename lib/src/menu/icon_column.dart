@@ -3,7 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import '../spot_brand.dart';
 import 'flux.dart';
 
-/// Colonne d'icônes : le fond de carte, les couches du mode, le menu. [wide] :
+/// Bouton à l'icône particulière : Enregistrer.
+typedef ColumnButton = ({
+  Widget icon,
+  String label,
+  String tip,
+  VoidCallback onTap,
+});
+
+/// Colonne d'icônes : le fond de carte, les couches du mode, puis, toujours
+/// visibles en bas, Enregistrer et le menu. [wide] :
 /// grand écran, avec les noms complets.
 ///
 /// La colonne ne connaît pas la carte : elle montre ce qu'on lui donne et
@@ -17,6 +26,7 @@ class IconColumn extends StatelessWidget {
     required this.onToggle,
     required this.onBase,
     required this.onMenu,
+    this.record,
   });
 
   final bool wide;
@@ -27,6 +37,9 @@ class IconColumn extends StatelessWidget {
   final ValueChanged<String> onToggle;
   final VoidCallback onBase;
   final VoidCallback onMenu;
+
+  /// Juste au-dessus du menu ; null : pas dans ce mode.
+  final ColumnButton? record;
 
   static double widthFor({required bool wide}) => wide ? 212 : 68;
 
@@ -70,6 +83,8 @@ class IconColumn extends StatelessWidget {
               ),
             ),
             line,
+            if (record case final r?)
+              _item(null, r.label, r.tip, r.onTap, own: r.icon),
             _item(Icons.menu, 'Menu', 'Menu et réglages', onMenu),
           ],
         ),
@@ -78,11 +93,12 @@ class IconColumn extends StatelessWidget {
   }
 
   Widget _item(
-    IconData icon,
+    IconData? icon,
     String label,
     String tip,
     VoidCallback onTap, {
     bool? on,
+    Widget? own,
   }) {
     final badge = Container(
       width: 32,
@@ -91,11 +107,13 @@ class IconColumn extends StatelessWidget {
         shape: BoxShape.circle,
         color: on ?? false ? spotYellow : null,
       ),
-      child: Icon(
-        icon,
-        size: 22,
-        color: on ?? false ? Colors.black : Colors.white,
-      ),
+      child:
+          own ??
+          Icon(
+            icon,
+            size: 22,
+            color: on ?? false ? Colors.black : Colors.white,
+          ),
     );
     final text = Text(
       label,

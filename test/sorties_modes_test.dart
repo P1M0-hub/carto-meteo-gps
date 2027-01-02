@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:carto_meteo_gps/src/gpx.dart';
 import 'package:carto_meteo_gps/src/ma_sortie.dart';
 import 'package:carto_meteo_gps/src/map_screen.dart';
+import 'package:carto_meteo_gps/src/menu/icon_column.dart';
 import 'package:carto_meteo_gps/src/modes_logo.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/spot_brand.dart';
@@ -227,7 +228,7 @@ void main() {
     await goTo(SpotMode.vent);
     // La pastille et le bouton restent, même hors de Spot Neige.
     expect(find.text('REC'), findsOneWidget);
-    expect(find.byTooltip('Ma sortie'), findsOneWidget);
+    expect(find.widgetWithText(IconColumn, 'Ma sortie'), findsOneWidget);
     await tester.tap(stop);
     await waitFor(find.text('Compléter plus tard'));
     await tester.tap(find.text('Compléter plus tard'));
@@ -243,7 +244,7 @@ void main() {
       await goTo(mode);
       expect(find.text('REC'), findsNothing);
       expect(
-        find.byTooltip('Ma sortie'),
+        find.widgetWithText(IconColumn, 'Ma sortie'),
         mode == SpotMode.neige ? findsOneWidget : findsNothing,
       );
       expect(find.byTooltip('Ma position'), findsOneWidget);

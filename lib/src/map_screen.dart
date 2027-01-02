@@ -1264,7 +1264,7 @@ class _MapScreenState extends State<MapScreen> {
   // -------------------------------------------------------------- Commandes
 
   /// Tout ce qui est posé sur la carte : le panneau du bas avec sa ligne de
-  /// boutons, et, ouverts par le soleil, la colonne d'icônes et le bouton de
+  /// boutons, et, ouverte par le soleil, la colonne d'icônes avec le bouton de
   /// trace. En haut, seulement la trace en cours ou affichée. Gaucher : tout
   /// passe en miroir.
   Widget _controls(BuildContext context, TrackStats stats) {
@@ -1294,6 +1294,7 @@ class _MapScreenState extends State<MapScreen> {
             isOn: _layers.isOn,
             onToggle: (id) => _layers.toggle(id, context),
             onBase: _showBases,
+            record: _showRecord ? _recordItem(wide) : null,
             onMenu: _openSettings,
           );
           final top = Align(
@@ -1353,19 +1354,6 @@ class _MapScreenState extends State<MapScreen> {
                     child: Stack(
                       children: [
                         top,
-                        // Enregistrer : contre la colonne d'icônes.
-                        if (showColumn && _showRecord)
-                          Align(
-                            alignment: left
-                                ? Alignment.bottomLeft
-                                : Alignment.bottomRight,
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: columnWidth + gap,
-                              ),
-                              child: _recordButton(),
-                            ),
-                          ),
                         if (showColumn && !beside)
                           Align(
                             alignment: left
@@ -1472,26 +1460,24 @@ class _MapScreenState extends State<MapScreen> {
   );
 
   /// En Spot Neige, la trace ou « Ma sortie ».
-  Widget _recordButton() {
+  ColumnButton _recordItem(bool wide) {
     final sortie = SortieSettings.enabled.value;
     final rec = _recorder.recording;
-    return Material(
-      color: Colors.black.withValues(alpha: 0.7),
-      shape: const CircleBorder(),
-      child: IconButton(
-        tooltip: sortie
-            ? 'Ma sortie'
-            : rec
-            ? 'Arrêter la trace'
-            : 'Enregistrer une trace',
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        onPressed: sortie ? _onSortieButton : _toggleRecording,
-        icon: RecIcon(
-          size: 24,
-          recording: rec,
-          paused: rec && _recorder.paused,
-        ),
-      ),
+    return (
+      icon: RecIcon(size: 26, recording: rec, paused: rec && _recorder.paused),
+      label: sortie
+          ? 'Ma sortie'
+          : rec
+          ? 'Arrêter'
+          : wide
+          ? 'Enregistrer'
+          : 'Tracer',
+      tip: sortie
+          ? 'Ma sortie'
+          : rec
+          ? 'Arrêter la trace'
+          : 'Enregistrer une trace',
+      onTap: sortie ? _onSortieButton : _toggleRecording,
     );
   }
 
@@ -1559,9 +1545,7 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                   child: TileLayer(
                     key: ValueKey('${base.id}${tint?.name ?? ''}'),
-                    tileProvider: tint == null
-                        ? OfflineTileProvider(base.id)
-                        : TintedTileProvider(base.id, tint),
+                    tileProvider: baseTiles(base, tint),
                     urlTemplate: base.urlTemplate,
                     maxNativeZoom: base.maxNativeZoom,
                     userAgentPackageName: appUserAgent,
@@ -1584,7 +1568,7 @@ class _MapScreenState extends State<MapScreen> {
                       colorFilter: _labelsFilter,
                       child: TileLayer(
                         key: ValueKey('labels_${base.id}'),
-                        tileProvider: OfflineTileProvider(base.id),
+                        tileProvider: baseTiles(base, null),
                         urlTemplate: base.urlTemplate,
                         maxNativeZoom: base.maxNativeZoom,
                         userAgentPackageName: appUserAgent,
