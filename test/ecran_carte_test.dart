@@ -160,16 +160,17 @@ void main() {
     await close(t);
   });
 
-  testWidgets('Enregistrer : contre la colonne, des deux côtés', (t) async {
-    addTearDown(() => leftHanded.value = false);
+  testWidgets('Enregistrer : dans la colonne, juste au-dessus de Menu', (
+    t,
+  ) async {
     await open(t, phone);
-    final record = find.byTooltip('Ma sortie');
+    final record = find.text('Ma sortie');
     expect(record, findsNothing);
     await tap(t, sun);
-    expect(t.getRect(column).left - t.getRect(record).right, closeTo(8, 1));
-    leftHanded.value = true;
-    await settle(t);
-    expect(t.getRect(record).left - t.getRect(column).right, closeTo(8, 1));
+    expect(find.descendant(of: column, matching: record), findsOneWidget);
+    final menu = find.text('Menu');
+    expect(t.getRect(menu).top - t.getRect(record).top, closeTo(51, 1));
+    expect(t.getRect(record).center.dx, closeTo(t.getRect(menu).center.dx, 1));
     await close(t);
   });
 

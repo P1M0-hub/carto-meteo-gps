@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../layers.dart';
 import '../offline.dart';
 import '../spot_brand.dart';
+import '../tile_buffer.dart';
 import '../tile_tints.dart';
 import 'map_settings.dart';
 import 'menu_theme.dart';
@@ -176,6 +177,8 @@ class _MapSettingsPageState extends State<MapSettingsPage> {
           // Version web : pas de stockage de fichiers, donc pas de cartes
           // hors ligne (le navigateur garde déjà un cache des tuiles vues).
           if (!kIsWeb) ...[
+            section('Mémoire OpenTopoMap'),
+            const _TileBufferSetting(),
             section('Téléchargements'),
             ListTile(
               leading: const Icon(Icons.download_for_offline_outlined),
@@ -205,4 +208,66 @@ class _MapSettingsPageState extends State<MapSettingsPage> {
       ),
     );
   }
+}
+
+/// Place laissée aux tuiles OpenTopoMap déjà vues.
+class _TileBufferSetting extends StatefulWidget {
+  const _TileBufferSetting();
+
+  @override
+  State<_TileBufferSetting> createState() => _TileBufferSettingState();
+}
+
+class _TileBufferSettingState extends State<_TileBufferSetting> {
+  final _buffer = TileBuffer.instance;
+  int _used = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _measure();
+  }
+
+  Future<void> _measure([Future<void>? change]) async {
+    await change;
+    final used = await _buffer.size();
+    if (mounted) setState(() => _used = used);
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Les cartes déjà vues restent sur le téléphone et se réaffichent '
+          'sans attendre. Quand la place est prise, les moins consultées sont '
+          'remplacées.',
+          style: TextStyle(color: Colors.white60, fontSize: 13),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final mb in tileBufferChoices)
+              ChoiceChip(
+                label: Text(mb < 1000 ? '$mb Mo' : '${mb ~/ 1000} Go'),
+                selected: _buffer.limitMb == mb,
+                onSelected: (_) => _measure(_buffer.setLimit(mb)),
+              ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(child: Text('${formatBytes(_used)} utilisés')),
+            TextButton(
+              onPressed: _used == 0 ? null : () => _measure(_buffer.clear()),
+              child: const Text('Vider'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 }

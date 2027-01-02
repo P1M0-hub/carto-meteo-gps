@@ -104,7 +104,7 @@ class _PickPlaceScreenState extends State<PickPlaceScreen> {
               children: [
                 // « Ma sortie » est en Spot Neige : même fond que sa carte.
                 TileLayer(
-                  tileProvider: TintedTileProvider(_layer.id, TileTint.winter),
+                  tileProvider: baseTiles(_layer, TileTint.winter),
                   urlTemplate: _layer.urlTemplate,
                   maxNativeZoom: _layer.maxNativeZoom,
                   userAgentPackageName: 'ch.francois.carto_meteo_gps',
