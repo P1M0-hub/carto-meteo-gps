@@ -31,13 +31,15 @@ Future<T?> _sheet<T>(
     data: menuTheme(),
     child: Material(
       type: MaterialType.transparency,
-      textStyle: const TextStyle(color: Colors.white, fontSize: 14.5),
-      child: SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.86,
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(color: Colors.white, fontSize: 14.5),
+        child: SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.86,
+            ),
+            child: child(ctx),
           ),
-          child: child(ctx),
         ),
       ),
     ),
@@ -227,7 +229,10 @@ class _ContentState extends State<_Content> {
             : '${widget.base.name} n\'est pas téléchargeable',
       ),
       TripPart.pente => (p.label, 'Couleurs IGN et swisstopo'),
-      TripPart.meteo => ('Météo de $name', 'Météogramme, modèle actuel'),
+      TripPart.meteo => (
+        name == tripDefaultName ? 'Météo du lieu' : 'Météo : $name',
+        'Météogramme, modèle actuel',
+      ),
       TripPart.avalanche => (p.label, 'Massifs de la zone'),
       TripPart.refuges => (p.label, 'Fiches et téléphones'),
     };
@@ -287,7 +292,7 @@ class _ContentState extends State<_Content> {
           value: _base,
           isExpanded: true,
           dropdownColor: const Color(0xFF222222),
-          style: const TextStyle(fontSize: 14.5, color: Colors.white),
+          style: DefaultTextStyle.of(context).style,
           items: [
             for (final s in offlineBaseSources)
               DropdownMenuItem(

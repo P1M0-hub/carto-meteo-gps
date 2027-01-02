@@ -191,61 +191,67 @@ class _TripFrameState extends State<TripFrame> {
     );
   }
 
-  Widget _panel(EdgeInsets pad, bool side, bool tooBig, LatLngBounds b) =>
-      Theme(
-        data: menuTheme(),
-        child: Material(
-          color: Colors.black,
-          textStyle: const TextStyle(color: Colors.white, fontSize: 14.5),
-          borderRadius: side
-              ? const BorderRadius.horizontal(left: Radius.circular(20))
-              : const BorderRadius.vertical(top: Radius.circular(20)),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              6,
-              6 + (side ? pad.right : 0),
-              14 + pad.bottom,
-            ),
-            child: SizedBox(
-              width: side ? _sidePanel - 26 : 434,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(child: PanelTitle('Préparer sa sortie')),
-                      IconButton(
-                        tooltip: 'Fermer',
-                        onPressed: widget.onClose,
-                        icon: const Icon(Icons.close, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 14, bottom: 14),
-                    child: Text(
-                      tooBig
-                          ? 'Zone trop grande : rapprocher la carte avec deux '
-                                'doigts, ou réduire le cadre.'
-                          : 'Télécharger une zone pour s\'en servir sans '
-                                'réseau. Déplacer le cadre et tirer les coins.',
+  Widget _panel(
+    EdgeInsets pad,
+    bool side,
+    bool tooBig,
+    LatLngBounds b,
+  ) => Theme(
+    data: menuTheme(),
+    child: Material(
+      color: Colors.black,
+      borderRadius: side
+          ? const BorderRadius.horizontal(left: Radius.circular(20))
+          : const BorderRadius.vertical(top: Radius.circular(20)),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(color: Colors.white, fontSize: 14.5),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            6,
+            6 + (side ? pad.right : 0),
+            14 + pad.bottom,
+          ),
+          child: SizedBox(
+            width: side ? _sidePanel - 26 : 434,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: PanelTitle('Préparer sa sortie')),
+                    IconButton(
+                      tooltip: 'Fermer',
+                      onPressed: widget.onClose,
+                      icon: const Icon(Icons.close, color: Colors.white),
                     ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 14, bottom: 14),
+                  child: Text(
+                    tooBig
+                        ? 'Zone trop grande : rapprocher la carte avec deux '
+                              'doigts, ou réduire le cadre.'
+                        : 'Télécharger une zone pour s\'en servir sans '
+                              'réseau. Déplacer le cadre et tirer les coins.',
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 14),
-                    child: TripAction(
-                      label: 'Choisir cette zone',
-                      onTap: tooBig ? null : () => widget.onChoose(b),
-                    ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 14),
+                  child: TripAction(
+                    label: 'Choisir cette zone',
+                    onTap: tooBig ? null : () => widget.onChoose(b),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// Étiquette noire posée sur la carte.

@@ -18,6 +18,9 @@ import '../weather.dart';
 
 /// « Préparer sa sortie » : télécharge une zone pour s'en servir sans réseau.
 
+/// Nom d'une zone dont le lieu n'est pas connu.
+const tripDefaultName = 'Ma zone';
+
 /// Ce qu'une sortie préparée peut contenir.
 enum TripPart {
   carte('Carte'),

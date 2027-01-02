@@ -430,6 +430,7 @@ void main() {
     await t.pump();
     expect(find.text('0%'), findsOneWidget);
     await t.tap(button);
+    await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(find.text('Téléchargement de La Grave'), findsOneWidget);
     await t.tap(find.text('Arrêter'));

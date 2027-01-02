@@ -702,9 +702,9 @@ class _MapScreenState extends State<MapScreen> {
     final inside = place != null && b.contains(place.point);
     final point = inside ? place.point : b.center;
     final name = ValueNotifier(
-      inside && place.name != 'Point choisi' ? place.name : 'Ma zone',
+      inside && place.name != 'Point choisi' ? place.name : tripDefaultName,
     );
-    if (name.value == 'Ma zone') {
+    if (name.value == tripDefaultName) {
       unawaited(
         reverseGeocode(point).then((n) {
           if (n != null) name.value = n;
@@ -1396,7 +1396,7 @@ class _MapScreenState extends State<MapScreen> {
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
                 child: Text(
-                  '${tripPrep.current?.name ?? 'Ma zone'} · encore '
+                  '${tripPrep.current?.name ?? tripDefaultName} · encore '
                   '${tripPrep.remaining}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
