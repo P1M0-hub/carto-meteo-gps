@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:carto_meteo_gps/src/meteo3d.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/weather.dart';
+import 'package:carto_meteo_gps/src/weather_layers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -19,8 +20,23 @@ void main() {
     expect(precipSnowShare(10, 7), 1);
     expect(precipSnowShare(10, 3.5), closeTo(0.5, 1e-9));
     expect(precipSnowShare(0, 1), 0);
-    expect(mostlySnow(0.5), isTrue);
-    expect(mostlySnow(double.nan), isFalse);
+  });
+
+  test('carte : la neige garde les couleurs d\'intensité de la pluie', () {
+    for (final (mm, color) in precipitationScale) {
+      for (final share in [0.0, 0.5, 1.0]) {
+        final cell = GridCell(
+          const LatLng(46, 7),
+          [mm],
+          const [],
+          layers: [
+            [share],
+          ],
+        );
+        expect(cellColor(WeatherField.precipitation, cell, 0), color);
+      }
+    }
+    expect(precipColor(0.1), isNull);
   });
 
   test(

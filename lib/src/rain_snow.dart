@@ -76,9 +76,6 @@ PrecipKind precipKind(double snowShare) => snowShare.isNaN || snowShare < 0.3
     ? PrecipKind.snow
     : PrecipKind.mixed;
 
-/// Plutôt de la neige que de la pluie (couleurs de la carte).
-bool mostlySnow(double snowShare) => !snowShare.isNaN && snowShare >= 0.5;
-
 /// Limite pluie-neige estimée (m) d'une heure, d'après l'isotherme 0 °C : les
 /// flocons deviennent gouttes à mi-chemin entre tout en neige et tout en
 /// pluie. Même raisonnement que snowLine() de la page 3D, qui part du profil

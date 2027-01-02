@@ -138,7 +138,6 @@ const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300];
 // Nuanciers de Spot (lib/src/weather_layers.dart, notes/nuanciers-valides.md)
 const PAL = {
   temp: [[-20,'#4A148C'],[-10,'#283593'],[-5,'#1E88E5'],[0,'#4FC3F7'],[5,'#80CBC4'],[10,'#AED581'],[15,'#FFF176'],[20,'#FFB74D'],[25,'#F4511E'],[30,'#B71C1C']],
-  snowfall: [[0.2,'#D5E1F2'],[1,'#B4CCF0'],[2,'#93B2EF'],[4,'#8E97F0'],[6,'#7E7CE8'],[10,'#6E5FDC'],[20,'#5E43C8'],[40,'#4C2AAE'],[60,'#3A1590']],
   rain: [[0.2,'#9E849A'],[1,'#2A00FA'],[2,'#2A933B'],[4,'#49FF36'],[6,'#FCFF2D'],[10,'#FACA1E'],[20,'#F87C00'],[40,'#F70C00'],[60,'#AC00DB']],
   snow: [[1,'#CDFFCD'],[20,'#99F0B2'],[50,'#53BD9F'],[80,'#3296B4'],[120,'#0670B0'],[200,'#054F8C'],[300,'#610432'],[400,'#4D020F']],
   wind: [[12,'#59CC00'],[24,'#90CC00'],[36,'#C7CC00'],[48,'#CC9A00'],[60,'#CC2C00'],[72,'#CC000C'],[84,'#CC0043'],[96,'#CC007A'],[108,'#CC00B1']],
@@ -1232,8 +1231,6 @@ function render() {
   let z0 = null; for (let z = 0; z <= 6000; z += 10) if (P.T(z) <= 0) { z0 = z; break; }
   // neige au sol (cm)
   // neige au sol : enneigement satellite (loadSnow), plus la prévision
-  // précipitations (mm/h) : nuancier pluie, ou nuancier neige quand plus de
-  // la moitié tombe en neige, puis flocons et gouttes par-dessus (comme Spot)
 
   // vent : teinte + flèches
   const gg = geo(), arrows = [];

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,7 +25,7 @@ const Scale temperatureScale = [
   (30, Color(0xFFB71C1C)),
 ];
 
-/// Précipitations (mm/h), échelle de type radar.
+/// Précipitations (mm/h d'eau, pluie ou neige), échelle de type radar.
 const Scale precipitationScale = [
   (0.2, Color(0xFF9E849A)),
   (1, Color(0xFF2A00FA)),
@@ -39,28 +38,12 @@ const Scale precipitationScale = [
   (60, Color(0xFFAC00DB)),
 ];
 
-/// Précipitations tombant en neige (mm/h d'eau) : mêmes paliers que la
-/// pluie, en bleus pâles et lilas, pour voir la neige et la pluie en même
-/// temps sur la carte (comme MétéoSuisse).
-const Scale snowPrecipScale = [
-  (0.2, Color(0xFFD5E1F2)),
-  (1, Color(0xFFB4CCF0)),
-  (2, Color(0xFF93B2EF)),
-  (4, Color(0xFF8E97F0)),
-  (6, Color(0xFF7E7CE8)),
-  (10, Color(0xFF6E5FDC)),
-  (20, Color(0xFF5E43C8)),
-  (40, Color(0xFF4C2AAE)),
-  (60, Color(0xFF3A1590)),
-];
-
-/// Couleur des précipitations [mm] (mm/h) selon leur type : nuancier pluie,
-/// nuancier neige à partir de la moitié en neige. Null sous 0,2 mm/h.
-Color? precipColor(double mm, double snowShare) {
+/// Couleur des précipitations [mm] (mm/h) : l'intensité seulement, pluie et
+/// neige confondues ; les symboles disent ce qui tombe. Null sous 0,2 mm/h.
+Color? precipColor(double mm) {
   if (mm.isNaN || mm < precipitationScale.first.$1) return null;
-  final s = mostlySnow(snowShare) ? snowPrecipScale : precipitationScale;
-  Color c = s.first.$2;
-  for (final (min, col) in s) {
+  Color c = precipitationScale.first.$2;
+  for (final (min, col) in precipitationScale) {
     if (mm >= min) c = col;
   }
   return c;
@@ -70,7 +53,7 @@ Color? precipColor(double mm, double snowShare) {
 Color? cellColor(WeatherField f, GridCell c, int h) {
   final v = h < c.values.length ? c.values[h] : double.nan;
   if (f == WeatherField.precipitation) {
-    return precipColor(v, _layerAt(c, 0, h));
+    return precipColor(v);
   }
   return colorFor(f, v);
 }
@@ -670,7 +653,7 @@ Future<ui.Image?> gridImage(
         if (p == null) continue;
         (r, gg, bb, a) = p;
       } else {
-        final col = precip ? precipColor(v[0], v[1]) : colorFor(g.field, v[0]);
+        final col = precip ? precipColor(v[0]) : colorFor(g.field, v[0]);
         if (col == null) continue;
         (r, gg, bb, a) = (col.r, col.g, col.b, 1.0);
       }
@@ -982,8 +965,8 @@ class CloudLegend extends StatelessWidget {
   }
 }
 
-/// Légende des précipitations : une barre pour la pluie, une pour la neige,
-/// chacune précédée de son symbole.
+/// Légende des précipitations : une seule barre d'intensité, puis les symboles
+/// qui disent ce qui tombe.
 class PrecipLegend extends StatelessWidget {
   const PrecipLegend({super.key});
 
@@ -991,34 +974,37 @@ class PrecipLegend extends StatelessWidget {
   Widget build(BuildContext context) {
     final textColor =
         DefaultTextStyle.of(context).style.color ?? Colors.black87;
-    Widget row(PrecipKind k, Scale s, String unit) => Row(
+    Widget symbol(PrecipKind k, String text) => Row(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: 16,
-          height: 14,
-          child: CustomPaint(
-            painter: _SymbolPainter(k, const Color(0xFF5A6B80)),
-          ),
+          height: 16,
+          child: CustomPaint(painter: _SymbolPainter(k, textColor)),
         ),
         const SizedBox(width: 4),
-        LegendBar(
-          colors: [for (final (_, c) in s) c],
-          labels: [for (final (v, _) in s) legendNumber(v)],
-          unit: unit,
-          segment: 22,
-          textColor: textColor,
-        ),
+        Text(text, style: TextStyle(fontSize: 11, color: textColor)),
       ],
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        row(PrecipKind.rain, precipitationScale, 'mm/h pluie'),
+        LegendBar(
+          colors: [for (final (_, c) in precipitationScale) c],
+          labels: [for (final (v, _) in precipitationScale) legendNumber(v)],
+          unit: 'mm/h',
+          textColor: textColor,
+        ),
         const SizedBox(height: 2),
-        row(PrecipKind.snow, snowPrecipScale, 'mm/h neige'),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            symbol(PrecipKind.snow, 'neige'),
+            const SizedBox(width: 16),
+            symbol(PrecipKind.rain, 'pluie'),
+          ],
+        ),
       ],
     );
   }
@@ -1197,6 +1183,10 @@ class _PrecipSymbolsPainter extends CustomPainter {
   static const _ink = Color(0xE6FFFFFF);
   static const _halo = Color(0x59000000);
 
+  /// Le flocon, tout en traits fins, a besoin d'un bord plus sombre pour se
+  /// voir aussi sur le jaune et le vert.
+  static const _snowHalo = Color(0x99000000);
+
   @override
   void paint(Canvas c, Size size) {
     final origin = camera.pixelOrigin;
@@ -1218,12 +1208,12 @@ class _PrecipSymbolsPainter extends CustomPainter {
         final o = world - origin;
         switch (precipKind(share)) {
           case PrecipKind.snow:
-            drawSnowflake(c, o, 6, _ink, _halo);
+            drawSnowflake(c, o, 6.5, Colors.white, _snowHalo);
           case PrecipKind.rain:
             drawRaindrop(c, o, 9, _ink, _halo);
           case PrecipKind.mixed:
             if ((ix + iy).isEven) {
-              drawSnowflake(c, o, 6, _ink, _halo);
+              drawSnowflake(c, o, 6.5, Colors.white, _snowHalo);
             } else {
               drawRaindrop(c, o, 9, _ink, _halo);
             }
