@@ -12,6 +12,7 @@ class LayerInfo {
     required this.source,
     required this.onClose,
     this.choices = const [],
+    this.views = const [],
     this.choicesTitle = 'Modèle',
     this.choice,
     this.onChoice,
@@ -34,8 +35,12 @@ class LayerInfo {
   final String source;
   final VoidCallback onClose;
 
-  /// Modèles ou vues à choisir : identifiant et nom.
+  /// Modèles à choisir dans une liste : identifiant et nom. [choice] : celui
+  /// qui est affiché.
   final List<(String, String)> choices;
+
+  /// Vues à choisir par des boutons, à la place de la liste : noms courts.
+  final List<(String, String)> views;
   final String choicesTitle;
   final String? choice;
   final ValueChanged<String>? onChoice;

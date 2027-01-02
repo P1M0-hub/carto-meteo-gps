@@ -5,6 +5,7 @@ import '../couches/time_cursor.dart';
 import '../place_actions.dart' show RoundBadge;
 import '../settings.dart';
 import '../spot_brand.dart';
+import 'flux.dart';
 
 /// Panneau du bas : la couche et son modèle, le temps, la recherche, et tout
 /// en bas la ligne des boutons ([actions], puis le soleil). Le
@@ -184,7 +185,71 @@ class BottomPanel extends StatelessWidget {
     ];
   }
 
+  /// Pastille de la couche (ses réglages), puis ses vues en boutons.
+  Widget _viewsLine(LayerInfo layer) {
+    final more = layers.length - 1;
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          Tooltip(
+            message: 'Réglages des couches affichées',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: onLayer,
+              child: SizedBox(
+                height: 44,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(width: 2),
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: const BoxDecoration(
+                        color: spotYellow,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        fluxInfo(layer.id).icon,
+                        size: 22,
+                        color: Colors.black,
+                        semanticLabel: layer.title,
+                      ),
+                    ),
+                    if (more > 0)
+                      Text(
+                        ' +$more',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: spotYellow,
+                        ),
+                      ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: _Views(layer)),
+          if (layer.busy) _busy,
+        ],
+      ),
+    );
+  }
+
+  static const _busy = Padding(
+    padding: EdgeInsets.only(left: 8),
+    child: SizedBox(
+      width: 16,
+      height: 16,
+      child: CircularProgressIndicator(strokeWidth: 2),
+    ),
+  );
+
   Widget _layerLine(LayerInfo layer) {
+    if (layer.views.isNotEmpty) return _viewsLine(layer);
     final more = layers.length - 1;
     return SizedBox(
       height: 44,
@@ -244,15 +309,7 @@ class BottomPanel extends StatelessWidget {
                     )
                   : _choices(layer),
             ),
-            if (layer.busy)
-              const Padding(
-                padding: EdgeInsets.only(left: 8),
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+            if (layer.busy) _busy,
           ],
         ),
       ),
@@ -323,6 +380,62 @@ class BottomPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Vues d'une couche, côte à côte ; celle qui est affichée en jaune.
+class _Views extends StatelessWidget {
+  const _Views(this.layer);
+  final LayerInfo layer;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      height: 36,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
+      foregroundDecoration: BoxDecoration(
+        border: Border.all(color: Colors.white54),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          for (final (i, (id, name)) in layer.views.indexed) ...[
+            if (i > 0) Container(width: 1, color: Colors.white54),
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: id == layer.choice,
+                child: Material(
+                  color: id == layer.choice ? spotYellow : Colors.transparent,
+                  child: InkWell(
+                    onTap: () => layer.onChoice?.call(id),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: id == layer.choice
+                                  ? Colors.black
+                                  : Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 }
 
 /// Bouton rond de la ligne du bas, de la taille du soleil. Gris si [enabled]

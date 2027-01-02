@@ -41,10 +41,10 @@ class IconColumn extends StatelessWidget {
   /// Juste au-dessus du menu ; null : pas dans ce mode.
   final ColumnButton? record;
 
-  static double widthFor({required bool wide}) => wide ? 212 : 68;
+  static double widthFor({required bool wide}) => wide ? 212 : 82;
 
   /// Hauteur d'une icône.
-  static double _row(bool wide) => wide ? 40 : 51;
+  static double _row(bool wide) => wide ? 40 : 56;
 
   @override
   Widget build(BuildContext context) {
@@ -124,7 +124,7 @@ class IconColumn extends StatelessWidget {
       textScaler: TextScaler.noScaling,
       style: TextStyle(
         color: Colors.white,
-        fontSize: wide ? 16.7 : 13.2,
+        fontSize: wide ? 16.7 : 17.16,
         height: 1.2,
         fontWeight: wide ? FontWeight.w500 : FontWeight.w600,
       ),

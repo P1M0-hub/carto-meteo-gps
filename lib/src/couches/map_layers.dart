@@ -142,7 +142,9 @@ class MapLayers extends ChangeNotifier {
     }
   }
 
-  bool onTap(LatLng p) => avalanche.onTap(p) || colours.onTap(p);
+  /// Les traces d'abord : des traits fins, qu'on ne touche pas par hasard.
+  bool onTap(LatLng p) =>
+      outings.onTap(p) || avalanche.onTap(p) || colours.onTap(p);
 
   /// Couleurs, sous les noms de la carte : les pentes au-dessus.
   List<Widget> surfaces() => _draw([avalanche, colours, slopes], surface: true);

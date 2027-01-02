@@ -119,6 +119,7 @@ Sur Android, autorisez la localisation « Toujours » ou au moins « Pendant l'u
 - `lib/src/map_screen.dart` : écran carte (fond, recherche, GPS et « Ma sortie », assemblage)
 - `lib/src/couches/` : les couches (bloc 2 de la V3), une par fichier : ses données, son dessin, ce que le panneau du bas en montre (`layer_info.dart`), ses réglages et ses crédits. `map_layers.dart` les réunit et fixe leur ordre ; `map_layer.dart` : le modèle commun. Ajouter une couche = son fichier, sa place dans `map_layers.dart`, son nom dans `menu/flux.dart`
 - `lib/src/tile_tints.dart` : couleurs d'OpenTopoMap selon le mode, d'hiver pour Spot Neige (routes en couleur), adoucies pour Spot Vent. `lib/src/tile_names.dart` : noms plus lisibles sur la carte d'hiver
+- `lib/src/ski_routes.dart` : itinéraires de ski de rando de la Fondation Petzl (IGN), vue « Traces » de la couche Sorties
 - `lib/src/tile_buffer.dart` : mémoire tampon des tuiles OpenTopoMap déjà vues, prêtes à afficher (Android ; taille au choix dans Réglages des cartes, 300 Mo au départ ; les moins consultées sont remplacées)
 - `lib/src/trip/` : « Préparer sa sortie » (sac à dos) : cadre sur la carte, contenu, téléchargement et liste des zones. `lib/src/kept_files.dart` garde les bulletins d'avalanche et les fiches des refuges pour les relire sans réseau.
 - `lib/src/rain_snow.dart` : pluie ou neige, la seule règle, donnée aussi à la vue 3D

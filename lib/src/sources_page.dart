@@ -154,7 +154,7 @@ class SourcesPage extends StatelessWidget {
     ],
     if (isV3)
       [
-        'Itinéraires à ski (Face en 3D)',
+        'Itinéraires à ski (Sorties, Face en 3D)',
         'Traces de randonnée hivernale de la Fondation Petzl et de '
             'Skitourenguru.ch, diffusées par l\'IGN (Licence Ouverte)',
         'Fondation Petzl, Skitourenguru, IGN',

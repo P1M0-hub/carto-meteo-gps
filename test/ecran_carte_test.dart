@@ -160,6 +160,49 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Neige et Sorties : les vues en boutons', (t) async {
+    String? yellow() {
+      for (final m in t.widgetList<Material>(
+        find.descendant(
+          of: find.byType(BottomPanel),
+          matching: find.byType(Material),
+        ),
+      )) {
+        if (m.color == spotYellow) {
+          return t
+              .widget<Text>(
+                find.descendant(
+                  of: find.byWidget(m),
+                  matching: find.byType(Text),
+                ),
+              )
+              .data;
+        }
+      }
+      return null;
+    }
+
+    Future<String?> saved(String key) async =>
+        (await SharedPreferences.getInstance()).getString(key);
+
+    await open(t, phone, {'field_neige': 'snowDepth', 'outings': true});
+    expect(find.byTooltip('Modèle'), findsNothing);
+    expect(yellow(), 'Satellite');
+    await tap(t, find.text('Hauteur'));
+    expect((yellow(), await saved('snowSource')), ('Hauteur', 'hauteur'));
+    await tap(t, find.text('Skiabilité'));
+    expect((yellow(), await saved('snowSource')), ('Skiabilité', 'zones'));
+
+    // La pastille ouvre les réglages ; de là, les Sorties.
+    await tap(t, find.byTooltip('Réglages des couches affichées'));
+    await tap(t, find.text('Sorties ski'));
+    await settle(t);
+    expect(yellow(), '7 jours');
+    await tap(t, find.text('Traces'));
+    expect((yellow(), await saved('outingsView')), ('Traces', 'traces'));
+    await close(t);
+  });
+
   testWidgets('Enregistrer : dans la colonne, juste au-dessus de Menu', (
     t,
   ) async {
@@ -169,7 +212,7 @@ void main() {
     await tap(t, sun);
     expect(find.descendant(of: column, matching: record), findsOneWidget);
     final menu = find.text('Menu');
-    expect(t.getRect(menu).top - t.getRect(record).top, closeTo(51, 1));
+    expect(t.getRect(menu).top - t.getRect(record).top, closeTo(56, 1));
     expect(t.getRect(record).center.dx, closeTo(t.getRect(menu).center.dx, 1));
     await close(t);
   });

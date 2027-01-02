@@ -203,6 +203,12 @@ void main() {
         }),
       );
     }
+    if (u.path == '/wfs/ows') {
+      final f = Platform.environment['TRACES'];
+      return f == null
+          ? log(_json({'features': const []}))
+          : log(http.Response.bytes(File(f).readAsBytesSync(), 200));
+    }
     if (h == 'static.avalanche.report') {
       return log(
         _json({
@@ -613,9 +619,7 @@ void main() {
     await shot(t, '$n-1-satellite');
     await move(t, const LatLng(46.5, 6.8), 11);
     await shot(t, '$n-2-satellite-zoom');
-    await tap(t, find.byTooltip('Vue de la neige'));
-    await shot(t, '$n-3-vues');
-    await tap(t, find.text('Hauteur de neige').last);
+    await tap(t, find.text('Hauteur'));
     await shot(t, '$n-3-hauteur');
     await move(t, const LatLng(46.5, 7), 8);
     await t.tapAt(at(t, 46.55, 7.1));
@@ -624,7 +628,6 @@ void main() {
     await inPanel(t, find.byType(Switch).last);
     await shot(t, '$n-5-sans-stations');
     await back(t);
-    await tap(t, find.byTooltip('Vue de la neige'));
     await tap(t, find.text('Skiabilité'));
     await sun(t);
     await shot(t, '$n-6-zones');
@@ -635,6 +638,23 @@ void main() {
     await tap(t, find.byTooltip('Sources et infos'));
     await shot(t, '$n-8-infos');
   });
+
+  // TRACES : une vraie réponse de l'IGN, autour de La Grave.
+  scene(
+    'neige-traces',
+    SpotMode.neige,
+    {'outings': true, 'outingsView': 'traces'},
+    (t, n) async {
+      await move(t, const LatLng(45.07, 6.32), 12.4);
+      await shot(t, '$n-1');
+      await sun(t);
+      await shot(t, '$n-2-ouvert');
+      await t.tapAt(at(t, 45.09884481, 6.28594275));
+      await wait(t);
+      await shot(t, '$n-3-trace');
+      await t.pump(const Duration(seconds: 1));
+    },
+  );
 
   scene('neige-fraiche', SpotMode.neige, {'field_neige': 'freshSnow'}, (
     t,

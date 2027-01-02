@@ -345,15 +345,22 @@ class SnowDepthLayer extends MapLayer {
     return LayerInfo(
       id: WeatherField.snowDepth.name,
       source: _view.label,
-      choicesTitle: 'Vue de la neige',
-      choices: [
-        for (final v in SnowView.values)
-          if (v != SnowView.relative || _maps.slfAllowed || v == _view)
-            (v.id, v.label),
+      views: [
+        (SnowView.depth.id, 'Hauteur'),
+        (SnowView.zones.id, 'Skiabilité'),
+        (SnowView.satellite.id, 'Satellite'),
       ],
-      choice: _view.id,
+      // La hauteur relative est une variante de la hauteur, dans les réglages
+      // de la couche.
+      choice: _view == SnowView.relative ? SnowView.depth.id : _view.id,
       onChoice: (id) => _setView(SnowView.of(id)),
       switches: [
+        if (_maps.slfAllowed || _view == SnowView.relative)
+          (
+            'Hauteur comparée à la normale (Suisse)',
+            _view == SnowView.relative,
+            (v) => _setView(v ? SnowView.relative : SnowView.depth),
+          ),
         if (slfAvailable)
           (
             'Stations de mesure du SLF (Suisse)',

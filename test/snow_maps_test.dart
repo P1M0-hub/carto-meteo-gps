@@ -401,19 +401,13 @@ void main() {
     // La neige au sol ne défile pas dans le temps.
     expect(find.byType(Slider), findsNothing);
 
-    Future<void> view(String from, String to) async {
-      await tester.tap(find.text(from));
-      await settle();
-      await tester.tap(find.text(to));
-    }
-
-    await view('Vue satellite', 'Hauteur de neige');
+    await tester.tap(find.text('Hauteur'));
     await settle();
     expect(find.text(zoom), findsNothing);
     final p = await SharedPreferences.getInstance();
     expect(p.getString('snowSource'), 'hauteur');
     expect(find.byType(SkiLegend), findsNothing);
-    await view('Hauteur de neige', 'Skiabilité');
+    await tester.tap(find.text('Skiabilité'));
     await settle();
     expect(p.getString('snowSource'), 'zones');
     // Le soleil ouvre la légende.

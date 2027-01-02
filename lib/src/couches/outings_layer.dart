@@ -1,22 +1,35 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ma_sortie_ui.dart';
 import '../outings.dart';
 import '../settings.dart';
+import '../ski_routes.dart';
 import '../spot_brand.dart';
 import '../spot_cloud.dart';
 import '../spot_server.dart';
 import 'layer_info.dart';
 import 'map_layer.dart';
 import 'outing_sheet.dart';
+import 'ski_routes_view.dart';
 
 /// Sorties de ski de rando des derniers jours : Camptocamp et sites
-/// partenaires, et celles publiées par les utilisateurs de Spot.
+/// partenaires, et celles publiées par les utilisateurs de Spot. Deuxième vue :
+/// les itinéraires de la Fondation Petzl ([SkiRoutesView]).
 class OutingsLayer extends SwitchLayer {
   OutingsLayer(super.host);
+
+  late final _routes = SkiRoutesView(host, update);
+  bool _wantRoutes = false;
+
+  /// Sorties récentes : toujours dans l'appli ; dans la version web seulement
+  /// avec le serveur Spot (Camptocamp et Skitour refusent les appels depuis un
+  /// site).
+  static bool get _hasRecent => !kIsWeb || serverHas('outings');
+  bool get _routesView => _wantRoutes || !_hasRecent;
 
   @override
   String get id => 'outings';
@@ -31,22 +44,30 @@ class OutingsLayer extends SwitchLayer {
   String? _spotMsg;
   bool _spotLoading = false;
 
-  /// Toujours dans l'appli ; dans la version web seulement avec le serveur
-  /// Spot (Camptocamp et Skitour refusent les appels depuis un site).
   @override
-  bool get available => !kIsWeb || serverHas('outings');
-
-  @override
-  void read(SharedPreferences p) => on =
-      available && mode == SpotMode.neige && (p.getBool('outings') ?? false);
+  void read(SharedPreferences p) {
+    on = mode == SpotMode.neige && (p.getBool('outings') ?? false);
+    _wantRoutes = p.getString('outingsView') == 'traces';
+  }
 
   @override
   Future<void> write(SharedPreferences p) async {
-    if (mode == SpotMode.neige) await p.setBool('outings', on);
+    if (mode != SpotMode.neige) return;
+    await p.setBool('outings', on);
+    await p.setString('outingsView', _wantRoutes ? 'traces' : 'recent');
+  }
+
+  void _setView(String id) {
+    final routes = id == 'traces';
+    if (routes == _wantRoutes) return;
+    update(() => _wantRoutes = routes);
+    host.save();
+    start();
   }
 
   @override
   void clear() {
+    _routes.clear();
     _msg = null;
     _list = const [];
     _spotMsg = null;
@@ -56,7 +77,7 @@ class OutingsLayer extends SwitchLayer {
   @override
   void start() {
     load();
-    _loadSpot();
+    if (!_routesView) _loadSpot();
   }
 
   /// Les sorties Spot sont toutes chargées une fois : elles ne dépendent pas
@@ -67,6 +88,7 @@ class OutingsLayer extends SwitchLayer {
   @override
   Future<void> load() async {
     if (!on) return;
+    if (_routesView) return _routes.load();
     final b = camera.visibleBounds;
     final req = ++_req;
     update(() => _loading = true);
@@ -166,96 +188,109 @@ class OutingsLayer extends SwitchLayer {
   }
 
   @override
+  bool onTap(LatLng p) => on && _routesView && _routes.onTap(p);
+
+  @override
   LayerInfo info() => LayerInfo(
     id: id,
-    source: 'camptocamp, Skitour…',
-    busy: _loading || _spotLoading,
+    source: _routesView ? 'Fondation Petzl' : 'camptocamp, Skitour…',
+    views: [if (_hasRecent) ('recent', '7 jours'), ('traces', 'Traces')],
+    choice: _routesView ? 'traces' : 'recent',
+    onChoice: _setView,
+    busy: _routesView ? _routes.loading : _loading || _spotLoading,
     onClose: () => show(false),
-    message: [
-      _msg ?? 'Chargement des sorties…',
-      // Sorties publiées par les utilisateurs de Spot (pastille noire).
-      if (_spotList.isNotEmpty)
-        '${_spotList.length} sorties Spot (pastille noire)'
-      else if (_spotMsg != null && _spotMsg!.contains('indisponibles'))
-        'sorties Spot indisponibles',
-    ].join(' · '),
+    legend: _routesView ? const SkiRoutesLegend() : null,
+    message: _routesView
+        ? _routes.message
+        : [
+            _msg ?? 'Chargement des sorties…',
+            // Sorties publiées par les utilisateurs de Spot (pastille noire).
+            if (_spotList.isNotEmpty)
+              '${_spotList.length} sorties Spot (pastille noire)'
+            else if (_spotMsg != null && _spotMsg!.contains('indisponibles'))
+              'sorties Spot indisponibles',
+          ].join(' · '),
   );
 
   @override
-  List<Widget> points() => [
-    // Traces GPS Skitour, sous les pastilles.
-    PolylineLayer(
-      polylines: [
-        for (final o in _list.reversed)
-          if (o.skitour case final s? when s.hasTrack)
-            Polyline(
-              points: s.track,
-              color: _color(o).withValues(alpha: 0.9),
-              strokeWidth: 3,
-              borderColor: Colors.white,
-              borderStrokeWidth: 1.5,
-            ),
-      ],
-    ),
-    MarkerLayer(
-      markers: [
-        // Les plus anciennes d'abord : les récentes sont dessinées dessus.
-        for (final o in _list.reversed)
-          Marker(
-            point: o.position,
-            width: 30,
-            height: 30,
-            child: GestureDetector(
-              onTap: () => _open(o),
-              child: Opacity(
-                opacity: o.approximate ? 0.55 : 1,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: _color(o),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                    boxShadow: const [
-                      BoxShadow(blurRadius: 3, color: Colors.black38),
-                    ],
+  List<Widget> points() => _routesView
+      ? _routes.draw()
+      : [
+          // Traces GPS Skitour, sous les pastilles.
+          PolylineLayer(
+            polylines: [
+              for (final o in _list.reversed)
+                if (o.skitour case final s? when s.hasTrack)
+                  Polyline(
+                    points: s.track,
+                    color: _color(o).withValues(alpha: 0.9),
+                    strokeWidth: 3,
+                    borderColor: Colors.white,
+                    borderStrokeWidth: 1.5,
                   ),
-                  child: const Icon(
-                    Icons.downhill_skiing,
-                    size: 17,
-                    color: Colors.white,
+            ],
+          ),
+          MarkerLayer(
+            markers: [
+              // Les plus anciennes d'abord : les récentes sont dessinées dessus.
+              for (final o in _list.reversed)
+                Marker(
+                  point: o.position,
+                  width: 30,
+                  height: 30,
+                  child: GestureDetector(
+                    onTap: () => _open(o),
+                    child: Opacity(
+                      opacity: o.approximate ? 0.55 : 1,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: _color(o),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                          boxShadow: const [
+                            BoxShadow(blurRadius: 3, color: Colors.black38),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.downhill_skiing,
+                          size: 17,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
+            ],
           ),
-      ],
-    ),
-    MarkerLayer(
-      markers: [
-        for (final o in _spotList.reversed)
-          Marker(
-            point: o.position,
-            width: 30,
-            height: 30,
-            child: GestureDetector(
-              onTap: () => _openSpot(o),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: spotYellow, width: 2),
-                  boxShadow: const [
-                    BoxShadow(blurRadius: 3, color: Colors.black38),
-                  ],
+          MarkerLayer(
+            markers: [
+              for (final o in _spotList.reversed)
+                Marker(
+                  point: o.position,
+                  width: 30,
+                  height: 30,
+                  child: GestureDetector(
+                    onTap: () => _openSpot(o),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: spotYellow, width: 2),
+                        boxShadow: const [
+                          BoxShadow(blurRadius: 3, color: Colors.black38),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: const RecIcon(size: 18),
+                    ),
+                  ),
                 ),
-                alignment: Alignment.center,
-                child: const RecIcon(size: 18),
-              ),
-            ),
+            ],
           ),
-      ],
-    ),
-  ];
+        ];
 
   @override
-  List<String> get credits => const [outingsAttribution];
+  List<String> get credits => [
+    _routesView ? skiRoutesCredit : outingsAttribution,
+  ];
 }

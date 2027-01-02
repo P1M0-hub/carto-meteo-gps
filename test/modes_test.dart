@@ -172,7 +172,7 @@ void main() {
 
     await settle();
     final p = await SharedPreferences.getInstance();
-    final snowFilter = find.text('Neige au sol');
+    final snowFilter = find.text('Skiabilité');
     expect(snowFilter, findsOneWidget);
     await tester.tap(find.byType(SpotDot));
     await settle();
