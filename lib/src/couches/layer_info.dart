@@ -57,11 +57,11 @@ class LayerInfo {
   /// Fonctionnement et limites, dans « Sources et infos ».
   final InfoSections? info;
 
-  /// Montrés menu ouvert : la légende, et un texte court.
+  /// Montrés légende ouverte : la légende, et un texte court.
   final Widget? legend;
   final String? message;
 
-  /// Montrés aussi menu fermé : des boutons, et ce qui empêche de voir la
+  /// Montrés aussi légende fermée : des boutons, et ce qui empêche de voir la
   /// couche. [zoomIn] : il faut zoomer.
   final Widget? controls;
   final String? alert;

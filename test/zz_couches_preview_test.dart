@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:carto_meteo_gps/src/favorites.dart';
+import 'package:carto_meteo_gps/src/geocoding.dart';
 import 'package:carto_meteo_gps/src/hut_sheet.dart';
 import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/menu/choice_sheet.dart';
@@ -467,6 +469,7 @@ void main() {
           'mode': mode.name,
           'defaultOpenTopo': true,
           'defaultCopernicus': true,
+          'basOuvert': true,
           ...prefs,
         });
         windyKey.value = 'cle';
@@ -657,6 +660,35 @@ void main() {
     await shot(t, '$n-pluie');
   });
 
+  scene(
+    'etoile',
+    SpotMode.neige,
+    {'field_neige': 'snowDepth', 'basOuvert': false},
+    (t, n) async {
+      Place at(String name, double lat, double lon, String region) => Place(
+        name: name,
+        point: LatLng(lat, lon),
+        region: region,
+        country: 'France',
+      );
+      favorites.value = [
+        at('Chamonix', 45.92, 6.87, 'Haute-Savoie'),
+        at('La Grave', 45.05, 6.31, 'Hautes-Alpes'),
+      ];
+      recentPlaces.value = [
+        at('Val Thorens', 45.3, 6.58, 'Savoie'),
+        at('La Grave', 45.05, 6.31, 'Hautes-Alpes'),
+        at('Beaufort', 45.72, 6.57, 'Savoie'),
+        at('Cervières', 44.87, 6.72, 'Hautes-Alpes'),
+      ];
+      await tap(t, find.byTooltip('Lieux favoris et derniers lieux'));
+      await shot(t, '$n-1');
+      await tap(t, find.text('Val Thorens'));
+      await sun(t);
+      await shot(t, '$n-2');
+    },
+  );
+
   // TRACES : une vraie réponse de l'IGN, autour de La Grave.
   scene(
     'neige-traces',
@@ -710,11 +742,16 @@ void main() {
     scene(
       'ecran-$name',
       SpotMode.neige,
-      {'field_neige': 'precipitation'},
+      {'field_neige': 'precipitation', 'basOuvert': false},
       (t, n) async {
         leftHanded.value = left;
         addTearDown(() => leftHanded.value = false);
         await shot(t, '$n-1');
+        await sun(t);
+        await shot(t, '$n-1-menu');
+        await sun(t);
+        await tap(t, find.byTooltip(RegExp('la légende')));
+        await shot(t, '$n-1-legende');
         await sun(t);
         await shot(t, '$n-2');
         if (find.text('Menu').evaluate().isEmpty) await sun(t);

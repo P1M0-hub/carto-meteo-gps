@@ -35,4 +35,22 @@ void main() {
     expect(isFavorite(grave.point), isFalse);
     expect(favorites.value.length, 1);
   });
+
+  test('derniers lieux : trois au plus, sans les favoris', () async {
+    SharedPreferences.setMockInitialValues({});
+    await loadFavorites();
+    expect(lastPlace, isNull);
+    Place at(int i) => Place(name: 'L$i', point: LatLng(45.0 + i / 10, 6));
+    for (var i = 0; i < 6; i++) {
+      await rememberPlace(at(i));
+    }
+    await rememberPlace(at(3));
+    await toggleFavorite(at(5));
+    expect(recentOutsideFavorites().map((p) => p.name), ['L3', 'L4', 'L2']);
+
+    recentPlaces.value = const [];
+    await loadFavorites();
+    expect(lastPlace!.name, 'L3');
+    expect(recentPlaces.value, hasLength(6));
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../spot_brand.dart';
@@ -11,9 +13,10 @@ typedef ColumnButton = ({
   VoidCallback onTap,
 });
 
-/// Colonne d'icônes : le fond de carte, les couches du mode, puis, toujours
-/// visibles en bas, Enregistrer et le menu. [wide] :
-/// grand écran, avec les noms complets.
+/// Menu latéral : le fond de carte, les couches du mode, puis Enregistrer et
+/// le menu ; l'icône et le nom sur la même ligne. Tout est visible sans
+/// défilement : les lignes se partagent la hauteur donnée. [wide] : grand
+/// écran, avec les noms complets.
 ///
 /// La colonne ne connaît pas la carte : elle montre ce qu'on lui donne et
 /// prévient par ses fonctions « on… ».
@@ -41,58 +44,98 @@ class IconColumn extends StatelessWidget {
   /// Juste au-dessus du menu ; null : pas dans ce mode.
   final ColumnButton? record;
 
-  static double widthFor({required bool wide}) => wide ? 212 : 82;
+  static const _pad = 4.0;
 
-  /// Hauteur d'une icône.
-  static double _row(bool wide) => wide ? 40 : 56;
+  /// Sous cette hauteur de ligne, trop petite pour le doigt, le menu passe
+  /// sur deux colonnes.
+  static const _minRow = 22.0;
 
-  @override
-  Widget build(BuildContext context) {
-    const line = Divider(height: 1, thickness: 1, color: Colors.white24);
-    return Container(
-      width: widthFor(wide: wide),
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _item(
-              Icons.map_outlined,
-              wide ? 'Fond de carte' : 'Fond',
-              'Fond de carte',
-              onBase,
-            ),
-            line,
-            Flexible(
-              child: _FadedList(
-                children: [
-                  for (final id in flux)
-                    _item(
-                      fluxInfo(id).icon,
-                      wide ? fluxInfo(id).name : fluxInfo(id).short,
-                      fluxInfo(id).name,
-                      () => onToggle(id),
-                      on: isOn(id),
-                    ),
-                ],
-              ),
-            ),
-            line,
-            if (record case final r?)
-              _item(null, r.label, r.tip, r.onTap, own: r.icon),
-            _item(Icons.menu, 'Menu', 'Menu et réglages', onMenu),
-          ],
-        ),
-      ),
-    );
+  static ({int columns, double row}) _fit(bool wide, double height, int count) {
+    // Les deux traits et les marges ne sont pas aux lignes.
+    final room = math.max(0.0, height - 2 * _pad - 2);
+    final most = wide ? 40.0 : 44.0;
+    final one = room / count;
+    return one >= _minRow
+        ? (columns: 1, row: math.min(most, one))
+        : (columns: 2, row: math.min(most, room / (count / 2).ceil()));
   }
 
+  /// Largeur du menu, s'il a [height] de haut pour [count] lignes.
+  static double widthFor({
+    required bool wide,
+    required double height,
+    required int count,
+  }) => (wide ? 212.0 : 134.0) * _fit(wide, height, count).columns;
+
+  /// Lignes du menu : les couches, le fond, le menu et Enregistrer.
+  static int countFor({required int flux, required bool record}) =>
+      flux + (record ? 3 : 2);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final count = countFor(flux: flux.length, record: record != null);
+      final (:columns, :row) = _fit(wide, box.maxHeight, count);
+      const line = Divider(height: 1, thickness: 1, color: Colors.white24);
+      final base = _item(
+        row,
+        Icons.map_outlined,
+        wide ? 'Fond de carte' : 'Fond',
+        'Fond de carte',
+        onBase,
+      );
+      final layers = [
+        for (final id in flux)
+          _item(
+            row,
+            fluxInfo(id).icon,
+            wide ? fluxInfo(id).name : fluxInfo(id).short,
+            fluxInfo(id).name,
+            () => onToggle(id),
+            on: isOn(id),
+          ),
+      ];
+      final last = [
+        if (record case final r?)
+          _item(row, null, r.label, r.tip, r.onTap, own: r.icon),
+        _item(row, Icons.menu, 'Menu', 'Menu et réglages', onMenu),
+      ];
+      final List<Widget> rows;
+      if (columns == 1) {
+        rows = [base, line, ...layers, line, ...last];
+      } else {
+        final all = [base, ...layers, ...last], half = (count / 2).ceil();
+        rows = [
+          for (var i = 0; i < half; i++)
+            Row(
+              children: [
+                Expanded(child: all[i]),
+                Expanded(
+                  child: i + half < count
+                      ? all[i + half]
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+        ];
+      }
+      return Container(
+        width: widthFor(wide: wide, height: box.maxHeight, count: count),
+        padding: const EdgeInsets.symmetric(vertical: _pad),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+        ),
+      );
+    },
+  );
+
   Widget _item(
+    double row,
     IconData? icon,
     String label,
     String tip,
@@ -100,115 +143,76 @@ class IconColumn extends StatelessWidget {
     bool? on,
     Widget? own,
   }) {
-    final badge = Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: on ?? false ? spotYellow : null,
-      ),
-      child:
-          own ??
-          Icon(
-            icon,
-            size: 22,
-            color: on ?? false ? Colors.black : Colors.white,
-          ),
-    );
-    final text = Text(
-      label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      // La place est comptée : le texte ne suit pas l'agrandissement du
-      // téléphone, le nom complet reste lu à voix haute.
-      textScaler: TextScaler.noScaling,
-      style: TextStyle(
-        color: Colors.white,
-        fontSize: wide ? 16.7 : 17.16,
-        height: 1.2,
-        fontWeight: wide ? FontWeight.w500 : FontWeight.w600,
-      ),
-    );
+    final lit = on ?? false;
+    final color = lit ? Colors.black : Colors.white;
+    final badge = math.min(30.0, row);
     return Semantics(
       button: true,
       toggled: on,
       label: tip,
       excludeSemantics: true,
       onTap: onTap,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: _row(wide),
-          width: double.infinity,
-          child: wide
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      badge,
-                      const SizedBox(width: 10),
-                      Expanded(child: text),
-                    ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Material(
+          color: lit ? spotYellow : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: SizedBox(
+              height: row,
+              child: Row(
+                children: [
+                  SizedBox(width: wide ? 8 : 5),
+                  SizedBox(
+                    width: 30,
+                    child: Center(
+                      child: SizedBox.square(
+                        dimension: badge,
+                        child: own == null
+                            ? Icon(
+                                icon,
+                                size: math.min(22, row * .85),
+                                color: color,
+                              )
+                            : Center(
+                                child: SizedBox.square(
+                                  dimension: math.min(26, row * .75),
+                                  child: FittedBox(child: own),
+                                ),
+                              ),
+                      ),
+                    ),
                   ),
-                )
-              : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [badge, const SizedBox(height: 1), text],
-                ),
+                  SizedBox(width: wide ? 10 : 7),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        // La place est comptée : le texte ne suit pas
+                        // l'agrandissement du téléphone, le nom complet reste
+                        // lu à voix haute.
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: math.min(wide ? 16.7 : 17.16, row * .5),
+                          height: 1.2,
+                          fontWeight: wide ? FontWeight.w500 : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
-}
-
-/// Liste qui défile si la place manque ; un fondu annonce la suite.
-class _FadedList extends StatefulWidget {
-  const _FadedList({required this.children});
-  final List<Widget> children;
-
-  @override
-  State<_FadedList> createState() => _FadedListState();
-}
-
-class _FadedListState extends State<_FadedList> {
-  bool _above = false, _below = false;
-
-  bool _look(ScrollMetrics m) {
-    final above = m.extentBefore > 4, below = m.extentAfter > 4;
-    if (above != _above || below != _below) {
-      setState(() {
-        _above = above;
-        _below = below;
-      });
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) => ShaderMask(
-    blendMode: BlendMode.dstIn,
-    shaderCallback: (r) => LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      stops: const [0, 0.18, 0.82, 1],
-      colors: [
-        _above ? Colors.white24 : Colors.white,
-        Colors.white,
-        Colors.white,
-        _below ? Colors.white24 : Colors.white,
-      ],
-    ).createShader(r),
-    child: NotificationListener<ScrollMetricsNotification>(
-      onNotification: (n) => _look(n.metrics),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (n) => _look(n.metrics),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: widget.children,
-          ),
-        ),
-      ),
-    ),
-  );
 }

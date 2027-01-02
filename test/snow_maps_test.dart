@@ -6,7 +6,6 @@ import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/satellite_store.dart';
 import 'package:carto_meteo_gps/src/snow.dart';
 import 'package:carto_meteo_gps/src/snow_maps.dart';
-import 'package:carto_meteo_gps/src/spot_brand.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -410,9 +409,9 @@ void main() {
     await tester.tap(find.text('Skiabilité'));
     await settle();
     expect(p.getString('snowSource'), 'zones');
-    // Le soleil ouvre la légende.
+    // Son bouton ouvre la légende.
     expect(find.byType(SkiLegend), findsNothing);
-    await tester.tap(find.byType(SpotDot));
+    await tester.tap(find.byTooltip('Ouvrir la légende'));
     await settle();
     expect(find.byType(SkiLegend), findsOneWidget);
 

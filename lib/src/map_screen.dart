@@ -21,6 +21,7 @@ import 'ma_sortie_net.dart' show forecastSummary;
 import 'ma_sortie_ui.dart';
 import 'track_backup.dart';
 
+import 'favorites.dart';
 import 'geocoding.dart';
 import 'gpx.dart';
 import 'layers.dart';
@@ -65,8 +66,10 @@ class _MapScreenState extends State<MapScreen> {
   static const _wideMinWidth = 900.0;
   bool _isWide(Size s) => s.width >= _wideMinWidth;
 
-  /// Colonne et légende ouvertes par le soleil ; null : pas encore touché.
-  bool? _menuOpen;
+  /// Menu latéral ouvert par le soleil, et menu du bas (modèle et légende)
+  /// ouvert par son bouton ;
+  /// null : pas encore touché, donc ouverts sur un grand écran seulement.
+  bool? _menuOpen, _legendOpen;
 
   final _recorder = TrackRecorder();
 
@@ -95,7 +98,8 @@ class _MapScreenState extends State<MapScreen> {
     return ignPlanCovers(center, zoom) ? l : baseLayer('opentopomap');
   }
 
-  static const _startCenter = LatLng(46.5, 7.0);
+  /// Ouverture : autour du dernier lieu consulté, sinon des Alpes.
+  final _startCenter = lastPlace?.point ?? const LatLng(46.5, 7.0);
   static const _startZoom = 8.0;
 
   /// Centre et zoom de la carte, même avant qu'elle ait sa taille.
@@ -129,8 +133,9 @@ class _MapScreenState extends State<MapScreen> {
 
   LatLng? _weatherPoint;
 
-  /// Ville cherchée avec la loupe : point bleu, météogramme au toucher.
-  Place? _place;
+  /// Lieu choisi : point bleu, météogramme au toucher. À l'ouverture, le
+  /// dernier consulté.
+  Place? _place = lastPlace;
 
   /// Icônes météogramme et 3D sous le lieu choisi : 10 secondes.
   bool _placeActions = false;
@@ -333,6 +338,7 @@ class _MapScreenState extends State<MapScreen> {
       await p.setString('snowSource', SnowView.satellite.id);
       await p.setBool('defaultCopernicus', true);
     }
+    _legendOpen = p.getBool('basOuvert');
     await _settings.load();
     await useModelOf(_mode.name);
     // Premier affichage sans aucune couche : l'utilisateur choisit ensuite.
@@ -433,13 +439,18 @@ class _MapScreenState extends State<MapScreen> {
   /// Point touché sur la carte : point bleu, son nom et les deux icônes
   /// (météogramme, 3D) ; toucher le point ouvre aussi le météogramme.
   Future<void> _pickPoint(LatLng p) async {
-    const fallback = 'Point choisi';
-    final place = Place(name: fallback, point: p);
-    setState(() => _place = place);
+    final place = Place(name: unnamedPlace, point: p);
+    _setPlace(place);
     _showPlaceActions();
     final name = await reverseGeocode(p);
     if (!mounted || name == null || !identical(_place, place)) return;
-    setState(() => _place = Place(name: name, point: p));
+    _setPlace(Place(name: name, point: p));
+  }
+
+  /// Lieu choisi, retenu pour la prochaine ouverture de Spot.
+  void _setPlace(Place p) {
+    setState(() => _place = p);
+    rememberPlace(p);
   }
 
   void _showPlaceActions() {
@@ -450,11 +461,8 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
-  void _showFace(Place pl) => openFaces3d(
-    context,
-    pl.point,
-    pl.name == 'Point choisi' ? null : pl.name,
-  );
+  void _showFace(Place pl) =>
+      openFaces3d(context, pl.point, pl.name == unnamedPlace ? null : pl.name);
 
   /// Ouvre [show] pour le lieu choisi ; sans lieu, dit comment en choisir un.
   void _withPlace(void Function(Place) show) {
@@ -476,9 +484,7 @@ class _MapScreenState extends State<MapScreen> {
       builder: (_) => Meteo3dPage(
         point: pl.point,
         mode: _mode,
-        name: identical(pl, _place) && pl.name != 'Point choisi'
-            ? pl.name
-            : null,
+        name: identical(pl, _place) && pl.name != unnamedPlace ? pl.name : null,
         onGram: () {
           Navigator.of(context).pop();
           _showWeather(pl.point, title: pl.name);
@@ -490,7 +496,7 @@ class _MapScreenState extends State<MapScreen> {
   /// Ville choisie dans la barre de recherche : la marque d'un point bleu
   /// et cadre la carte sur 100 km autour d'elle.
   void _searchPlace(Place p) {
-    setState(() => _place = p);
+    _setPlace(p);
     _showPlaceActions();
     const d = Distance();
     _map.fitCamera(
@@ -703,7 +709,7 @@ class _MapScreenState extends State<MapScreen> {
     final inside = place != null && b.contains(place.point);
     final point = inside ? place.point : b.center;
     final name = ValueNotifier(
-      inside && place.name != 'Point choisi' ? place.name : tripDefaultName,
+      inside && place.name != unnamedPlace ? place.name : tripDefaultName,
     );
     if (name.value == tripDefaultName) {
       unawaited(
@@ -1274,7 +1280,6 @@ class _MapScreenState extends State<MapScreen> {
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     final open = _menuOpen ?? wide;
     final left = leftHanded.value;
-    final columnWidth = IconColumn.widthFor(wide: wide);
     const gap = 8.0;
     final all = _allShown;
     return SafeArea(
@@ -1283,11 +1288,21 @@ class _MapScreenState extends State<MapScreen> {
         builder: (context, box) {
           // Écran bas (téléphone couché) : le panneau laisse à la colonne
           // toute la hauteur, à côté de lui.
+          final count = IconColumn.countFor(
+            flux: _layers.menu.length,
+            record: _showRecord,
+          );
+          final columnWidth = IconColumn.widthFor(
+            wide: wide,
+            height: box.maxHeight,
+            count: count,
+          );
           final low = open && box.maxHeight < 480 && box.maxWidth > 480;
           final room = box.maxWidth - (low ? columnWidth + gap : 0);
           final panelWidth = math.min(room, BottomPanel.maxWidth);
           final beside =
               low || (box.maxWidth - panelWidth) / 2 >= columnWidth + gap;
+          final showColumn = open && !typing;
           final near = left ? Alignment.topRight : Alignment.topLeft;
           final column = IconColumn(
             wide: wide,
@@ -1302,8 +1317,8 @@ class _MapScreenState extends State<MapScreen> {
             alignment: near,
             child: Padding(
               padding: EdgeInsets.only(
-                left: open && left && !typing ? columnWidth + gap : 0,
-                right: open && !left && !typing ? columnWidth + gap : 0,
+                left: showColumn && left && beside ? columnWidth + gap : 0,
+                right: showColumn && !left && beside ? columnWidth + gap : 0,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1346,22 +1361,22 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           );
-          final showColumn = open && !typing;
           return Stack(
             children: [
               Column(
                 children: [
                   Expanded(
-                    child: Stack(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      textDirection: left
+                          ? ui.TextDirection.rtl
+                          : ui.TextDirection.ltr,
                       children: [
-                        top,
-                        if (showColumn && !beside)
-                          Align(
-                            alignment: left
-                                ? Alignment.topLeft
-                                : Alignment.topRight,
-                            child: column,
-                          ),
+                        Expanded(child: top),
+                        if (showColumn && !beside) ...[
+                          const SizedBox(width: gap),
+                          column,
+                        ],
                       ],
                     ),
                   ),
@@ -1372,7 +1387,10 @@ class _MapScreenState extends State<MapScreen> {
                         : left
                         ? Alignment.centerRight
                         : Alignment.centerLeft,
-                    child: SizedBox(width: panelWidth, child: _panel(open)),
+                    child: SizedBox(
+                      width: panelWidth,
+                      child: _panel(open, wide),
+                    ),
                   ),
                 ],
               ),
@@ -1388,7 +1406,7 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _panel(bool open) => ListenableBuilder(
+  Widget _panel(bool open, bool wide) => ListenableBuilder(
     listenable: Listenable.merge([_layers.live, if (!kIsWeb) tripPrep]),
     builder: (context, _) {
       final place = _place;
@@ -1406,6 +1424,14 @@ class _MapScreenState extends State<MapScreen> {
               )
             : null,
         open: open,
+        legendOpen: _legendOpen ?? wide,
+        onLegend: () {
+          final shown = !(_legendOpen ?? wide);
+          setState(() => _legendOpen = shown);
+          SharedPreferences.getInstance().then(
+            (p) => p.setBool('basOuvert', shown),
+          );
+        },
         layers: _layers.infos(),
         time: _layers.colours.timeLine,
         credits: _attribution(),

@@ -1,14 +1,18 @@
 import 'dart:io';
 
 import 'package:carto_meteo_gps/src/couches/time_cursor.dart';
+import 'package:carto_meteo_gps/src/favorites.dart';
+import 'package:carto_meteo_gps/src/geocoding.dart';
 import 'package:carto_meteo_gps/src/map_screen.dart';
 import 'package:carto_meteo_gps/src/menu/bottom_panel.dart';
 import 'package:carto_meteo_gps/src/menu/icon_column.dart';
 import 'package:carto_meteo_gps/src/settings.dart';
 import 'package:carto_meteo_gps/src/spot_brand.dart';
+import 'package:carto_meteo_gps/src/weather_layers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -54,7 +58,37 @@ void main() {
   }
 
   final column = find.byType(IconColumn), sun = find.byType(SpotDot);
+  final bottom = find.byType(BottomPanel);
+  final legend = find.byTooltip(RegExp('la légende'));
   const phone = Size(412, 892);
+
+  testWidgets('le modèle et la légende s\'ouvrent sans le menu latéral', (
+    t,
+  ) async {
+    await open(t, phone, {'field_neige': 'precipitation'});
+    final model = find.byTooltip('Modèle');
+    expect(find.byType(PrecipLegend), findsNothing);
+    expect(model, findsNothing);
+    await tap(t, legend);
+    expect(find.byType(PrecipLegend), findsOneWidget);
+    expect(model, findsOneWidget);
+    expect(column, findsNothing);
+    await tap(t, sun);
+    expect(column, findsOneWidget);
+    expect(find.byType(PrecipLegend), findsOneWidget);
+    await tap(t, legend);
+    expect(column, findsOneWidget);
+    expect(find.byType(PrecipLegend), findsNothing);
+    expect(
+      (await SharedPreferences.getInstance()).getBool('basOuvert'),
+      isFalse,
+    );
+    // Le trait blanc est entre la recherche et les boutons.
+    final y = t.getCenter(find.byKey(const ValueKey('trait'))).dy;
+    expect(y, greaterThan(t.getCenter(find.byType(TextField)).dy));
+    expect(y, lessThan(t.getCenter(sun).dy));
+    await close(t);
+  });
 
   testWidgets('le soleil ouvre et ferme la colonne', (t) async {
     await open(t, phone);
@@ -70,7 +104,7 @@ void main() {
   testWidgets('barre de défilement : avec une couche qui dépend de l\'heure', (
     t,
   ) async {
-    await open(t, phone);
+    await open(t, phone, {'basOuvert': true});
     expect(find.byType(TimeSlider), findsNothing);
     await tap(t, sun);
     await tap(t, find.text('Pentes'));
@@ -136,6 +170,20 @@ void main() {
       expect(xs().reversed, [...xs()]..sort());
       await close(t);
     }
+  });
+
+  testWidgets('à l\'ouverture, le dernier lieu est choisi', (t) async {
+    addTearDown(() => recentPlaces.value = const []);
+    recentPlaces.value = const [
+      Place(name: 'La Grave', point: LatLng(45.045, 6.306)),
+      Place(name: 'Chamonix', point: LatLng(45.923, 6.869)),
+    ];
+    await open(t, phone);
+    expect(find.text('La Grave'), findsNWidgets(2));
+    await tap(t, find.byTooltip('Lieux favoris et derniers lieux'));
+    await tap(t, find.text('Chamonix'));
+    expect(recentPlaces.value.map((p) => p.name), ['Chamonix', 'La Grave']);
+    await close(t);
   });
 
   testWidgets('sans lieu choisi, météogramme et 3D sont gris', (t) async {
@@ -212,8 +260,11 @@ void main() {
     await tap(t, sun);
     expect(find.descendant(of: column, matching: record), findsOneWidget);
     final menu = find.text('Menu');
-    expect(t.getRect(menu).top - t.getRect(record).top, closeTo(56, 1));
-    expect(t.getRect(record).center.dx, closeTo(t.getRect(menu).center.dx, 1));
+    expect(
+      t.getRect(menu).top - t.getRect(record).top,
+      inInclusiveRange(34, 44),
+    );
+    expect(t.getRect(record).left, closeTo(t.getRect(menu).left, 1));
     await close(t);
   });
 
@@ -233,11 +284,25 @@ void main() {
         'huts_neige': true,
       });
       if (column.evaluate().isEmpty) await tap(t, sun);
-      expect(t.takeException(), isNull);
-      // La colonne garde le fond, le menu et au moins une couche à l'écran.
-      final box = t.getRect(column);
-      expect(box.height, greaterThan(150));
-      expect(box.bottom, lessThanOrEqualTo(size.height));
+      for (var i = 0; i < 2; i++) {
+        expect(t.takeException(), isNull);
+        // Tout le menu est à l'écran, sans défilement ni recouvrement.
+        final box = t.getRect(column), panel = t.getRect(bottom);
+        expect(box.bottom, lessThanOrEqualTo(size.height));
+        expect(box.overlaps(panel), isFalse);
+        final items = find.descendant(
+          of: column,
+          matching: find.byType(InkWell),
+        );
+        expect(items, findsNWidgets(14));
+        for (final e in items.evaluate()) {
+          final r = t.getRect(find.byWidget(e.widget));
+          expect(r.height, greaterThanOrEqualTo(22));
+          expect(box.contains(r.topLeft), isTrue);
+          expect(box.contains(r.bottomRight), isTrue);
+        }
+        await tap(t, legend);
+      }
       await close(t);
     });
   }

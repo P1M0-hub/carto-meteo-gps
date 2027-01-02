@@ -18,6 +18,9 @@ import 'spot_brand.dart';
 /// pour que l'étoile ambre des favoris ressorte.
 const searchSky = Color(0xFF8FD3FF);
 
+/// Nom d'un point touché sur la carte tant que le sien n'est pas connu.
+const unnamedPlace = 'Point choisi';
+
 class Place {
   const Place({
     required this.name,
@@ -366,7 +369,10 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 300),
+        // Favoris et derniers lieux : clavier fermé, il y a plus de place.
+        constraints: BoxConstraints(
+          maxHeight: _favs ? MediaQuery.sizeOf(context).height * .6 : 300,
+        ),
         child: _favs
             ? _favoriteList()
             : _error != null
@@ -431,59 +437,68 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
     );
   }
 
-  /// Lieux favoris, les derniers ajoutés en tête ; l'étoile pleine les
-  /// retire.
-  Widget _favoriteList() => ValueListenableBuilder<List<Place>>(
-    valueListenable: favorites,
-    builder: (_, favs, _) => favs.isEmpty
-        ? const Padding(
-            padding: EdgeInsets.all(14),
-            child: Text(
-              'Aucun lieu favori. Touchez l\'étoile à côté d\'un lieu '
-              'trouvé, ou celle du météogramme, pour le mémoriser.',
-              style: TextStyle(color: Colors.white70),
-            ),
-          )
-        : ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 2),
-                child: Text(
-                  'Lieux favoris',
-                  style: TextStyle(
-                    color: favoriteColor,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+  /// Lieux favoris, les derniers ajoutés en tête, puis les derniers lieux
+  /// consultés ; l'étoile les ajoute aux favoris ou les retire.
+  Widget _favoriteList() => ListenableBuilder(
+    listenable: Listenable.merge([favorites, recentPlaces]),
+    builder: (_, _) {
+      final recent = recentOutsideFavorites();
+      return ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        children: [
+          if (favorites.value.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'Aucun lieu favori. Touchez l\'étoile à côté d\'un lieu '
+                'trouvé, ou celle du météogramme, pour le mémoriser.',
+                style: TextStyle(color: Colors.white70),
               ),
-              for (final p in favs)
-                ListTile(
-                  dense: true,
-                  title: Text(
-                    p.name,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  subtitle: p.detail.isEmpty && p.elevation == null
-                      ? null
-                      : Text(
-                          [
-                            if (p.detail.isNotEmpty) p.detail,
-                            if (p.elevation != null)
-                              '${p.elevation!.round()} m',
-                          ].join(' · '),
-                          style: const TextStyle(color: searchSky),
-                        ),
-                  trailing: FavoriteStar(place: p),
-                  onTap: () => _pick(p),
-                ),
-            ],
-          ),
+            )
+          else
+            _listTitle('Lieux favoris', favoriteColor),
+          for (final p in favorites.value) _placeTile(p),
+          if (recent.isNotEmpty) _listTitle('Derniers lieux', searchSky),
+          for (final p in recent) _placeTile(p),
+        ],
+      );
+    },
   );
+
+  Widget _listTitle(String text, Color color) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontWeight: FontWeight.bold),
+    ),
+  );
+
+  Widget _placeTile(Place p) {
+    final detail = [
+      if (p.detail.isNotEmpty) p.detail,
+      if (p.elevation != null) '${p.elevation!.round()} m',
+      // Point touché sans réseau : pas de nom pour le reconnaître.
+      if (p.name == unnamedPlace)
+        '${p.point.latitude.toStringAsFixed(3)}, '
+            '${p.point.longitude.toStringAsFixed(3)}',
+    ].join(' · ');
+    return ListTile(
+      dense: true,
+      title: Text(
+        p.name,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      subtitle: detail.isEmpty
+          ? null
+          : Text(detail, style: const TextStyle(color: searchSky)),
+      trailing: FavoriteStar(place: p),
+      onTap: () => _pick(p),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -556,7 +571,7 @@ class _PlaceSearchBarState extends State<PlaceSearchBar> {
           TapRegion(
             groupId: _favGroup,
             child: button(
-              'Lieux favoris',
+              'Lieux favoris et derniers lieux',
               _favs ? Icons.star_rounded : Icons.star_outline_rounded,
               favoriteColor,
               _toggleFavs,

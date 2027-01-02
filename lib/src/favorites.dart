@@ -46,35 +46,58 @@ Place? _fromJson(Object? j) {
   );
 }
 
-/// Lecture des favoris au démarrage.
-Future<void> loadFavorites() async {
-  final p = await SharedPreferences.getInstance();
-  final raw = p.getString(_key);
-  if (raw == null) return;
+/// Derniers lieux consultés, le plus récent en tête : le premier est choisi à
+/// l'ouverture de Spot, l'étoile de la barre de recherche montre les suivants.
+final recentPlaces = ValueNotifier<List<Place>>(const []);
+
+const _recentKey = 'recentPlaces';
+const _recentKept = 20;
+
+List<Place> _decode(String? raw) {
+  if (raw == null) return const [];
   try {
-    favorites.value = [
-      for (final j in jsonDecode(raw) as List)
-        ?_fromJson(j),
-    ];
+    return [for (final j in jsonDecode(raw) as List) ?_fromJson(j)];
   } catch (_) {
     // Données illisibles : on repart d'une liste vide.
+    return const [];
   }
 }
 
-Future<void> _save() async {
+Future<void> _write(String key, List<Place> l) async {
   final p = await SharedPreferences.getInstance();
-  await p.setString(
-    _key,
-    jsonEncode([for (final f in favorites.value) _toJson(f)]),
-  );
+  await p.setString(key, jsonEncode([for (final f in l) _toJson(f)]));
 }
 
-int _indexOf(LatLng point) {
-  const d = Distance();
-  return favorites.value.indexWhere(
-    (f) => d.as(LengthUnit.Meter, f.point, point) <= _sameSpot,
-  );
+/// Lecture des favoris et des lieux consultés au démarrage.
+Future<void> loadFavorites() async {
+  final p = await SharedPreferences.getInstance();
+  favorites.value = _decode(p.getString(_key));
+  recentPlaces.value = _decode(p.getString(_recentKey));
 }
+
+bool _same(LatLng a, LatLng b) =>
+    const Distance().as(LengthUnit.Meter, a, b) <= _sameSpot;
+
+/// Le lieu vient d'être consulté : il passe en tête.
+Future<void> rememberPlace(Place place) async {
+  recentPlaces.value = [
+    place,
+    for (final p in recentPlaces.value)
+      if (!_same(p.point, place.point)) p,
+  ].take(_recentKept).toList();
+  await _write(_recentKey, recentPlaces.value);
+}
+
+/// Les trois derniers lieux consultés qui ne sont pas des favoris.
+List<Place> recentOutsideFavorites() =>
+    recentPlaces.value.where((p) => !isFavorite(p.point)).take(3).toList();
+
+/// Lieu choisi à l'ouverture : le dernier consulté, sinon un favori.
+Place? get lastPlace =>
+    recentPlaces.value.firstOrNull ?? favorites.value.firstOrNull;
+
+int _indexOf(LatLng point) =>
+    favorites.value.indexWhere((f) => _same(f.point, point));
 
 bool isFavorite(LatLng point) => _indexOf(point) >= 0;
 
@@ -84,7 +107,7 @@ Future<void> toggleFavorite(Place place) async {
   final l = [...favorites.value];
   i >= 0 ? l.removeAt(i) : l.insert(0, place);
   favorites.value = l;
-  await _save();
+  await _write(_key, l);
 }
 
 /// Étoile d'un lieu : pleine s'il est en favori, en contour sinon. La

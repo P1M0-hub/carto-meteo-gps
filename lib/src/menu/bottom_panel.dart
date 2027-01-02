@@ -8,10 +8,10 @@ import '../spot_brand.dart';
 import 'flux.dart';
 
 /// Panneau du bas : la couche et son modèle, le temps, la recherche, et tout
-/// en bas la ligne des boutons ([actions], puis le soleil). Le
-/// soleil l'ouvre ([open] : la légende s'ajoute) avec la colonne d'icônes. Sans
-/// couche, il ne reste que la recherche et les boutons ; sans couche qui dépend
-/// de l'heure, pas de barre de défilement.
+/// en bas, sous un trait blanc, la ligne des boutons ([actions], puis le
+/// soleil, qui ouvre le menu latéral). Un bouton de couleurs, sur la ligne de la
+/// couche, montre ensemble le modèle et la légende. Sans couche, il ne reste que la recherche et les
+/// boutons ; sans couche qui dépend de l'heure, pas de barre de défilement.
 ///
 /// Le panneau ne connaît pas la carte : il montre ce qu'on lui donne et
 /// prévient par ses fonctions « on… ».
@@ -19,6 +19,8 @@ class BottomPanel extends StatelessWidget {
   const BottomPanel({
     super.key,
     required this.open,
+    required this.legendOpen,
+    required this.onLegend,
     required this.layers,
     required this.time,
     required this.search,
@@ -31,7 +33,12 @@ class BottomPanel extends StatelessWidget {
     this.status,
   });
 
+  /// Menu latéral ouvert : le soleil le montre.
   final bool open;
+
+  /// Modèle et légende montrés, indépendamment du menu latéral.
+  final bool legendOpen;
+  final VoidCallback onLegend;
 
   /// Ligne tout en haut, pendant un téléchargement.
   final Widget? status;
@@ -98,7 +105,7 @@ class BottomPanel extends StatelessWidget {
   List<Widget> _lines(BuildContext context, bool wide, bool typing) {
     final layer = typing ? null : layers.firstOrNull;
     final time = typing ? null : this.time;
-    final legend = open ? layer?.legend : null;
+    final legend = legendOpen ? layer?.legend : null;
     final legendBox = legend == null
         ? null
         : FittedBox(fit: BoxFit.scaleDown, child: legend);
@@ -130,7 +137,7 @@ class BottomPanel extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
           child: legendBox,
         ),
-      if (open && layer?.message != null)
+      if (legendOpen && layer?.message != null)
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
           child: Text(
@@ -161,7 +168,13 @@ class BottomPanel extends StatelessWidget {
           ]),
         ),
       ),
-      if (!oneLine && !typing)
+      if (!oneLine && !typing) ...[
+        Container(
+          key: const ValueKey('trait'),
+          height: 2,
+          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          color: Colors.white,
+        ),
         SizedBox(
           height: 48,
           child: Row(
@@ -169,6 +182,7 @@ class BottomPanel extends StatelessWidget {
             children: sided(buttons),
           ),
         ),
+      ],
       SizedBox(
         height: 13,
         child: Align(
@@ -234,10 +248,65 @@ class BottomPanel extends StatelessWidget {
           ),
           Expanded(child: _Views(layer)),
           if (layer.busy) _busy,
+          ..._legendButton(layer),
         ],
       ),
     );
   }
+
+  /// Menu du bas fermé : seulement le nom de la couche ; un appui l'ouvre.
+  Widget _closedLine(LayerInfo layer) {
+    final more = layers.length - 1;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onLegend,
+      child: SizedBox(
+        height: 40,
+        child: Row(
+          children: [
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  text: layer.title,
+                  children: [
+                    if (more > 0)
+                      TextSpan(
+                        text: ' +$more',
+                        style: const TextStyle(fontSize: 13, color: spotYellow),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            if (layer.busy) _busy,
+            ..._legendButton(layer),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Ouvre et ferme la légende, ou le texte court d'une couche sans légende.
+  List<Widget> _legendButton(LayerInfo layer) => [
+    if (layer.views.isEmpty || layer.legend != null || layer.message != null)
+      _LegendButton(
+        name: layer.legend == null
+            ? 'les détails'
+            : layer.views.isEmpty && layer.onChoice != null
+            ? 'le modèle et la légende'
+            : 'la légende',
+        colours: layer.legend != null,
+        open: legendOpen,
+        onTap: onLegend,
+      ),
+  ];
 
   static const _busy = Padding(
     padding: EdgeInsets.only(left: 8),
@@ -250,6 +319,7 @@ class BottomPanel extends StatelessWidget {
 
   Widget _layerLine(LayerInfo layer) {
     if (layer.views.isNotEmpty) return _viewsLine(layer);
+    if (!legendOpen) return _closedLine(layer);
     final more = layers.length - 1;
     return SizedBox(
       height: 44,
@@ -310,6 +380,7 @@ class BottomPanel extends StatelessWidget {
                   : _choices(layer),
             ),
             if (layer.busy) _busy,
+            ..._legendButton(layer),
           ],
         ),
       ),
@@ -377,6 +448,82 @@ class BottomPanel extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Bouton de la légende : quatre couleurs ([colours]) ou des lignes de texte ;
+/// jaune quand elle est ouverte.
+class _LegendButton extends StatelessWidget {
+  const _LegendButton({
+    required this.name,
+    required this.colours,
+    required this.open,
+    required this.onTap,
+  });
+  final String name;
+  final bool colours;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = open ? Colors.black : Colors.white;
+    return Tooltip(
+      message: '${open ? 'Fermer' : 'Ouvrir'} $name',
+      child: Semantics(
+        button: true,
+        expanded: open,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: SizedBox(
+              width: 50,
+              height: 44,
+              child: Center(
+                child: Container(
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: open ? spotYellow : null,
+                    border: open ? null : Border.all(color: Colors.white54),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (colours)
+                        ClipOval(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final c in const [
+                                Color(0xFF3219FF),
+                                Color(0xFF2E9440),
+                                Color(0xFFFFEB3B),
+                                Color(0xFFFF1E00),
+                              ])
+                                Container(width: 4.5, height: 18, color: c),
+                            ],
+                          ),
+                        )
+                      else
+                        Icon(Icons.notes, size: 18, color: ink),
+                      const SizedBox(width: 2),
+                      Icon(
+                        open ? Icons.expand_more : Icons.expand_less,
+                        size: 18,
+                        color: ink,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -482,7 +629,7 @@ class PanelButton extends StatelessWidget {
   );
 }
 
-/// Le soleil : ouvre et ferme la colonne et la légende ; un appui long ouvre
+/// Le soleil : ouvre et ferme le menu latéral ; un appui long ouvre
 /// le menu. Il brille trois fois à l'ouverture de la carte.
 class _Sun extends StatelessWidget {
   const _Sun({
